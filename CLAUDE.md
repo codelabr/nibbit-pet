@@ -200,6 +200,20 @@ npm run typecheck
 cd src-tauri; cargo test; cargo clippy
 ```
 
+What CI runs (`.github/workflows/ci.yml`), so it can be checked before pushing.
+`dist/` has to exist before cargo compiles anything, because
+`tauri::generate_context!` embeds it — hence the build first:
+
+```powershell
+npm run build
+cd src-tauri; cargo fmt --check; cargo clippy --all-targets --locked -- -D warnings; cargo test --locked
+npx tauri build --no-bundle
+```
+
+CI is Windows only until the `platform` layer gives the Rust side a macOS half
+(plan step 10): `apply_visibility` and the watch loop still call Win32
+functions that exist only under `#[cfg(windows)]`.
+
 ## Gotchas already hit
 
 - **A "last sent" value that starts as `NaN` is never sent.** The grab box is

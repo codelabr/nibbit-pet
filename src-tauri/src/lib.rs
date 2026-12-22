@@ -138,16 +138,17 @@ fn open_settings(app: &AppHandle) {
         if app.get_webview_window("settings").is_some() {
             return;
         }
-        let _ = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
-            .title("Nibbit Pet")
-            .decorations(false)
-            .shadow(true)
-            .maximizable(false)
-            .inner_size(560.0, 760.0)
-            .min_inner_size(460.0, 520.0)
-            .center()
-            .additional_browser_args(BROWSER_ARGS)
-            .build();
+        let _ =
+            WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("settings.html".into()))
+                .title("Nibbit Pet")
+                .decorations(false)
+                .shadow(true)
+                .maximizable(false)
+                .inner_size(560.0, 760.0)
+                .min_inner_size(460.0, 520.0)
+                .center()
+                .additional_browser_args(BROWSER_ARGS)
+                .build();
     });
 }
 
