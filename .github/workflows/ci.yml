@@ -39,9 +39,9 @@ jobs:
     name: Frontend
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -59,11 +59,11 @@ jobs:
         os: [windows-latest]  # add macos-latest at plan step 10
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # tauri::generate_context! embeds ../dist at compile time, so the
       # frontend has to exist before cargo can compile anything at all.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -104,9 +104,9 @@ jobs:
           #   os: macos-latest
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -126,7 +126,7 @@ jobs:
 
       - name: Upload (Windows)
         if: runner.os == 'Windows'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nibbit-pet-${{ matrix.name }}-${{ github.sha }}
           path: src-tauri/target/release/nibbit-pet.exe
@@ -147,7 +147,7 @@ jobs:
 
       - name: Upload (macOS)
         if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: nibbit-pet-${{ matrix.name }}-${{ github.sha }}
           path: src-tauri/target/release/bundle/macos/nibbit-pet-macos.zip
