@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nibbit Pet</title>
+    <script>
+      // Paint the right paper before anything loads, so a Night reader is not
+      // shown a white window for a frame (the web app's rule 16, in miniature).
+      try {
+        if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+          document.documentElement.dataset.theme = 'dark'
+        }
+      } catch {}
+    </script>
+  </head>
+  <body class="settings">
+    <!-- The title bar and the form are drawn separately: the form is redrawn on
+         every change, and the scroller between them must survive that or the
+         page jumps to the top whenever a box is ticked. -->
+    <header id="bar" class="titlebar" data-tauri-drag-region></header>
+    <main id="scroller"><div id="app"></div></main>
+    <script type="module" src="/src/settings.ts"></script>
+  </body>
+</html>

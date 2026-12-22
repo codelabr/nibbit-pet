@@ -1,0 +1,88 @@
+/*
+ * The two palettes, copied from Nibbit's `index.css` and kept to the tokens
+ * this app uses. Rule 13 of the web app holds here too: no colour anywhere but
+ * these two blocks. Adding one means adding it to both.
+ *
+ * Paper is plain `:root` and only Night qualifies with an attribute — the same
+ * specificity trap the web app hit, kept out of the same way.
+ */
+
+:root {
+  --bg: #f4f2ec;
+  --surface: #fbfaf6;
+  --surface-2: rgba(26, 25, 22, 0.05);
+  --border: rgba(26, 25, 22, 0.16);
+  --rule: rgba(26, 25, 22, 0.1);
+  --text: #1c1b18;
+  --text-2: #4a4740;
+  --text-3: #807b72;
+  --accent: #3a3833;
+  --accent-dim: rgba(26, 25, 22, 0.1);
+  --rose: #a14e3f;
+
+  --pet-skin: #b5b0a4;
+  --pet-belly: #d9d4c8;
+  --pet-line: #2b2a26;
+  --pet-eye: #fbfaf6;
+  --pet-pupil: #1c1b18;
+  --pet-spot: #948f83;
+  --pet-puff: #b8b3a7;
+  --pet-shadow: #1a1916;
+  --pet-pad: #9c9789;
+  --pet-pad-vein: #857f72;
+  --pet-water: #b9b4a8;
+  /* The right-click menu's brush strokes: ink on paper. */
+  --pet-stroke: #2b2a26;
+
+  /* The settings window, drawn the way the frog is: a heavy ink outline round
+     flat fills, the fills taken from the frog's own skin and the leaf's. */
+  --ink: #2b2a26;
+  --card: #fbfaf6;
+  --sunk: rgba(26, 25, 22, 0.06);
+  --fill: #b5b0a4;
+  --fill-ink: #1c1b18;
+  --hover: #ebe8e0;
+  --on-rose: #fbfaf6;
+
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --bg: #1b1b1e;
+  --surface: #212125;
+  --surface-2: rgba(232, 229, 221, 0.06);
+  --border: rgba(232, 229, 221, 0.16);
+  --rule: rgba(232, 229, 221, 0.11);
+  --text: #e8e5dd;
+  --text-2: #a8a49b;
+  --text-3: #7c786f;
+  --accent: #f4f1e9;
+  --accent-dim: rgba(232, 229, 221, 0.12);
+  --rose: #c47a6c;
+
+  --pet-skin: #736f67;
+  --pet-belly: #938e85;
+  --pet-line: #0f0f11;
+  --pet-eye: #e8e5dd;
+  --pet-pupil: #0f0f11;
+  --pet-spot: #5b5850;
+  --pet-puff: #8a857c;
+  --pet-shadow: #000000;
+  --pet-pad: #4f4c45;
+  --pet-pad-vein: #3d3a35;
+  --pet-water: #55514a;
+  /* Pale at night: the outline ink is near-black, and so is a dark desktop. */
+  --pet-stroke: #cfcac0;
+
+  /* At night the outline is darker than the page and the fills lighter, the
+     same way round the frog itself is drawn on a dark desktop. */
+  --ink: #0b0b0d;
+  --card: #29292e;
+  --sunk: rgba(0, 0, 0, 0.3);
+  --fill: #938e85;
+  --fill-ink: #111113;
+  --hover: #34343a;
+  --on-rose: #111113;
+
+  color-scheme: dark;
+}

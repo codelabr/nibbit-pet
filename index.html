@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nibbit Pet</title>
+  </head>
+  <body class="overlay">
+    <!--
+      The whole work area, transparent and click-through: the frog and its
+      shadow can be anywhere. The small box is the only thing that takes a
+      pointer, and the Rust side makes the window click-through everywhere
+      else (desktop.rs).
+    -->
+    <canvas class="pet-canvas"></canvas>
+    <div class="pet-hit" aria-hidden="true"></div>
+    <script type="module" src="/src/overlay.ts"></script>
+  </body>
+</html>

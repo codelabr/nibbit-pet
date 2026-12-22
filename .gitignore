@@ -1,0 +1,16 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+*.log
+
+# Update signing key (minisign): only in the repo's Actions secret and offline backups
+*.key
+.env
+.env.*
+
+# Design docs stay on this machine, out of the public repo
+docs/
+
+# Licence not checked yet (see src/pet/laugh.ts); without it the frog laughs silently
+public/laugh.mp3

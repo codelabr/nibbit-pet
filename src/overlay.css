@@ -1,0 +1,111 @@
+@import './shared/tokens.css';
+
+/*
+ * Nothing on this page may paint a pixel except the canvas: the window is the
+ * whole desktop, and anything opaque here is a sheet laid over somebody's work.
+ */
+html,
+body.overlay {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+/*
+ * Width and height stated, not left to `inset: 0`: a canvas is a replaced
+ * element, and `auto` resolves to its pixel-ratio buffer size — at 125% scaling
+ * that put the frog's ground line 164px below the screen (the web app's
+ * gotcha, kept out the same way).
+ */
+.pet-canvas {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+
+/*
+ * The give under a landing (`dent.ts`): a copy of the screen under the frog,
+ * bent. Its buffer is sized in device pixels by the script; the box is the
+ * viewport, stated for the same reason as the pet's canvas.
+ */
+.pet-warp {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  display: none;
+}
+
+.pet-hit {
+  position: fixed;
+  left: 0;
+  top: 0;
+  cursor: grab;
+  /* An ellipse: square corners on a round animal swallow clicks next to it. */
+  border-radius: 50%;
+  transform: translate3d(-9999px, -9999px, 0);
+  touch-action: none;
+}
+
+.pet-hit.is-held {
+  cursor: grabbing;
+}
+
+/*
+ * The lily pad's grab target (`pet.ts`): the leaf's outline as drawn, under
+ * the frog's own box in the page so the frog wins where they overlap.
+ */
+.pad-hit {
+  position: fixed;
+  left: 0;
+  top: 0;
+  cursor: grab;
+  border-radius: 50%;
+  transform: translate3d(-9999px, -9999px, 0);
+  touch-action: none;
+}
+
+.pad-hit.is-held {
+  cursor: grabbing;
+}
+
+/*
+ * The name of the cube under the pointer, in the right-click menu (menu.ts).
+ * Drawn the way the settings page draws a card: ink border, a hard ink shadow
+ * underneath, round. Placed by the script over the cube; never takes the mouse.
+ */
+.menu-label {
+  position: fixed;
+  left: 0;
+  top: 0;
+  padding: 5px 12px 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 2px 0 var(--ink);
+  font: 600 13px/1.2 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(-9999px, -9999px, 0);
+  transition: opacity 120ms ease-out;
+}
+
+.menu-label.is-shown {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-label {
+    transition: none;
+  }
+}

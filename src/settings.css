@@ -1,0 +1,742 @@
+@import './shared/tokens.css';
+
+/*
+ * The settings window, drawn the way the frog is drawn.
+ *
+ * The frog is flat fills inside one heavy ink outline, and the leaf it sits on
+ * is the same: so is everything here. Cards are leaves — a round corner, a
+ * 1.5px outline, and a hard offset under them in the same ink, which is the
+ * depth the leaf has in the pond rather than a shadow of anything. Nothing is
+ * blurred. The fills come from the animal: `--fill` is the frog's skin, the
+ * switch knob is its eye, and the hero is the pad itself.
+ *
+ * Colours are tokens only, from both blocks in tokens.css.
+ */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body.settings {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* On <html> and nowhere below it, so the `:lang()` faces underneath — which
+   also land on <html> — are what the whole page inherits. A `font` on <body>
+   would quietly put Segoe back in charge of every script. */
+html {
+  font: 13px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+}
+
+body.settings {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Each script in the face Windows draws it best in. Only on elements that
+   carry their own `lang`, so everything else inherits from <html> as usual and
+   a `kbd` keeps its monospace. */
+[lang]:lang(ja) {
+  font-family: 'Segoe UI Variable Text', 'Yu Gothic UI', 'Meiryo UI', sans-serif;
+}
+[lang]:lang(ko) {
+  font-family: 'Segoe UI Variable Text', 'Malgun Gothic', sans-serif;
+}
+[lang]:lang(zh-Hans) {
+  font-family: 'Segoe UI Variable Text', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+}
+[lang]:lang(zh-Hant) {
+  font-family: 'Segoe UI Variable Text', 'Microsoft JhengHei UI', 'Microsoft JhengHei', sans-serif;
+}
+[lang]:lang(th) {
+  font-family: 'Segoe UI Variable Text', 'Leelawadee UI', sans-serif;
+}
+[lang]:lang(hi) {
+  font-family: 'Segoe UI Variable Text', 'Nirmala UI', sans-serif;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── The frog, filled ───────────────────────────────────────────────────── */
+
+.frog {
+  flex: none;
+  overflow: visible;
+}
+.frog.filled {
+  color: var(--pet-line);
+}
+.frog.filled .frog-body {
+  fill: var(--pet-skin);
+  fill-opacity: 1;
+}
+.frog.filled .frog-leg {
+  fill: var(--pet-line);
+  fill-opacity: 0.14;
+}
+.frog.filled .frog-spots {
+  fill: var(--pet-spot);
+  fill-opacity: 1;
+}
+.frog.filled .frog-eyes {
+  fill: var(--pet-eye);
+}
+.frog.filled .frog-pupils {
+  fill: var(--pet-pupil);
+}
+
+/* ── Title bar ──────────────────────────────────────────────────────────── */
+
+.titlebar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding-inline: 14px 8px;
+  background: var(--bg);
+  border-bottom: 1.5px solid var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Tauri drags only from the element that carries the attribute, not from its
+   children — so the children let the pointer through to it. */
+.brand {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 9px;
+  height: 100%;
+  min-width: 0;
+}
+.brand > * {
+  pointer-events: none;
+}
+.brand .mark {
+  width: 26px;
+  height: 26px;
+}
+.brand-name {
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.brand-sub {
+  overflow: hidden;
+  color: var(--text-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.brand-sub::before {
+  content: '·';
+  margin-inline-end: 9px;
+}
+
+.caption {
+  display: flex;
+  gap: 6px;
+}
+.cap {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--card);
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+.cap .icon {
+  width: 14px;
+  height: 14px;
+}
+.cap:hover {
+  background: var(--hover);
+}
+.cap.close:hover {
+  background: var(--rose);
+  color: var(--on-rose);
+}
+
+/* ── Page ───────────────────────────────────────────────────────────────── */
+
+#scroller {
+  flex: 1;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+#scroller::-webkit-scrollbar {
+  width: 12px;
+}
+#scroller::-webkit-scrollbar-track {
+  background: transparent;
+}
+#scroller::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 99px;
+  background: var(--fill);
+  background-clip: padding-box;
+}
+#scroller::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-3);
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 18px 20px 26px;
+}
+
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* ── Hero: the frog on its leaf ─────────────────────────────────────────── */
+
+.hero {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+}
+.pond {
+  flex: none;
+  width: 132px;
+  height: 92px;
+  overflow: visible;
+}
+.pond .ripple {
+  fill: none;
+  stroke: var(--pet-water);
+  stroke-width: 1.5;
+  transform-origin: 66px 70px;
+  animation: ripple 5s ease-in-out infinite;
+}
+.pond .ripple + .ripple {
+  animation-delay: -2.5s;
+}
+.pond .leaf {
+  fill: var(--pet-pad);
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+.pond .vein {
+  fill: none;
+  stroke: var(--pet-pad-vein);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+@keyframes ripple {
+  0%,
+  100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(1.04);
+  }
+}
+
+.hero h1 {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.lead {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* ── Cards are leaves ───────────────────────────────────────────────────── */
+
+.card {
+  padding: 6px 18px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 3px 0 var(--ink);
+}
+.card h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 2px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--fill);
+  color: var(--fill-ink);
+}
+.badge .badge-frog {
+  width: 22px;
+  height: 22px;
+  margin-top: -2px;
+}
+
+/* ── Rows ───────────────────────────────────────────────────────────────── */
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 16px;
+  align-items: center;
+  padding: 13px 0;
+  border-top: 1.5px dashed var(--border);
+}
+.card h2 + .row {
+  border-top: none;
+}
+label.row {
+  cursor: pointer;
+}
+.row.stacked {
+  grid-template-columns: minmax(0, 1fr);
+}
+.row.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.label {
+  font-weight: 600;
+}
+.hint {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.error {
+  color: var(--rose);
+  font-size: 12px;
+}
+
+/* ── Switch: the knob is the frog's eye ─────────────────────────────────── */
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 26px;
+  border: 1.5px solid var(--ink);
+  border-radius: 99px;
+  background: var(--sunk);
+  transition: background-color 150ms;
+}
+.eye {
+  position: absolute;
+  top: 1.5px;
+  inset-inline-start: 1.5px;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--pet-eye);
+  transition: transform 220ms cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.pupil {
+  position: absolute;
+  top: 6px;
+  left: 4.5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pet-pupil);
+  transition: transform 220ms;
+  transform: translateY(2px);
+}
+/* Asleep: the lid half down, the way the frog dozes (rule 41e). */
+.lid {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 58%;
+  border-bottom: 1.5px solid var(--ink);
+  background: var(--pet-skin);
+  transition: transform 180ms;
+}
+.sr:checked + .switch {
+  background: var(--fill);
+}
+.sr:checked + .switch .eye {
+  transform: translateX(20px);
+}
+[dir='rtl'] .sr:checked + .switch .eye {
+  transform: translateX(-20px);
+}
+.sr:checked + .switch .pupil {
+  transform: none;
+}
+.sr:checked + .switch .lid {
+  transform: translateY(-110%);
+}
+.sr:focus-visible + .switch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+label.row:hover .switch {
+  background: var(--hover);
+}
+label.row:hover .sr:checked + .switch {
+  background: var(--fill);
+}
+
+/* ── Steps ──────────────────────────────────────────────────────────────── */
+
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  justify-self: start;
+  padding: 3px;
+  border: 1.5px solid var(--ink);
+  border-radius: 99px;
+  background: var(--sunk);
+}
+.row.stacked .seg {
+  display: flex;
+  justify-self: stretch;
+}
+.row.stacked .seg-opt {
+  flex: 1 1 0;
+}
+.seg-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 12px;
+  border: none;
+  border-radius: 99px;
+  background: transparent;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+.seg-opt:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.seg-opt.on {
+  background: var(--fill);
+  color: var(--fill-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.step-frog.tiny {
+  width: 13px;
+  height: 13px;
+}
+.step-frog.mid {
+  width: 16px;
+  height: 16px;
+}
+.step-frog.big {
+  width: 20px;
+  height: 20px;
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────────── */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 14px;
+  border: 1.5px solid var(--ink);
+  border-radius: 99px;
+  background: var(--card);
+  font-weight: 600;
+  box-shadow: 0 2px 0 var(--ink);
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    color 150ms,
+    transform 80ms,
+    box-shadow 80ms;
+}
+.btn:hover {
+  background: var(--hover);
+}
+.btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 0 0 var(--ink);
+}
+.btn.small {
+  min-height: 26px;
+  padding: 2px 11px;
+  font-size: 12px;
+}
+.btn.ghost {
+  border-color: var(--border);
+  box-shadow: none;
+  color: var(--text-2);
+}
+.btn.ghost:active {
+  transform: none;
+}
+.btn.danger:hover {
+  background: var(--rose);
+  color: var(--on-rose);
+}
+
+/* ── Shortcut ───────────────────────────────────────────────────────────── */
+
+.hotkey {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-end: 4px;
+}
+.keys.none {
+  color: var(--text-3);
+  font-style: italic;
+}
+.keys.listening {
+  color: var(--text);
+  font-weight: 600;
+  animation: listen 1.2s ease-in-out infinite;
+}
+@keyframes listen {
+  50% {
+    opacity: 0.45;
+  }
+}
+kbd {
+  display: inline-block;
+  min-width: 28px;
+  padding: 2px 8px;
+  border: 1.5px solid var(--ink);
+  border-bottom-width: 3.5px;
+  border-radius: 8px;
+  background: var(--card);
+  font: 600 12px/1.5 'Cascadia Mono', Consolas, monospace;
+  text-align: center;
+}
+.plus {
+  color: var(--text-3);
+}
+
+/* ── Language picker ────────────────────────────────────────────────────── */
+
+.picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 210px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border: 1.5px solid var(--ink);
+  border-radius: 99px;
+  background: var(--card);
+  box-shadow: 0 2px 0 var(--ink);
+  cursor: pointer;
+  transition: background-color 150ms;
+}
+.picker-btn:hover {
+  background: var(--hover);
+}
+.picker-name {
+  flex: 1;
+  font-weight: 600;
+  text-align: start;
+}
+.chev {
+  transition: transform 150ms;
+}
+.picker-btn[aria-expanded='true'] .chev {
+  transform: rotate(180deg);
+}
+
+.picker-list {
+  position: fixed;
+  z-index: 50;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1.5px solid var(--ink);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: 0 3px 0 var(--ink);
+  list-style: none;
+  animation: drop 140ms ease-out;
+}
+.picker-list.up {
+  box-shadow: 0 -3px 0 var(--ink);
+  animation-name: rise;
+}
+.picker-list:focus {
+  outline: none;
+}
+.picker-list::-webkit-scrollbar {
+  width: 10px;
+}
+.picker-list::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 99px;
+  background: var(--fill);
+  background-clip: padding-box;
+}
+.picker-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.picker-list li:hover,
+.picker-list li.active {
+  background: var(--hover);
+}
+.picker-list li.chosen {
+  background: var(--fill);
+  color: var(--fill-ink);
+}
+.picker-list li.chosen.active {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.picker-list .nm {
+  font-weight: 600;
+}
+.picker-list .en {
+  margin-inline-start: auto;
+  color: var(--text-3);
+  font-size: 12px;
+}
+.picker-list li.chosen .en {
+  color: inherit;
+  opacity: 0.7;
+}
+.picker-list .tick {
+  width: 14px;
+  height: 14px;
+}
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* ── Footer: the frog says how to use it ────────────────────────────────── */
+
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  align-items: flex-end;
+  padding-top: 2px;
+}
+.tip {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  align-self: stretch;
+}
+.tip-frog {
+  width: 40px;
+  height: 40px;
+}
+.bubble {
+  position: relative;
+  flex: 1;
+  margin: 0 0 14px;
+  padding: 9px 13px;
+  border: 1.5px solid var(--ink);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--text-2);
+  font-size: 12px;
+}
+/* The tail: a square turned 45°, two of its borders drawn, pointing at the
+   frog's head. */
+.bubble::before {
+  content: '';
+  position: absolute;
+  bottom: 10px;
+  inset-inline-start: -6.5px;
+  width: 10px;
+  height: 10px;
+  border-bottom: 1.5px solid var(--ink);
+  border-left: 1.5px solid var(--ink);
+  background: var(--card);
+  transform: rotate(45deg);
+}
+[dir='rtl'] .bubble::before {
+  border-left: none;
+  border-right: 1.5px solid var(--ink);
+  transform: rotate(-45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    transition: none !important;
+    animation: none !important;
+  }
+}
