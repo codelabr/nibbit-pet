@@ -28,13 +28,11 @@
 //! A block's id is negative, so it can never be mistaken for a window's HWND:
 //! the same `perch` channel names both, and the sign says which thread answers.
 
+use super::windows::{foreground, input_stamp, lookable, ours, overlay_visible, window_frame};
+use super::Rect;
 use crate::desktop::{block_of, Area, Block, Blocks, Edge, Shared, Side};
-use std::collections::HashMap;
-use std::sync::{atomic::Ordering, Arc};
-use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
-use windows::core::Interface;
-use windows::Win32::{
+use ::windows::core::Interface;
+use ::windows::Win32::{
     Foundation::{HWND, RECT},
     System::Com::{
         CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, SAFEARRAY,
@@ -45,6 +43,10 @@ use windows::Win32::{
     System::Variant::VARIANT,
     UI::Accessibility::*,
 };
+use std::collections::HashMap;
+use std::sync::{atomic::Ordering, Arc};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
 
 /// Smaller than this is a button or a line of text, not a block (CSS px).
 const MIN_W: f64 = 120.0;
@@ -80,7 +82,7 @@ struct Uia {
 }
 
 impl Uia {
-    unsafe fn new() -> windows::core::Result<Self> {
+    unsafe fn new() -> ::windows::core::Result<Self> {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         let auto: IUIAutomation = CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
             .or_else(|_| CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER))?;
@@ -143,9 +145,9 @@ fn width(r: &RECT) -> i32 {
 unsafe fn find(
     uia: &Uia,
     h: isize,
-    frame: RECT,
+    frame: Rect,
     area: &Area,
-) -> windows::core::Result<(Vec<Block>, HashMap<i64, IUIAutomationElement>)> {
+) -> ::windows::core::Result<(Vec<Block>, HashMap<i64, IUIAutomationElement>)> {
     let root = uia.auto.ElementFromHandle(HWND(h as *mut _))?;
     let found = root.FindAllBuildCache(TreeScope_Descendants, &uia.cond, &uia.cache)?;
     let n = found.Length()?.min(MAX_ELEMENTS);
@@ -232,29 +234,6 @@ unsafe fn find(
     Ok((blocks, held))
 }
 
-fn root_of(h: windows_sys::Win32::Foundation::HWND) -> isize {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
-    let root = unsafe { GetAncestor(h, GA_ROOT) };
-    if root.is_null() {
-        h as isize
-    } else {
-        root as isize
-    }
-}
-
-fn last_input() -> u32 {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-    let mut info = LASTINPUTINFO {
-        cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32,
-        dwTime: 0,
-    };
-    if unsafe { GetLastInputInfo(&mut info) } != 0 {
-        info.dwTime
-    } else {
-        0
-    }
-}
-
 pub fn watch(app: AppHandle, shared: Arc<Shared>) {
     std::thread::spawn(move || {
         let uia = match unsafe { Uia::new() } {
@@ -268,7 +247,7 @@ pub fn watch(app: AppHandle, shared: Arc<Shared>) {
         };
         let tick = Duration::from_millis(33);
         let mut window: isize = 0;
-        let mut frame_seen: Option<RECT> = None;
+        let mut frame_seen: Option<Rect> = None;
         let mut held: HashMap<i64, IUIAutomationElement> = HashMap::new();
         let mut scanned_at = Instant::now() - Duration::from_secs(60);
         let mut scan_cost = Duration::ZERO;
@@ -282,7 +261,7 @@ pub fn watch(app: AppHandle, shared: Arc<Shared>) {
             let area = *shared.area.lock().unwrap();
             let on = shared.blocks_on.load(Ordering::Relaxed)
                 && overlay != 0
-                && crate::desktop::overlay_visible(overlay);
+                && overlay_visible(overlay);
             let Some(area) = area.filter(|_| on) else {
                 if window != 0 {
                     window = 0;
@@ -294,9 +273,7 @@ pub fn watch(app: AppHandle, shared: Arc<Shared>) {
             };
 
             // ── the window in use
-            let fg = root_of(unsafe {
-                windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow()
-            });
+            let fg = foreground();
             if fg != window {
                 // Dropped before anything is looked at: the frog on a block of
                 // the old window falls on the watcher's next list, not after
@@ -314,24 +291,15 @@ pub fn watch(app: AppHandle, shared: Arc<Shared>) {
             // It did — the whole app froze, frog and leaf undraggable, the
             // first time somebody opened the settings from the menu and left
             // that window in front.
-            let frame = if fg != 0
-                && fg != overlay
-                && !crate::desktop::ours(fg)
-                && crate::desktop::lookable(fg)
-            {
-                crate::desktop::frame_of_raw(fg).map(|r| RECT {
-                    left: r.left,
-                    top: r.top,
-                    right: r.right,
-                    bottom: r.bottom,
-                })
+            let frame = if fg != 0 && fg != overlay && !ours(fg) && lookable(fg) {
+                window_frame(fg)
             } else {
                 None
             };
 
             // ── rescan when something may have moved
             if let Some(frame) = frame {
-                let input = last_input();
+                let input = input_stamp();
                 if input != input_seen {
                     input_seen = input;
                     stale = true;

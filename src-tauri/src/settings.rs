@@ -8,7 +8,7 @@
 //! was sent.
 
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
@@ -39,6 +39,17 @@ pub struct Settings {
     /// Mirrors the registry entry the autostart plugin writes; the registry is
     /// the truth and this is re-read from it at startup.
     pub autostart: bool,
+    /// Remind me to get up and move. On for everybody: it is what the app is for.
+    pub care_move: bool,
+    /// light | medium | diligent: due after 50, 45 or 40 minutes.
+    pub care_level: String,
+    /// Invite me to play Leaf Hop after a break.
+    pub hop_invite: bool,
+    /// Fetch and put in new builds by itself. Off means no network at all.
+    pub auto_update: bool,
+    /// Keep the lunar new year: "auto" (from the region, then the language),
+    /// "on" or "off".
+    pub lunar_new_year: String,
 }
 
 impl Default for Settings {
@@ -56,6 +67,11 @@ impl Default for Settings {
             hide_fullscreen: true,
             hotkey: "Ctrl+Alt+F".into(),
             autostart: false,
+            care_move: true,
+            care_level: "light".into(),
+            hop_invite: true,
+            auto_update: true,
+            lunar_new_year: "auto".into(),
         }
     }
 }
@@ -63,8 +79,11 @@ impl Default for Settings {
 const HABITS: [&str; 4] = ["off", "low", "normal", "high"];
 const SIZES: [&str; 3] = ["small", "normal", "large"];
 const THEMES: [&str; 3] = ["system", "paper", "night"];
+const LEVELS: [&str; 3] = ["light", "medium", "diligent"];
 /// The interface languages. The strings live in the pages (`src/shared/i18n`);
 /// this list only says which tags are allowed, and must match `LANGS` there.
+pub const LUNAR: [&str; 3] = ["auto", "on", "off"];
+
 pub const LANGS: [&str; 20] = [
     "en", "vi", "es", "fr", "de", "pt", "it", "nl", "pl", "ru", "uk", "tr", "ar", "hi", "id", "th",
     "zh-Hans", "zh-Hant", "ja", "ko",
@@ -88,7 +107,13 @@ impl Settings {
             self.theme = d.theme.clone();
         }
         if !LANGS.contains(&self.lang.as_str()) {
-            self.lang = d.lang;
+            self.lang = d.lang.clone();
+        }
+        if !LEVELS.contains(&self.care_level.as_str()) {
+            self.care_level = d.care_level.clone();
+        }
+        if !LUNAR.contains(&self.lunar_new_year.as_str()) {
+            self.lunar_new_year = d.lunar_new_year;
         }
         self
     }
@@ -98,24 +123,46 @@ pub fn path(dir: PathBuf) -> PathBuf {
     dir.join("settings.json")
 }
 
-pub fn load(file: &PathBuf) -> Settings {
-    fs::read_to_string(file)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
-        .unwrap_or_default()
-        .sanitised()
+/// The format of `settings.json` (see `migrate.rs`).
+pub const VERSION: u32 = 1;
+
+/// Read field by field: a hand edit that breaks one value keeps the others.
+pub fn load(file: &Path) -> Settings {
+    crate::store::load::<Settings>(file).sanitised()
 }
 
-pub fn save(file: &PathBuf, settings: &Settings) {
-    if let Some(dir) = file.parent() {
-        let _ = fs::create_dir_all(dir);
+pub fn save(file: &Path, settings: &Settings) {
+    let Ok(mut value) = serde_json::to_value(settings) else {
+        return;
+    };
+    if let Some(o) = value.as_object_mut() {
+        o.insert("v".into(), serde_json::Value::from(VERSION));
     }
-    // Written beside and renamed over, so a crash mid-write leaves the old file
-    // rather than half of a new one.
-    let tmp = file.with_extension("json.tmp");
-    if let Ok(text) = serde_json::to_string_pretty(settings) {
-        if fs::write(&tmp, text).is_ok() {
-            let _ = fs::rename(&tmp, file);
-        }
+    let _ = crate::store::save(file, &value);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bad_level_goes_back_to_light_and_keeps_the_rest() {
+        let s: Settings =
+            crate::store::lenient(r#"{"careLevel": "extreme", "sound": true, "fart": 3}"#);
+        let s = s.sanitised();
+        assert_eq!(s.care_level, "light");
+        assert!(s.sound);
+        assert_eq!(s.fart, "normal");
+        assert!(s.care_move);
+    }
+
+    #[test]
+    fn the_lunar_new_year_is_auto_unless_said_otherwise() {
+        let s: Settings = crate::store::lenient(r#"{"lunarNewYear": "off"}"#);
+        assert_eq!(s.sanitised().lunar_new_year, "off");
+        let s: Settings = crate::store::lenient(r#"{"lunarNewYear": "yes please"}"#);
+        assert_eq!(s.sanitised().lunar_new_year, "auto");
+        assert_eq!(Settings::default().lunar_new_year, "auto");
+        assert!(Settings::default().auto_update);
     }
 }

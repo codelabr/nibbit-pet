@@ -1,12 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings-window",
-  "description": "The settings window draws its own title bar, so it may move, minimise, close and retitle itself. Nothing else.",
-  "windows": ["settings"],
+  "description": "The settings window draws its own title bar, so it may move, minimise, close and retitle itself. and read the app version. Nothing else.",
+  "windows": [
+    "settings"
+  ],
   "permissions": [
     "core:window:allow-start-dragging",
     "core:window:allow-minimize",
     "core:window:allow-close",
-    "core:window:allow-set-title"
+    "core:window:allow-set-title",
+    "core:app:allow-version"
   ]
 }
