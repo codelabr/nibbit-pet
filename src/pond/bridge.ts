@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { Frame, Snapshot } from './data'
+import { cornerOf, type Frame, type Snapshot } from './data'
+import type { Corner } from '../pet/corner'
 import type { Prefs } from '../shared/prefs'
 
 /**
@@ -13,6 +14,8 @@ export interface Bridge {
   prefs: () => Promise<Prefs>
   snapshot: () => Promise<Snapshot>
   history: () => Promise<Frame[]>
+  /** The plants and pods by the home leaf, with all their captions say. */
+  corner: () => Promise<Corner>
   plant: (at: { x: number; y: number } | null, tet: boolean) => Promise<boolean>
   seen: (ids: number[]) => Promise<void>
   rewound: (year: number) => Promise<void>
@@ -27,6 +30,8 @@ export interface Bridge {
   skipBest: (bounces: number) => Promise<boolean>
   /** A break ended while the pond was open: the river mouth opens. */
   onHop: (f: () => void) => void
+  /** A break grew something by the home leaf while the pond was open. */
+  onGrown: (f: () => void) => void
 }
 
 /** Leaf Hop's ticket and records, as Rust keeps them (`care::HopStatus`). */
@@ -52,6 +57,7 @@ export async function bridge(): Promise<Bridge> {
       prefs: () => invoke<Prefs>('get_settings'),
       snapshot: () => invoke<Snapshot>('pond_snapshot'),
       history: () => invoke<Frame[]>('pond_history'),
+      corner: () => invoke<Corner>('care_corner'),
       plant: (at, tet) => invoke<boolean>('pond_plant', { x: at?.x ?? null, y: at?.y ?? null, tet }),
       seen: (guests) => invoke('pond_seen', { guests }),
       rewound: (year) => invoke('pond_rewound', { year }),
@@ -65,6 +71,7 @@ export async function bridge(): Promise<Bridge> {
       hopRound: (pads) => invoke<boolean>('hop_round', { pads }),
       skipBest: (bounces) => invoke<boolean>('skip_best', { bounces }),
       onHop: (f) => void listen('hop', () => f()),
+      onGrown: (f) => void listen('grown', () => f()),
     }
   }
   const { samplePond } = await import('./sample')
@@ -104,6 +111,7 @@ export async function bridge(): Promise<Bridge> {
     prefs: async () => prefs,
     snapshot: async () => sample.snapshot(),
     history: async () => sample.history(),
+    corner: async () => cornerOf(sample.snapshot().pond),
     plant: async (at, tet) => sample.plant(at?.x ?? null, at?.y ?? null, tet),
     seen: async (ids) => sample.seen(ids),
     rewound: async () => sample.done('rewind'),
@@ -140,6 +148,12 @@ export async function bridge(): Promise<Bridge> {
     onHop: (f) => {
       ;(window as unknown as { __hop: () => void }).__hop = () => {
         hop.left = 120
+        f()
+      }
+    },
+    onGrown: (f) => {
+      ;(window as unknown as { __grow: () => void }).__grow = () => {
+        sample.grow()
         f()
       }
     },

@@ -5,6 +5,7 @@ import { createBubble } from '../care/bubble'
 import { captionFor } from '../care/caption'
 import { linesFor } from '../care/lines'
 import { format, pick } from '../care/text'
+import { type Caption, createGarden } from '../pet/garden'
 import { GROUND_PX, PET_SIZES } from '../pet/geometry'
 import { lotusPaints } from '../pet/lotus'
 import { Wind } from '../pet/wind'
@@ -14,7 +15,7 @@ import { createBackdrop } from './backdrop'
 import { createBank } from './bank'
 import { bridge, type HopStatus } from './bridge'
 import { createClumps } from './clumps'
-import { type Clump, type Frame, monthName, type Pond, shownGuests, type Snapshot } from './data'
+import { type Clump, cornerOf, type Frame, monthName, type Pond, shownGuests, type Snapshot } from './data'
 import { createHome } from './home'
 import { CURIOUS_S, Hand } from './hand'
 import { createGame } from './hopview'
@@ -109,6 +110,30 @@ async function main() {
   scene.add(backdrop.root, clumps.root, bank.root, life.root, home.root)
   clumps.setSeason(seasonOf(clock(), hemi))
   const wind = new Wind({ seed: snap.pond.seed, kind: weather.wind, dir: weather.dir, mode: 'pond', span: [0, 1], reduced: calm })
+  // The lotus by the home leaf: the corner's own garden round the same leaf, so
+  // a flower on the desktop is here too, and not only once its month's seeds
+  // are sown. Before the first month is out it is all the lotus there is.
+  const garden = createGarden(home.pad, paints, calm, snap.pond.seed, wind)
+  let corner = await b.corner().catch(() => cornerOf(snap.pond))
+  garden.set(corner)
+  async function refreshCorner() {
+    try {
+      corner = await b.corner()
+      if (!playing) garden.set(corner)
+    } catch (cause) {
+      console.warn('[pond] corner:', cause)
+    }
+  }
+  b.onGrown(() => void refreshCorner())
+  /** The plant or pod under a point, and where its caption points: x, and the top of its box in world px. */
+  function gardenHit(at: { x: number; y: number }): { item: Caption; x: number; y: number } | null {
+    const top = height - GROUND_PX
+    for (const { box, item } of garden.boxes(top)) {
+      if (at.x < box.x || at.x > box.x + box.w || top - at.y < box.y || top - at.y > box.y + box.h) continue
+      return { item, x: box.x + box.w / 2, y: top - box.y }
+    }
+    return null
+  }
   const sound = () => prefs.sound
   life.onSplash((x, y, s) => backdrop.ripple(x, y, s))
 
@@ -262,6 +287,7 @@ async function main() {
     clumps.set(f.pond.clumps, frameYear(f), { grow: true })
     bank.set(f.pond.bank, { grow: true })
     life.set(shownGuests(f.pond.guests))
+    garden.set(cornerOf(f.pond))
     track.style.setProperty('--at', `${(100 * p.i) / Math.max(1, p.frames.length - 1)}%`)
     bar.style.setProperty('--at', `${(100 * p.i) / Math.max(1, p.frames.length - 1)}%`)
     try {
@@ -296,6 +322,7 @@ async function main() {
     bar.hidden = true
     lookBtn.hidden = queue !== null && !queue.finished
     show(snap.pond, layoutYear)
+    garden.set(corner)
     p.resolve()
   }
   function trackAt(event: PointerEvent) {
@@ -531,6 +558,7 @@ async function main() {
       clumps.brush(at.x, at.y, stroke.vx)
       clumps.drag(stroke)
       bank.drag(stroke)
+      garden.stroke(stroke.a, stroke.b)
       if (mode === 'look') life.drag(stroke)
       if (!calm && at.y < horizon) backdrop.push(stroke.a, stroke.b, stroke.b.t - stroke.a.t)
     }
@@ -541,7 +569,8 @@ async function main() {
     }
     const g = life.hit(at.x, at.y)
     const atMouth = !g && mouth.hit(at.x, at.y)
-    const c = g || atMouth ? null : clumps.hit(at.x, at.y)
+    const near = g || atMouth || playing ? null : gardenHit(at)
+    const c = g || atMouth || near ? null : clumps.hit(at.x, at.y)
     const frog = home.hit(at.x, at.y)
     pondEl.classList.toggle('is-pointing', !!g || (atMouth && mouth.open))
     pondEl.classList.toggle('is-grabbing', skipper.hit(at.x, at.y))
@@ -549,13 +578,17 @@ async function main() {
       ? `g${g.guest.id}`
       : atMouth
         ? 'mouth'
-        : c
-          ? `${c.kind}${c.year}${c.clump ? c.clump.shape : ''}`
-          : null
+        : near
+          ? near.item.kind === 'plant'
+            ? `plant${near.item.plant.id}`
+            : `pod${near.item.pod.id}`
+          : c
+            ? `${c.kind}${c.year}${c.clump ? c.clump.shape : ''}`
+            : null
     if (keyNow === hovered) return
     hovered = keyNow
     if (bubble.busy() && !captionAt) return
-    if (frog || (!g && !c && !atMouth)) {
+    if ((frog && !near) || (!g && !c && !atMouth && !near)) {
       captionAt = null
       bubble.caption(null)
       return
@@ -569,6 +602,9 @@ async function main() {
     } else if (g) {
       captionAt = { x: g.x, y: g.y }
       text = captionFor({ kind: 'guest', guest: g.guest }, clock(), lang, lines, last)
+    } else if (near) {
+      captionAt = { x: near.x, y: near.y }
+      text = captionFor(near.item, clock(), lang, lines, last)
     } else if (c?.kind === 'clump' && c.clump) {
       captionAt = { x: c.x, y: c.y }
       text = clumpCaption(c.clump)
@@ -621,6 +657,12 @@ async function main() {
     if (playing) return
     clumps.tap(at.x, at.y)
     bank.tap(at.x, at.y)
+    const flicked = gardenHit(at)
+    if (flicked) {
+      // A tap on a plant is a hand brushing it, as in the corner: no water is touched.
+      garden.stroke({ x: at.x - 14, y: at.y, t: 0 }, { x: at.x + 14, y: at.y, t: 0.03 })
+      return
+    }
     if (at.y < horizon) {
       life.call(at.x, at.y)
       backdrop.ripple(at.x, at.y, 0.8)
@@ -729,6 +771,7 @@ async function main() {
     }
     life.step(dt, night)
     home.step(dt, now)
+    garden.step(dt, t, false)
     mouth.step(dt, (x, y, s) => backdrop.ripple(x, y, s))
     skipper.step(dt)
     game.step(dt)

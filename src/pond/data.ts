@@ -4,6 +4,7 @@
  */
 
 import type { BankKind } from './bankArt.ts'
+import { BLOOM, type Corner, CORNER_PODS } from '../pet/corner.ts'
 import type { GuestKind } from '../pet/guestArt.ts'
 
 export interface Clump {
@@ -30,10 +31,27 @@ export interface Guest {
   born: string
 }
 
+/** A lotus still growing by the home leaf, with when it reached each stage. */
+export interface Plant {
+  id: number
+  slot: number
+  stage: number
+  born: string
+  log: [string, number][]
+}
+
+export interface Pod {
+  id: number
+  at: string
+  seeds: number
+}
+
 export interface Pond {
   seed: number
   born: string
   breaks: number
+  plants: Plant[]
+  pods: Pod[]
   clumps: Clump[]
   pendingPlant: { month: string; seeds: number } | null
   pendingTet: number | null
@@ -54,6 +72,25 @@ export interface Snapshot {
 export interface Frame {
   at: string
   pond: Pond
+}
+
+/**
+ * What stands by the home leaf in a pond of any day, the way `care_corner`
+ * tells it for today (Rust `Garden::corner`): every plant growing, and the
+ * newest pods. Without how long the break behind a flower was, which only the
+ * log knows; the rewind, which this is for, has no captions.
+ */
+export function cornerOf(p: Pond): Corner {
+  return {
+    plants: p.plants.map((q) => ({
+      id: q.id,
+      slot: q.slot,
+      stage: q.stage,
+      born: q.born,
+      bloomed: q.log.find(([, s]) => s >= BLOOM)?.[0],
+    })),
+    pods: [...p.pods].sort((a, b) => (a.at === b.at ? b.id - a.id : a.at < b.at ? 1 : -1)).slice(0, CORNER_PODS),
+  }
 }
 
 /** The year a clump belongs to: its month's, or its lunar new year's. */

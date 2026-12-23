@@ -80,7 +80,8 @@ export interface Garden {
 const POP_K = 260
 const POP_C = 11
 
-export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, seed: number): Garden {
+/** `shared` is the big pond's wind, blowing on everything there alike; without it the garden has the corner's breeze to itself. */
+export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, seed: number, shared?: Wind): Garden {
   const root = new THREE.Group()
   pad.root.add(root)
   let corner: Corner = EMPTY
@@ -239,7 +240,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
       }
     },
     step(dt, now, quiet) {
-      wind.advance(now, quiet)
+      if (!shared) wind.advance(now, quiet)
       const t = now
       for (const [key, g] of grown) {
         if (g.leaving) {
@@ -265,7 +266,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
           continue
         }
         g.holder.getWorldPosition(at)
-        swayStep(g.sway, wind.at(at.x - pad.x, t), dt)
+        swayStep(g.sway, shared ? shared.at(at.x, t) : wind.at(at.x - pad.x, t), dt)
         g.mesh.pose(g.sway.bend, g.sway.head, g.sway.flip)
       }
     },

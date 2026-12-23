@@ -652,6 +652,11 @@ pub fn start(app: AppHandle, shared: Arc<Shared>, care: Arc<Care>) {
             if matches!(hop, Hop::Pond) {
                 let _ = app.emit_to("pond", "hop", ());
             }
+            // The big pond shows the same plants by the leaf: open, it has to
+            // hear that one of them grew.
+            if parts.iter().flatten().any(|p| !p.steps.is_empty()) {
+                let _ = app.emit_to("pond", "grown", ());
+            }
 
             if care.dirty.load(Ordering::Relaxed) || saved_at.elapsed() >= SAVE_EVERY {
                 care.save();
