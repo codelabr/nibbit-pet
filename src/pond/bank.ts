@@ -3,15 +3,18 @@ import { buildLotus, type LotusMesh, type LotusPaints, type Pieces, piecesOf } f
 import { step as swayStep, type Sway, swayOf } from '../pet/sway'
 import { drift, push, settled, type Tether, tether, toSegment } from '../pet/touch'
 import type { Wind } from '../pet/wind'
+import { createCurtain, type Curtain } from './curtain'
 import { BANK_AT, type BankKind, drawBank, DUCKWEED_MARKS } from './bankArt'
 import { type BankItem, bankStage } from './data'
 import { part, scatter, type Speck, speck, step as weedStep } from './duckweed'
+import { sizeAt } from './depth'
 import { SLANT, type Stroke } from './hand'
 
 /**
  * The bank: one thing a month, each in its fixed place, a stage bigger each
- * time its month comes round again. What grows sways a little — the reeds,
- * the willow's strands, the bamboo — about its foot; stones do not.
+ * time its month comes round again. What grows sways a little, every stalk
+ * from its own foot; the willow's strands hang and swing (`curtain.ts`); stones
+ * do neither.
  *
  * A hand gets the same answers (UX "Chạm vào ao"): what is rooted bows and
  * comes back, what floats is dragged and drifts home, the duckweed parts, and
@@ -19,13 +22,15 @@ import { SLANT, type Stroke } from './hand'
  */
 
 const STILL = new Set<BankKind>(['stone', 'bridge', 'pebbles', 'duckweed', 'waterLily', 'driftwood', 'steppingStones'])
-const BANK_PX = 1.25
+export const BANK_PX = 1.25
+/** A tree is bigger than a reed bed. */
+const BIG: Partial<Record<BankKind, number>> = { willow: 1.5 }
 
 /** The duckweed's plane is tipped less than the water's: at its true slant a lane drawn across it is four pixels wide, and nobody would see it part. */
 const WEED_SLANT = 0.6
 
-/** How far each gives under a hand: bamboo is stiffest, the willow is a curtain. */
-const GIVE: Partial<Record<BankKind, number>> = { reeds: 1, cattail: 0.9, fern: 0.8, willow: 1.2, bamboo: 0.3 }
+/** How far each gives under a hand: bamboo is stiffest. The willow's is for the bushes at its foot. */
+const GIVE: Partial<Record<BankKind, number>> = { reeds: 1, cattail: 0.9, fern: 0.8, willow: 0.5, bamboo: 0.3 }
 /** What floats: how wide it is on the water, px, and how far it can be dragged. */
 const AFLOAT: Partial<Record<BankKind, { r: number; slack: number; y: number }>> = {
   waterLily: { r: 58, slack: 26, y: -8 },
@@ -40,6 +45,7 @@ interface Live {
   grow: number
   float: Tether | null
   weed: { specks: Speck[]; pieces: Pieces; moving: boolean } | null
+  curtain: Curtain | null
 }
 
 export interface Bank {
@@ -79,8 +85,8 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
   const where = (kind: BankKind) => {
     const at = BANK_AT[kind]
     const depth = at.y * horizon
-    // Nearer is bigger, the way the clumps are.
-    const s = 0.55 + 0.6 * at.y
+    // As big as a lotus would be there, and a little over: these are the pond's landmarks.
+    const s = 1.15 * sizeAt(at.y) * (BIG[kind] ?? 1)
     return { x: at.x * width, y: horizon - depth, s }
   }
 
@@ -96,6 +102,19 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
     l.mesh.root.scale.setScalar(p.s * g)
   }
 
+  function drop(l: Live) {
+    l.curtain?.dispose()
+    l.mesh.dispose()
+    root.remove(l.mesh.root)
+    live.delete(l.kind)
+  }
+
+  /** A point of the pond in something's own drawing: units, y down. */
+  const within = (p: { x: number; y: number; s: number }, q: { x: number; y: number }) => ({
+    x: (q.x - p.x) / p.s / BANK_PX,
+    y: (p.y - q.y) / p.s / BANK_PX,
+  })
+
   return {
     root,
     set(next, opts = {}) {
@@ -103,22 +122,23 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
       const want = new Map(next.map((b) => [b.kind, bankStage(b)]))
       for (const [kind, l] of [...live]) {
         if (want.get(kind) === l.stage) continue
-        l.mesh.dispose()
-        root.remove(l.mesh.root)
-        live.delete(kind)
+        drop(l)
       }
       for (const [kind, stage] of want) {
         if (live.has(kind)) continue
-        const mesh = buildLotus(drawBank(kind, stage), paints, BANK_PX)
+        const mesh = buildLotus(drawBank(kind, stage, false), paints, BANK_PX)
+        const curtain = kind === 'willow' ? createCurtain(paints, stage, BANK_PX) : null
+        if (curtain) mesh.root.add(curtain.root)
         root.add(mesh.root)
         const l: Live = {
           kind,
           stage,
           mesh,
-          sway: STILL.has(kind) ? null : swayOf('leaf', mesh.height * BANK_PX, kind.length / 14),
+          sway: STILL.has(kind) ? null : swayOf('leaf', mesh.height, kind.length / 14),
           grow: opts.grow && !calm ? 0 : 1,
           float: AFLOAT[kind] ? tether() : null,
           weed: kind === 'duckweed' ? weedOf(mesh, stage) : null,
+          curtain,
         }
         live.set(kind, l)
         place(l)
@@ -144,6 +164,10 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
         if (l.weed?.moving) {
           l.weed.moving = weedStep(l.weed.specks, dt)
           l.weed.specks.forEach((s, i) => l.weed!.pieces.move(i, s.dx, s.dy * WEED_SLANT))
+        }
+        if (l.curtain) {
+          const { x, s } = where(l.kind)
+          l.curtain.step(dt, t, (dx, ago) => wind.at(x + dx * BANK_PX * s, t - ago))
         }
         if (!l.sway) continue
         // About a third of a lotus's swing: these are rooted on land.
@@ -173,6 +197,8 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
         const p = where(l.kind)
         const give = GIVE[l.kind]
         const afloat = AFLOAT[l.kind]
+        // Through its strands, wherever the hand is in them.
+        if (l.curtain) l.curtain.brush(within(p, a), within(p, b), vx / p.s / BANK_PX, -vy / p.s / BANK_PX)
         if (l.sway && give) {
           // Through it somewhere between its foot and its top, however quick the hand.
           const lo = Math.max(Math.min(a.x, b.x), p.x - 58 * p.s)
@@ -200,6 +226,11 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
         const dy = (y - p.y) / p.s
         const give = GIVE[l.kind]
         const afloat = AFLOAT[l.kind]
+        // A finger through them: aside, and back.
+        if (l.curtain) {
+          const at = within(p, { x, y })
+          l.curtain.brush({ x: at.x - 5, y: at.y }, { x: at.x + 5, y: at.y }, dx < 0 ? 220 : -220, 0)
+        }
         if (l.sway && give) {
           if (Math.abs(dx) < 50 && dy > 0 && dy < 110) l.sway.bendV += (dx < 0 ? 1 : -1) * give * 0.5
         } else if (l.float && afloat) {
@@ -208,8 +239,7 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
       }
     },
     dispose() {
-      for (const l of live.values()) l.mesh.dispose()
-      live.clear()
+      for (const l of [...live.values()]) drop(l)
     },
   }
 }

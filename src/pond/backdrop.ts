@@ -1,11 +1,13 @@
 import * as THREE from 'three'
+import { BEYOND, slantAt } from './depth'
 import type { PondColors } from './palette'
+import { heightAt, type Sky } from './sky'
 import { Water } from './water'
 import { dice } from './weather.ts'
 
 /**
  * Everything behind the pond's life: the sky, the sun or the moon and the
- * stars, the far bank's tree line, and the water itself, which carries the
+ * stars, and the water itself (the far bank is `shore.ts`), which carries the
  * ripples — from a touch, a sowing, a fish, the rain.
  *
  * The water is one shader on one plane. Flat greys with a faint grain of
@@ -14,6 +16,11 @@ import { dice } from './weather.ts'
  * dents, and that goes on by itself (`water.ts`): it comes to the shader as a
  * small texture and is only lit here. One sheet for all of it, so a ring from
  * a fish runs through a hand's wake as it would on a pond.
+ *
+ * Near and far are told apart by the water before anything else on it
+ * (`depth.ts`): the same swell lies in broad soft bands at your feet and in
+ * hairlines under the far bank, and the light on it goes from a few long
+ * strokes to a shimmer.
  */
 
 const WATER_VERT = /* glsl */ `
@@ -25,7 +32,14 @@ void main() {
 }
 `
 
+/** The rows of light on the water, px apart: at the far bank and at the front. */
+const ROWS = [2.6, 30] as const
+
 const WATER_FRAG = /* glsl */ `
+#define BEYOND ${BEYOND.toFixed(4)}
+#define SLANT ${slantAt(1).toFixed(4)}
+#define ROW0 ${ROWS[0].toFixed(2)}
+#define ROW1 ${ROWS[1].toFixed(2)}
 uniform vec3 uFar;
 uniform vec3 uNear;
 uniform vec3 uLight;
@@ -36,6 +50,12 @@ uniform sampler2D uSheet;
 uniform vec4 uSheetSize;
 uniform float uMoving;
 uniform float uGleam;
+/** How much lighter the swell's backs are than the water: the same step is hard to see on a dark pond. */
+uniform float uSwell;
+/** Half way across, which is where the pond is looked at from. */
+uniform float uMiddle;
+/** The sun's or the moon's light on it: where across, how far down from the horizon, and how much. */
+uniform vec3 uGlint;
 varying vec2 vWorld;
 /** Between the cells by a cubic: straight lines from cell to cell show as facets on a wave this wide. */
 float level(vec2 world) {
@@ -55,20 +75,52 @@ float level(vec2 world) {
   float b = texture2D(uSheet, vec2(lo.x, hi.y)).r * g0.x + texture2D(uSheet, hi).r * g1.x;
   return (a * g0.y + b * g1.y - 128.0 / 255.0) * 2.0;
 }
+float hash(float n) {
+  return fract(sin(n * 12.9898) * 43758.5453);
+}
+/** One train of the swell on the water, its waves "len" apart: flattened out where they would be closer than the screen can show. */
+float train(vec2 at, vec2 way, float len, float pace, float lie) {
+  float seen = smoothstep(2.5, 9.0, len * lie * max(abs(way.y), 0.35));
+  return seen * sin((dot(at, way) - uTime * pace) * 6.28318 / len);
+}
 void main() {
-  float depth = clamp((uHorizon - vWorld.y) / uHorizon, 0.0, 1.0);
+  float down = max(uHorizon - vWorld.y, 0.0);
+  float depth = clamp(down / uHorizon, 0.0, 1.0);
+  // How big things are here, how flat the water lies, and where on the pond this is.
+  float size = (depth + BEYOND) / (1.0 + BEYOND);
+  vec2 at = vec2((vWorld.x - uMiddle) / size, uHorizon * (1.0 + BEYOND) / (SLANT * size));
   vec3 c = mix(uFar, uNear, smoothstep(0.0, 1.0, depth));
-  // Glints lying along the water: short dashes, shorter, fainter and closer
-  // together towards the horizon (Appendix A's pond), drifting slowly. Each
-  // row has its own dashes, so the water is not ruled like a page.
-  float rowPitch = mix(5.0, 17.0, depth);
-  float row = floor(vWorld.y / rowPitch);
-  float inRow = fract(vWorld.y / rowPitch);
-  float line = smoothstep(0.42, 0.5, inRow) * (1.0 - smoothstep(0.5, 0.58, inRow));
-  float k = fract(sin(row * 12.9898) * 43758.5453);
-  float along = vWorld.x * mix(0.05, 0.018, depth) + k * 40.0 + uTime * (0.1 + 0.15 * k);
-  float dash = smoothstep(0.78, 0.95, sin(along) * sin(along * 0.37 + k * 6.0));
-  float glow = line * dash * mix(0.35, 0.2, depth);
+  float lie = SLANT * size * size;
+  float swell = train(at, vec2(0.2, 0.98), 150.0, 17.0, lie) + 0.7 * train(at, vec2(-0.34, 0.94), 83.0, 13.0, lie)
+    + 0.5 * train(at, vec2(0.52, 0.85), 47.0, 10.0, lie);
+  c *= 1.0 + uSwell * swell;
+  // Light lying along the water, in rows that close up towards the far bank:
+  // long strokes, thick in the middle, near you; a shimmer of short ones far
+  // off. Each row has its own, so the water is not ruled like a page.
+  float step1 = (ROW1 - ROW0) / uHorizon;
+  float rows = log(1.0 + step1 * down / ROW0) / step1;
+  float row = floor(rows);
+  float k = hash(row + 3.0);
+  float pitch = ROW0 + step1 * down;
+  float span = 300.0;
+  float along = at.x / span + k * 40.0 + uTime * (0.012 + 0.02 * k);
+  float cell = floor(along);
+  float luck = hash(cell * 7.0 + row * 31.0);
+  float half1 = 0.1 + 0.16 * hash(cell * 3.0 + row * 17.0);
+  float mid = half1 + (1.0 - 2.0 * half1) * hash(cell * 13.0 + row * 5.0);
+  float lens = 1.0 - pow(abs(fract(along) - mid) / half1, 2.0);
+  // Where the sun or the moon stands, more of it catches the light, in a path
+  // that widens as it comes towards you.
+  float aside = (vWorld.x - uGlint.x) / (12.0 + 90.0 * size);
+  float path = uGlint.z * exp(-aside * aside) * exp(-pow((down - uGlint.y) / (0.45 * uHorizon), 2.0));
+  float glow = 0.0;
+  if (lens > 0.0 && luck < 0.32 + 0.66 * path) {
+    float off = (fract(rows) - 0.3 - 0.4 * hash(luck * 91.0)) * pitch;
+    float thick = (0.35 + 1.1 * size) * sqrt(lens);
+    glow = clamp(thick + 0.5 - abs(off), 0.0, 1.0) * min(1.0, thick) * mix(0.2, 0.32, size) * (1.0 + 2.2 * path);
+    // Close by, the stroke has a dark side as well.
+    c *= 1.0 - 0.07 * smoothstep(0.45, 0.9, size) * clamp(thick + 0.5 - abs(off + 1.6 * thick + 0.6), 0.0, 1.0);
+  }
   float shade = 0.0;
   if (uMoving > 0.5) {
     // A wave's crest catches the sky and the trough behind it does not.
@@ -77,8 +129,10 @@ void main() {
     float up = level(vWorld);
     float crest = max(up, 0.0);
     float trough = max(-up, 0.0);
-    glow += uGleam * (1.0 - exp(-crest * crest * 5.0 / (crest + 0.16)));
-    shade = 0.17 * (1.0 - exp(-trough * trough * 5.0 / (trough + 0.16)));
+    // Far off it is seen edge on, through the haze: there is less of either.
+    float plain = mix(0.45, 1.0, smoothstep(0.2, 0.75, size));
+    glow += plain * uGleam * (1.0 - exp(-crest * crest * 5.0 / (crest + 0.16)));
+    shade = plain * 0.17 * (1.0 - exp(-trough * trough * 5.0 / (trough + 0.16)));
   }
   c = mix(c * (1.0 - shade), uLight, clamp(glow, 0.0, 0.8));
   gl_FragColor = vec4(c, 1.0);
@@ -107,8 +161,8 @@ export interface Backdrop {
   readonly horizon: number
   layout: (width: number, height: number, horizon: number) => void
   setColors: (c: PondColors, night: number) => void
-  /** Where the sun or moon is: 0..1 across the sky's day. Null hides it. */
-  setSky: (arc: number | null, moonPhase: number, night: number) => void
+  /** Puts the sun and the moon where they are now (`sky.ts`). */
+  setSky: (sky: Sky, night: number) => void
   ripple: (x: number, y: number, strength?: number) => void
   /** A hand went through the water from a to b in `seconds`. */
   push: (a: { x: number; y: number }, b: { x: number; y: number }, seconds: number) => void
@@ -146,58 +200,40 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
   const starSeeds: [number, number][] = Array.from({ length: STARS }, () => [rand(), rand()])
   const starGeo = new THREE.BufferGeometry()
   starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3))
-  const starMat = new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, transparent: true, depthWrite: false })
+  const starMat = new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, transparent: true, depthWrite: false, fog: false })
   const stars = new THREE.Points(starGeo, starMat)
   stars.position.z = -985
   root.add(stars)
 
-  // ── Sun and moon: one disc, and a shadow disc for the phase ──
-  const R = 15
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(R, 40), new THREE.MeshBasicMaterial({ depthWrite: false }))
-  const shade = new THREE.Mesh(new THREE.CircleGeometry(R + 0.6, 40), new THREE.MeshBasicMaterial({ depthWrite: false }))
-  disc.position.z = -980
-  shade.position.z = -979
-  root.add(disc, shade)
-
-  // ── The far bank: a tree line with a hairline along its top ──
-  const bankMat = new THREE.MeshBasicMaterial({ depthWrite: false })
-  const bankLineMat = new THREE.LineBasicMaterial()
-  let bankMesh: THREE.Mesh | null = null
-  let bankLine: THREE.Line | null = null
-  const phases = Array.from({ length: 5 }, () => rand() * Math.PI * 2)
-  function ridge(x: number): number {
-    const u = x / Math.max(1, width)
-    return (
-      9 +
-      5 * Math.sin(u * 7.1 + phases[0]) +
-      3 * Math.sin(u * 19.3 + phases[1]) +
-      2.2 * Math.abs(Math.sin(u * 61 + phases[2])) +
-      1.2 * Math.abs(Math.sin(u * 173 + phases[3])) +
-      // Two rises where the trees are taller.
-      14 * Math.exp(-(((u - 0.18 - 0.1 * Math.sin(phases[4])) / 0.07) ** 2)) +
-      9 * Math.exp(-(((u - 0.71) / 0.05) ** 2))
-    )
-  }
-  function buildBank() {
-    bankMesh?.geometry.dispose()
-    bankLine?.geometry.dispose()
-    if (bankMesh) root.remove(bankMesh)
-    if (bankLine) root.remove(bankLine)
-    const shape = new THREE.Shape()
-    const pts: THREE.Vector2[] = []
-    shape.moveTo(0, horizon - 1)
-    for (let x = 0; x <= width; x += 6) {
-      const p = new THREE.Vector2(x, horizon + ridge(x))
-      pts.push(p)
-      shape.lineTo(p.x, p.y)
+  // ── The sun, and the moon: its whole disc in the sky's own colour, so that no
+  // star shows through the dark of it, and the lit part on top ──
+  const MOON_R = 15
+  const SUN_R = 19
+  const sun = new THREE.Mesh(new THREE.CircleGeometry(SUN_R, 48), new THREE.MeshBasicMaterial({ fog: false }))
+  const dark = new THREE.Mesh(new THREE.CircleGeometry(MOON_R + 0.6, 48), new THREE.MeshBasicMaterial({ fog: false }))
+  const EDGE = 32
+  const litPos = new THREE.BufferAttribute(new Float32Array((EDGE + 1) * 6), 3)
+  const litGeo = new THREE.BufferGeometry()
+  litGeo.setAttribute('position', litPos)
+  litGeo.setIndex(Array.from({ length: EDGE }, (_, i) => [2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2]).flat())
+  const lit = new THREE.Mesh(litGeo, new THREE.MeshBasicMaterial({ fog: false, side: THREE.DoubleSide }))
+  lit.frustumCulled = false
+  sun.position.z = -982
+  dark.position.z = -980
+  lit.position.z = -979
+  root.add(sun, dark, lit)
+  const moonlight = new THREE.Color()
+  /** The lit part, facing right: half its rim, and the shadow's edge, which is that rim seen turned. */
+  function shapeMoon(share: number) {
+    const c = 1 - 2 * share
+    for (let i = 0; i <= EDGE; i += 1) {
+      const a = (Math.PI * i) / EDGE
+      const x = MOON_R * Math.sin(a)
+      const y = MOON_R * Math.cos(a)
+      litPos.setXYZ(2 * i, x, y, 0)
+      litPos.setXYZ(2 * i + 1, c * x, y, 0)
     }
-    shape.lineTo(width, horizon - 1)
-    shape.closePath()
-    bankMesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), bankMat)
-    bankMesh.position.z = -970
-    bankLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(p.x, p.y, 0))), bankLineMat)
-    bankLine.position.z = -969
-    root.add(bankMesh, bankLine)
+    litPos.needsUpdate = true
   }
 
   // ── Water ──
@@ -214,6 +250,9 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
     uSheetSize: { value: new THREE.Vector4(1, 1, 1, 1) },
     uMoving: { value: 0 },
     uGleam: { value: 0.66 },
+    uSwell: { value: 0.026 },
+    uMiddle: { value: 0.5 },
+    uGlint: { value: new THREE.Vector3(0, 0, 0) },
   }
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
@@ -222,7 +261,7 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
   water.position.z = -960
   root.add(water)
   // The shoreline: one hairline where the water meets the bank.
-  const shoreMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.55 })
+  const shoreMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.16, fog: false })
   const shore = new THREE.Line(new THREE.BufferGeometry(), shoreMat)
   shore.position.z = -959
   root.add(shore)
@@ -233,7 +272,7 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
   const drops = Array.from({ length: DROPS }, () => ({ x: rand(), y: rand(), v: 0.8 + 0.4 * rand() }))
   const rainGeo = new THREE.BufferGeometry()
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3))
-  const rainMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false })
+  const rainMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false, fog: false })
   const rain = new THREE.LineSegments(rainGeo, rainMat)
   rain.position.z = 400
   rain.visible = false
@@ -274,6 +313,7 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
       water.scale.set(w, hz + 10, 1)
       water.position.set(w / 2, hz / 2 - 5, -960)
       waterUniforms.uHorizon.value = hz
+      waterUniforms.uMiddle.value = w / 2
       lay()
       for (let i = 0; i < STARS; i += 1) {
         const [u, v] = starSeeds[i]
@@ -284,7 +324,6 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
       }
       starGeo.attributes.position.needsUpdate = true
       shore.geometry.setFromPoints([new THREE.Vector3(0, hz, 0), new THREE.Vector3(w, hz, 0)])
-      buildBank()
     },
     setColors(c, night) {
       skyUniforms.uTop.value.set(c.sky)
@@ -294,41 +333,39 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
       waterUniforms.uLight.value.set(c.skyLow).lerp(new THREE.Color(c.moon), 0.35)
       // The same light on dark water is a far bigger step: a ring would glow.
       waterUniforms.uGleam.value = 0.66 - 0.28 * night
+      waterUniforms.uSwell.value = 0.026 + 0.04 * night
       starMat.color.set(c.moon)
       starMat.opacity = Math.max(0, (night - 0.45) / 0.55) * 0.9
       stars.visible = night > 0.45
-      disc.material.color.set(c.moon)
-      bankMat.color.set(c.bank)
-      bankLineMat.color.set(c.line)
+      sun.material.color.set(c.moon)
+      moonlight.set(c.moon)
       shoreMat.color.set(c.line)
       rainMat.color.set(c.line)
     },
-    setSky(arc, phase, night) {
-      if (arc === null) {
-        disc.visible = false
-        shade.visible = false
-        return
+    setSky(sky, night) {
+      const room = height - 70 - horizon
+      const at = (b: { alt: number; across: number }, r: number) => ({ x: width * (0.12 + 0.76 * b.across), y: heightAt(b.alt, r, room) })
+      const s = at(sky.sun, SUN_R)
+      const m = at(sky.moon, MOON_R)
+      sun.visible = s.y > -SUN_R
+      sun.position.set(s.x, horizon + s.y, -982)
+      // Within a day of new there is no moon to see.
+      dark.visible = lit.visible = m.y > -MOON_R && sky.moon.lit > 0.01
+      if (lit.visible) {
+        dark.position.set(m.x, horizon + m.y, -980)
+        lit.position.set(m.x, horizon + m.y, -979)
+        lit.rotation.z = sky.moon.towards
+        shapeMoon(sky.moon.lit)
+        const st = Math.sqrt(Math.min(1, Math.max(0, m.y / Math.max(1, height - horizon))))
+        dark.material.color.copy(skyUniforms.uLow.value).lerp(skyUniforms.uTop.value, st)
+        // By day it is a pale thing, hardly more than the sky behind it.
+        lit.material.color.copy(dark.material.color).lerp(moonlight, 0.45 + 0.55 * Math.min(1, Math.max(0, 2 * night - 0.6)))
       }
-      disc.visible = true
-      // Across the sky in an arch, low at both ends.
-      const x = width * (0.12 + 0.76 * arc)
-      const top = height - 70
-      const y = horizon + 40 + (top - horizon - 40) * Math.sin(Math.PI * arc) * 0.85
-      disc.position.set(x, y, -980)
-      const moon = night > 0.5
-      shade.visible = moon
-      const st = Math.sqrt(Math.min(1, Math.max(0, (y - horizon) / Math.max(1, height - horizon))))
-      shade.material.color.copy(skyUniforms.uLow.value).lerp(skyUniforms.uTop.value, st)
-      if (moon) {
-        // The lit share of the disc; the shadow disc slides off it as it fills.
-        const lit = (1 - Math.cos(2 * Math.PI * phase)) / 2
-        const side = phase < 0.5 ? -1 : 1
-        shade.position.set(x + side * 2 * R * lit, y, -979)
-        disc.scale.setScalar(1)
-      } else {
-        // The sun is a paler disc a little bigger, behind the day's haze.
-        disc.scale.setScalar(1.25)
-      }
+      // Whichever lights the pond lies on it too, as far below the horizon as it stands above.
+      const day = Math.min(1, Math.max(0, (sky.sun.alt + 1) / 4))
+      const glow = Math.min(1, Math.max(0, (sky.moon.alt + 1) / 4)) * sky.moon.lit * night
+      const by = day > 0 ? s : m
+      waterUniforms.uGlint.value.set(by.x, Math.min(by.y, horizon * 0.8), day > 0 ? 0.75 * day : 0.9 * glow)
     },
     ripple,
     push(a, b, seconds) {
@@ -339,7 +376,7 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
       rain.visible = raining
     },
     step(dt, now) {
-      waterUniforms.uTime.value = now
+      if (!calm) waterUniforms.uTime.value = now % 7200
       if (sheet.step(dt)) {
         sheet.bytes(sheetBytes)
         sheetMap.needsUpdate = true
@@ -362,18 +399,18 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
       rainGeo.attributes.position.needsUpdate = true
       nextDrop -= dt
       while (nextDrop < 0) {
-        nextDrop += 0.11
-        ripple(rand() * width, rand() * horizon * 0.95, 0.35)
+        nextDrop += 0.07
+        // It falls evenly on the pond, and most of the pond is far away.
+        const d = rand() ** 1.5
+        ripple(rand() * width, horizon * (1 - d), 0.35)
       }
     },
     dispose() {
-      for (const m of [sky, water, disc, shade]) {
+      for (const m of [sky, water, sun, dark, lit]) {
         m.geometry.dispose()
         ;(m.material as THREE.Material).dispose()
       }
-      bankMesh?.geometry.dispose()
-      bankLine?.geometry.dispose()
-      for (const m of [bankMat, bankLineMat, shoreMat, rainMat, starMat]) m.dispose()
+      for (const m of [shoreMat, rainMat, starMat]) m.dispose()
       shore.geometry.dispose()
       starGeo.dispose()
       sheetMap.dispose()

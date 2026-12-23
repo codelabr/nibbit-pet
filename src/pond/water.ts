@@ -10,15 +10,24 @@
  * faster than its waves can: it bends with the hand, crosses itself, and
  * softens as it dies, and none of that is a special case.
  *
- * Pure: no three, no page. Heights are about -1..1, 0 is flat water.
+ * The sheet is laid on the screen and not on the pond, so a cell far out is a
+ * larger piece of water than one close by, and a wave crosses fewer of them a
+ * second. That is all perspective is here (`depth.ts`): a ring at the far bank
+ * is a small flat one that opens slowly, because it is the same ring as here,
+ * a long way off.
+ *
+ * Pure: no three, no page. Heights are about -1..1, 0 is flat water. Lengths
+ * and speeds are those at the front of the pond.
  */
 
-import { SLANT } from './hand.ts'
+import { sizeAt, slantAt } from './depth.ts'
 
-/** The side of a cell on the water, px. Four of them are the narrowest wave there is. */
-const CELL = 5
+/** The width of a cell on the screen, px. Four of them are the narrowest wave there is... */
+const CELL = 4
+/** ...and its height against that: square, on the water at the front. */
+const ROW = slantAt(1)
 /** A pond on a very large screen gets larger cells rather than more of them. */
-export const MAX_CELLS = 130_000
+export const MAX_CELLS = 170_000
 /** How fast a wave travels, px a second. */
 export const SPEED = 95
 /** A wave is down to a third of itself after this long, seconds. */
@@ -76,22 +85,36 @@ export class Water {
   private keep = new Float32Array(0)
   /** How far each cell lies below its neighbours: worked out whole before any of them moves. */
   private sag = new Float32Array(0)
-  private cell = CELL
+  /** One over a cell's width and height on the water, squared, row by row. */
+  private wx = new Float32Array(0)
+  private wy = new Float32Array(0)
+  /** A cell on the screen, px. */
+  cell = CELL
+  row = CELL * ROW
+  private far = 1
   private owed = 0
   private rings: Ring[] = []
 
   /** A pond `width` wide whose far edge is drawn `height` px up the screen. */
   resize(width: number, height: number) {
-    const long = height / SLANT
-    this.cell = Math.max(CELL, Math.sqrt((width * long) / MAX_CELLS))
+    this.cell = Math.max(CELL, Math.sqrt((width * height) / ROW / MAX_CELLS))
+    this.row = this.cell * ROW
+    this.far = Math.max(1, height)
     this.cols = Math.max(4, Math.ceil(width / this.cell) + 1)
-    this.rows = Math.max(4, Math.ceil(long / this.cell) + 1)
+    this.rows = Math.max(4, Math.ceil(height / this.row) + 1)
     const n = this.cols * this.rows
     this.h = new Float32Array(n)
     this.v = new Float32Array(n)
     this.keep = new Float32Array(n)
     this.sag = new Float32Array(n)
+    this.wx = new Float32Array(this.rows)
+    this.wy = new Float32Array(this.rows)
     const { cols, rows } = this
+    for (let r = 0; r < rows; r += 1) {
+      const { s, k } = this.at(r * this.row)
+      this.wx[r] = (s / this.cell) ** 2
+      this.wy[r] = ((s * k) / this.row) ** 2
+    }
     for (let r = 0; r < rows; r += 1) {
       for (let c = 0; c < cols; c += 1) {
         const edge = Math.min(c, r, cols - 1 - c, rows - 1 - r)
@@ -104,9 +127,15 @@ export class Water {
     this.rings = []
   }
 
+  /** How big things are `y` px up the screen, and how flat the water lies there. */
+  private at(y: number) {
+    const d = 1 - y / this.far
+    return { s: sizeAt(d), k: slantAt(d) }
+  }
+
   /** The size of the sheet as drawn, px: what the texture is stretched over. */
   get span(): [number, number] {
-    return [(this.cols - 1) * this.cell, (this.rows - 1) * this.cell * SLANT]
+    return [(this.cols - 1) * this.cell, (this.rows - 1) * this.row]
   }
 
   /**
@@ -117,11 +146,10 @@ export class Water {
   push(ax: number, ay: number, bx: number, by: number, seconds: number) {
     const f = force(Math.hypot(bx - ax, by - ay) / Math.max(seconds, 1e-4))
     if (f <= 0 || !this.cols) return
-    const { cell } = this
-    const x0 = ax / cell
-    const y0 = ay / SLANT / cell
-    const dx = bx / cell - x0
-    const dy = by / SLANT / cell - y0
+    const x0 = ax / this.cell
+    const y0 = ay / this.row
+    const dx = bx / this.cell - x0
+    const dy = by / this.row - y0
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy)))
     const hard = (PUSH * f * seconds * 60) / steps
     for (let s = 0; s < steps; s += 1) {
@@ -133,7 +161,7 @@ export class Water {
   /** Something fell in at (x, y) on the screen: a raindrop at 0.35, a frog at 1.3. */
   drop(x: number, y: number, strength: number) {
     if (strength <= 0 || !this.cols) return
-    this.rings.push({ x: x / this.cell, y: y / SLANT / this.cell, strength, age: 0 })
+    this.rings.push({ x: x / this.cell, y: y / this.row, strength, age: 0 })
     this.moving = true
   }
 
@@ -145,40 +173,53 @@ export class Water {
    * the next.
    */
   private bear(ring: Ring) {
-    const { cell, cols, rows, h, v } = this
-    const s = Math.min(1.3, ring.strength)
-    const wide = Math.max((RING[0] + (RING[1] - RING[0]) * s) / cell, 1.4)
-    const radius = wide * 1.5 + (ring.age * TICK * SPEED) / cell
-    const tall = (TALL * (0.15 + 0.85 * s)) / BIRTH
-    const out = (2 * SPEED) / cell / wide
-    const reach = Math.ceil(radius + wide * 2.5)
-    const r1 = Math.min(rows - 2, Math.ceil(ring.y + reach))
-    const c1 = Math.min(cols - 2, Math.ceil(ring.x + reach))
-    for (let r = Math.max(1, Math.floor(ring.y - reach)); r <= r1; r += 1) {
-      for (let c = Math.max(1, Math.floor(ring.x - reach)); c <= c1; c += 1) {
+    const { cell, row, cols, rows, h, v } = this
+    const { s, k } = this.at(ring.y * row)
+    const hard = Math.min(1.3, ring.strength)
+    const wide = RING[0] + (RING[1] - RING[0]) * hard
+    // In cells, each way: how broad it is, and how far it has gone. Far off it
+    // would be finer than the sheet can hold, and is as fine as that allows.
+    const wx = Math.max((wide * s) / cell, 1.6)
+    const wy = Math.max((wide * s * k) / row, 1.7)
+    const gx = (ring.age * TICK * SPEED * s) / cell
+    const gy = (ring.age * TICK * SPEED * s * k) / row
+    const tall = (TALL * (0.15 + 0.85 * hard)) / BIRTH
+    const nx = Math.ceil(wx * 4 + gx)
+    const ny = Math.ceil(wy * 4 + gy)
+    const r1 = Math.min(rows - 2, Math.ceil(ring.y + ny))
+    const c1 = Math.min(cols - 2, Math.ceil(ring.x + nx))
+    for (let r = Math.max(1, Math.floor(ring.y - ny)); r <= r1; r += 1) {
+      for (let c = Math.max(1, Math.floor(ring.x - nx)); c <= c1; c += 1) {
         // The crest, and the hollow that follows it and gives back what the
         // crest took: with no hollow the pond is fuller by a disc of water,
         // and that is what shows, a patch of fog where a ring should be.
-        const u = (Math.hypot(c - ring.x, r - ring.y) - radius) / wide
+        const ex = (c - ring.x) / wx
+        const ey = (r - ring.y) / wy
+        const out = Math.hypot(ex, ey)
+        // How far it has gone this way, and how fast it goes, in its own breadths.
+        const gone = out > 1e-6 ? Math.hypot((ex * gx) / wx, (ey * gy) / wy) / out : 0
+        const pace = out > 1e-6 ? (SPEED * s * Math.hypot(ex / wx / cell, (ey * k) / wy / row)) / out : 0
+        const u = out - 1.5 - gone
         const crest = tall * Math.exp(-u * u)
         const hollow = tall * HOLLOW * Math.exp(-((u + LAG) ** 2))
         h[r * cols + c] += crest - hollow
-        v[r * cols + c] += out * (u * crest - (u + LAG) * hollow)
+        v[r * cols + c] += 2 * pace * (u * crest - (u + LAG) * hollow)
       }
     }
     ring.age += 1
   }
 
-  /** Presses the water at a cell, `width` px wide. */
+  /** Presses the water at a cell, over a piece of it `width` px wide were it at the front. */
   private press(x: number, y: number, width: number, hard: number) {
-    const { cell, cols, rows, v } = this
-    const wide = Math.max(width / cell, 1.6)
-    const reach = Math.ceil(wide * 3)
-    const r1 = Math.min(rows - 1, Math.ceil(y + reach))
-    const c1 = Math.min(cols - 1, Math.ceil(x + reach))
-    for (let r = Math.max(0, Math.floor(y - reach)); r <= r1; r += 1) {
-      for (let c = Math.max(0, Math.floor(x - reach)); c <= c1; c += 1) {
-        const q = ((c - x) ** 2 + (r - y) ** 2) / (2 * wide * wide)
+    const { cell, row, cols, rows, v } = this
+    const { s, k } = this.at(y * row)
+    const wx = Math.max((width * s) / cell, 1.6)
+    const wy = Math.max((width * s * k) / row, 2.2)
+    const r1 = Math.min(rows - 1, Math.ceil(y + wy * 3))
+    const c1 = Math.min(cols - 1, Math.ceil(x + wx * 3))
+    for (let r = Math.max(0, Math.floor(y - wy * 3)); r <= r1; r += 1) {
+      for (let c = Math.max(0, Math.floor(x - wx * 3)); c <= c1; c += 1) {
+        const q = (((c - x) / wx) ** 2 + ((r - y) / wy) ** 2) / 2
         // Down in the middle and up around it by as much: the water pressed
         // out of the way goes somewhere, and the pond stays level.
         v[r * cols + c] -= hard * (1 - q) * Math.exp(-q)
@@ -201,12 +242,15 @@ export class Water {
   }
 
   private tick() {
-    const { cols, rows, h, v, keep, sag, cell } = this
-    const pull = (SPEED / cell) ** 2 * TICK
-    const soft = (SOFTEN / cell ** 2) * TICK
+    const { cols, rows, h, v, keep, sag, wx, wy } = this
+    const pull = SPEED ** 2 * TICK
+    const soft = SOFTEN * TICK
     for (let r = 1; r < rows - 1; r += 1) {
+      const x = wx[r]
+      const y = wy[r]
+      const all = 2 * (x + y)
       for (let i = r * cols + 1, end = i + cols - 2; i < end; i += 1) {
-        sag[i] = h[i - 1] + h[i + 1] + h[i - cols] + h[i + cols] - 4 * h[i]
+        sag[i] = x * (h[i - 1] + h[i + 1]) + y * (h[i - cols] + h[i + cols]) - all * h[i]
       }
     }
     for (const ring of this.rings) this.bear(ring)

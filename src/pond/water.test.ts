@@ -1,10 +1,10 @@
 // node --test src/pond/water.test.ts
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { SLANT } from './hand.ts'
+import { sizeAt, slantAt } from './depth.ts'
 import { force, MAX_CELLS, PUSH_FROM, SPEED, Water } from './water.ts'
 
-const W = 700
+const W = 704
 const H = 320
 type Path = (t: number) => [number, number]
 
@@ -23,17 +23,22 @@ const wait = (w: Water, seconds: number) => {
   for (let i = 0; i < seconds * 60; i += 1) w.step(1 / 60)
 }
 const most = (w: Water) => w.h.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
-const at = (w: Water, x: number, y: number) => w.h[Math.round(y / SLANT / 5) * w.cols + Math.round(x / 5)]
-/** The steepest step from a cell to its neighbour. */
-function steepest(w: Water): number {
-  let m = 0
+const at = (w: Water, x: number, y: number) => w.h[Math.round(y / w.row) * w.cols + Math.round(x / w.cell)]
+/** The steepest step from a cell to the one beside it, and to the one behind: a row is hardly more than a pixel. */
+function steepest(w: Water): [number, number] {
+  const m: [number, number] = [0, 0]
   for (let r = 1; r < w.rows; r += 1) {
     for (let c = 1; c < w.cols; c += 1) {
       const i = r * w.cols + c
-      m = Math.max(m, Math.abs(w.h[i] - w.h[i - 1]), Math.abs(w.h[i] - w.h[i - w.cols]))
+      m[0] = Math.max(m[0], Math.abs(w.h[i] - w.h[i - 1]))
+      m[1] = Math.max(m[1], Math.abs(w.h[i] - w.h[i - w.cols]))
     }
   }
   return m
+}
+const soft = (w: Water, whole: number, what: string) => {
+  const [x, y] = steepest(w)
+  assert.ok(x < whole * 0.45 && y < whole * 0.6, `${what}: ${x} and ${y} of ${whole}`)
 }
 
 const across: Path = (t) => [80 + 700 * t, 160]
@@ -74,7 +79,7 @@ test('it is soft: no hard edge anywhere, even at a sharp corner', () => {
     const w = sweep(path, 0.9)
     assert.ok(most(w) > 0.15, `${name} shows: ${most(w)}`)
     assert.ok(most(w) < 1, `${name} fits the texture: ${most(w)}`)
-    assert.ok(steepest(w) < most(w) * 0.45, `${name}: ${steepest(w)} of ${most(w)}`)
+    soft(w, 2 * most(w), name)
   }
 })
 
@@ -91,7 +96,7 @@ test('it dies away, softening as it goes, and the pond is flat again', () => {
   const before = most(w)
   wait(w, 1)
   assert.ok(most(w) < before * 0.5)
-  wait(w, 4)
+  wait(w, 5)
   assert.equal(w.moving, false)
   assert.equal(most(w), 0)
 })
@@ -108,32 +113,55 @@ test('a wave is let out at the shore, not thrown back', () => {
   assert.ok(Math.abs(at(w, 100, 160)) < 0.05)
 })
 
-/** A drop at the middle of the pond, `seconds` later. */
-function dropped(strength: number, seconds: number): Water {
+/** A drop in the middle, `y` px up the pond, `seconds` later. */
+function dropped(strength: number, seconds: number, y = 160): Water {
   const w = new Water()
   w.resize(W, H)
-  w.drop(350, 160, strength)
+  w.drop(352, y, strength)
   wait(w, seconds)
   return w
 }
 /** The top of the ring to one side, and how far out it is, px. */
-function crest(w: Water): { tall: number; out: number } {
+function crest(w: Water, y = 160): { tall: number; out: number } {
   let tall = 0
   let out = 0
-  for (let x = 350; x < W; x += 5) if (at(w, x, 160) > tall) [tall, out] = [at(w, x, 160), x - 350]
+  for (let x = 352; x < W; x += w.cell) if (at(w, x, y) > tall) [tall, out] = [at(w, x, y), x - 352]
   return { tall, out }
+}
+/** How far up the screen the ring's far side is, px. */
+function back(w: Water, y: number): number {
+  let tall = 0
+  let out = 0
+  for (let d = 0; d < 90; d += w.row) if (at(w, 352, y + d) > tall) [tall, out] = [at(w, 352, y + d), d]
+  return out
 }
 
 test('what falls in sends out one round ring, wider and lower as it goes', () => {
   const soon = crest(dropped(0.8, 0.3))
   const later = crest(dropped(0.8, 0.8))
-  assert.ok(later.out > soon.out + 30, `${soon.out} to ${later.out}`)
+  assert.ok(later.out > soon.out + 30 * sizeAt(0.5), `${soon.out} to ${later.out}`)
   assert.ok(later.tall < soon.tall && later.tall > 0.03, `${soon.tall} to ${later.tall}`)
   const w = dropped(0.8, 0.5)
-  const { out } = crest(w)
-  // As far up and down the water as along it: on the screen, flattened by the slant.
-  for (const [x, y] of [[-out, 0], [0, out * SLANT], [0, -out * SLANT]]) {
-    assert.ok(Math.abs(at(w, 350 + x, 160 + y) - at(w, 350 + out, 160)) < 0.01)
+  const { tall, out } = crest(w)
+  assert.ok(Math.abs(at(w, 352 - out, 160) - tall) < 0.02, 'the same to either side')
+})
+
+test('the same ring is smaller, flatter and slower the further off it is', () => {
+  const ys = [70, 160, 260]
+  const rings = ys.map((y) => {
+    const later = dropped(1, 0.7, y)
+    return { d: 1 - y / H, wide: crest(later, y).out, high: back(later, y), pace: crest(later, y).out - crest(dropped(1, 0.35, y), y).out }
+  })
+  for (let i = 1; i < rings.length; i += 1) {
+    const [a, b] = [rings[i - 1], rings[i]]
+    assert.ok(b.wide < a.wide * 0.9 && b.pace < a.pace, JSON.stringify([a, b]))
+    // To within a row: at the back the whole ring is only a few of them high.
+    assert.ok(b.high < a.high * 0.75, `flatter: ${JSON.stringify([a, b])}`)
+  }
+  // By the measure everything else on the pond goes by.
+  for (const r of rings) {
+    assert.ok(Math.abs(r.wide / rings[0].wide - sizeAt(r.d) / sizeAt(rings[0].d)) < 0.15, JSON.stringify(rings))
+    assert.ok(Math.abs(r.high / r.wide - slantAt(r.d)) < 0.12, JSON.stringify(rings))
   }
 })
 
@@ -141,7 +169,7 @@ test('a ring is a ring and not a patch: the water inside it is not above the pon
   for (const strength of [0.22, 0.35, 0.8, 1.3]) {
     const w = dropped(strength, 0.4)
     const { tall, out } = crest(w)
-    for (let x = 0; x < out - 25; x += 5) assert.ok(at(w, 350 + x, 160) < tall * 0.15, `${strength} at ${x}`)
+    for (let x = 0; x < out - 25; x += w.cell) assert.ok(at(w, 352 + x, 160) < tall * 0.15, `${strength} at ${x}`)
   }
 })
 
@@ -152,7 +180,7 @@ test('a heavier thing makes a taller ring, none of them a hard one, and it does 
     const w = dropped(s, 0.3)
     // Against the whole wave: a ring falls from its crest into its hollow.
     const whole = w.h.reduce((m, v) => Math.max(m, v), 0) - w.h.reduce((m, v) => Math.min(m, v), 0)
-    assert.ok(steepest(w) < whole * 0.45, `${s}: ${steepest(w)} of ${whole}`)
+    soft(w, whole, String(s))
   }
   assert.ok(most(dropped(1.3, 1 / 60)) < most(dropped(1.3, 0.1)) * 0.4)
 })

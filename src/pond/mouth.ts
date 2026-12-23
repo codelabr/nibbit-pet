@@ -1,6 +1,7 @@
 import { buildLotus, type LotusMesh, type LotusPaints } from '../pet/lotus'
 import * as THREE from 'three'
 import { drawBank } from './bankArt'
+import { sizeAt } from './depth'
 import type { PondColors } from './palette'
 
 /**
@@ -13,9 +14,13 @@ import type { PondColors } from './palette'
 
 /** Across the screen, and below the horizon as a share of the water. */
 const AT = { x: 0.865, depth: 0.07 }
+/** How big its reeds are, that far off. */
+const S = 1.2 * sizeAt(AT.depth)
+/** And how tall they stand: no taller than reeds are beside the trees over there. */
+const TALL = 0.6 * S
 /** Half the gap between the reeds, closed and open, px. */
-const SHUT = 14
-const OPEN = 62
+const SHUT = 15 * S
+const OPEN = 100 * S
 
 export interface Mouth {
   root: THREE.Group
@@ -60,14 +65,14 @@ export function createMouth(paints: LotusPaints, colors: PondColors, calm: boole
     const w = gap * 0.75
     pos.setXYZ(0, x - w, y + 2, -795)
     pos.setXYZ(1, x + w, y + 2, -795)
-    pos.setXYZ(2, x + 3, horizonY, -795)
-    pos.setXYZ(3, x - 3, horizonY, -795)
+    pos.setXYZ(2, x + 2, horizonY, -795)
+    pos.setXYZ(3, x - 2, horizonY, -795)
     pos.needsUpdate = true
     channelMat.opacity = 0.55 * Math.max(0, (gap - SHUT) / (OPEN - SHUT))
     reeds[0].root.position.set(x - gap, y, -790)
     reeds[1].root.position.set(x + gap, y, -790)
-    reeds[1].root.scale.set(-0.62, 0.62, 1)
-    reeds[0].root.scale.set(0.62, 0.62, 1)
+    reeds[1].root.scale.set(-TALL, TALL, 1)
+    reeds[0].root.scale.set(TALL, TALL, 1)
   }
 
   return {
@@ -81,7 +86,7 @@ export function createMouth(paints: LotusPaints, colors: PondColors, calm: boole
       place()
     },
     centre: () => ({ x, y }),
-    hit: (px, py) => root.visible && Math.abs(px - x) < OPEN + 24 && py > y - 30 && py < y + 70,
+    hit: (px, py) => root.visible && Math.abs(px - x) < OPEN + 30 && py > y - 30 && py < y + 70,
     layout(width, horizon) {
       x = width * AT.x
       y = horizon - horizon * AT.depth
@@ -99,7 +104,7 @@ export function createMouth(paints: LotusPaints, colors: PondColors, calm: boole
       glint -= dt
       if (glint <= 0) {
         glint = 0.7 + Math.random() * 1.1
-        ripple(x + (Math.random() - 0.5) * gap * 1.2, y - 4 - Math.random() * 14, 0.25)
+        ripple(x + (Math.random() - 0.5) * gap * 1.2, y - 2 - Math.random() * 8, 0.4)
       }
     },
     setShown(on) {

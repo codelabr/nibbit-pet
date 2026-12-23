@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { daylight, mix, moonPhase, nightness, raining, seasonOf, weatherOf } from './weather.ts'
+import { mix, raining, seasonOf, weatherOf } from './weather.ts'
 
 const at = (y: number, m: number, d: number, h = 12, mi = 0) => new Date(y, m - 1, d, h, mi)
 
@@ -31,26 +31,9 @@ test('the wind gets up before rain and drops after it', () => {
   assert.fail('no rainy day in 400 seeds')
 })
 
-test('night is night, noon is Paper, and a Night-theme user never gets more than the middle', () => {
-  const d = (h: number) => at(2027, 3, 21, h)
-  assert.equal(nightness(d(12), 'north', false), 0)
-  assert.equal(nightness(d(0), 'north', false), 1)
-  const dusk = nightness(at(2027, 3, 21, 18), 'north', false)
-  assert.ok(dusk > 0.3 && dusk < 0.7, `dusk ${dusk}`)
-  assert.equal(nightness(d(12), 'north', true), 0.5)
-  assert.equal(nightness(d(0), 'north', true), 1)
-  // Midsummer days are long in the north and short in the south.
-  assert.ok(daylight(at(2027, 6, 21), 'north').set > 18.9)
-  assert.ok(daylight(at(2027, 6, 21), 'south').set < 17.1)
+test('the seasons are the other way round in the south', () => {
+  assert.equal(seasonOf(at(2027, 7, 1), 'north'), 'summer')
   assert.equal(seasonOf(at(2027, 7, 1), 'south'), 'winter')
-})
-
-test('the moon keeps time: known full and new moons', () => {
-  // Full moon 25 Dec 2015 11:11 UTC; new moon 11 Jan 2024 11:57 UTC.
-  const full = moonPhase(new Date(Date.UTC(2015, 11, 25, 11, 11)))
-  assert.ok(Math.abs(full - 0.5) < 0.03, `full ${full}`)
-  const fresh = moonPhase(new Date(Date.UTC(2024, 0, 11, 11, 57)))
-  assert.ok(fresh < 0.03 || fresh > 0.97, `new ${fresh}`)
 })
 
 test('colours mix', () => {

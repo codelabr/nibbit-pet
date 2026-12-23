@@ -77,7 +77,8 @@ export async function bridge(): Promise<Bridge> {
   }
   const { samplePond } = await import('./sample')
   const q = new URLSearchParams(location.search)
-  const today = q.get('today') ? new Date(`${q.get('today')}T${q.get('hour') ?? '12'}:00:00`) : new Date()
+  const [h, min = '00'] = (q.get('hour') ?? '12').split(':')
+  const today = q.get('today') ? new Date(`${q.get('today')}T${h.padStart(2, '0')}:${min}:00`) : new Date()
   const sample = samplePond(Number(q.get('years') ?? 2), (q.get('jobs') ?? '').split(','), today, q.get('breaks') ? Number(q.get('breaks')) : undefined, Number(q.get('shape') ?? 0))
   const hop: HopStatus = {
     left: Number(q.get('ticket') ?? (q.get('river') ? 120 : 0)),

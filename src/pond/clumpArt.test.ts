@@ -67,6 +67,34 @@ test('the season decides what flowers, and the leaves merge into one drawing', a
   assert.equal(one.marks.length, floats.reduce((n, p) => n + p.drawing.marks.length, 0))
 })
 
+test('their own flowers are the clump\'s flowers, clear of the leaves and of each other, and stay where they are', () => {
+  const own = [1, 3, 4, 6, 6, 6].map((stage, place) => ({ stage: stage as 1 | 3 | 4 | 6, place }))
+  let tight = 0
+  let touching = 0
+  for (let shape = 1; shape < 200; shape += 1) {
+    const parts = growClump(shape, { seeds: 2, grown: 0.4, own, season: 'winter' })
+    const mine = parts.filter((p) => p.kind === 'flower' || p.kind === 'pod')
+    assert.deepEqual(mine.map((p) => p.own).sort(), [0, 1, 2, 3, 4, 5])
+    // Where each head is, not its foot: a dry pod hangs well to one side.
+    const headAt = (p: (typeof mine)[number]) => {
+      const b = bounds(p.drawing.marks.filter((m) => m.part === 'head'))
+      return p.x + ((b.x0 + b.x1) / 2) * p.scale
+    }
+    const xs = mine.map(headAt).sort((a, b) => a - b)
+    for (let i = 1; i < xs.length; i += 1) if (xs[i] - xs[i - 1] < 7) tight += 1
+    // The three that open are wide: an open one is some 28 across.
+    const open = mine.filter((p) => p.own! < 3).map((p) => p.x).sort((a, b) => a - b)
+    if (open[1] - open[0] < 22 || open[2] - open[1] < 22) touching += 1
+    // One flower fewer, a month older, a seed more: the others have not moved.
+    const later = growClump(shape, { seeds: 3, own: own.slice(1), season: 'winter' })
+    for (const p of mine) if (p.own) assert.equal(later.find((q) => q.own === p.own! - 1)?.x, p.x)
+  }
+  assert.ok(tight < 20, `${tight} pairs too close`)
+  assert.ok(touching < 20, `${touching} clumps with flowers touching`)
+  // None grown by them yet: leaves only, while the month is going on.
+  assert.ok(growClump(5, { grown: 0.9 }).every((p) => p.kind === 'float' || p.kind === 'stand'))
+})
+
 test('a growing clump is the finished one coming up: a leaf at the first break, nothing ever smaller or gone', () => {
   for (let shape = 1; shape < 40; shape += 1) {
     let was = new Map<string, number>()

@@ -1,13 +1,16 @@
 /**
  * Years to depth (architecture §10, "Ba tầng"). The pond is one screen for
- * ever, so it archives with distance: this year is the near water at full
- * size, the last year with a clump sits in the middle a third smaller, and
- * every year before that is packed against the far bank, smaller and fainter
- * the older it is.
+ * ever, so it archives with distance: this year is the near water, the last
+ * year with a clump sits in the middle, and every year before that is packed
+ * against the far bank, smaller and fainter the older it is. How much smaller
+ * is not for this to say: a clump is as big as anything else would be where
+ * it stands (`depth.ts`).
  *
  * Pure: a list of years and a water height in, a band per year out, so ten
  * years and thirty can be checked without drawing either.
  */
+
+import { sizeAt } from './depth.ts'
 
 export interface Band {
   year: number
@@ -24,11 +27,11 @@ export interface Band {
 /** Shares of the water, from the bottom of the screen up. */
 export const NEAR_SHARE = 0.5
 export const MID_SHARE = 0.25
-export const NEAR_SCALE = 1
-export const MID_SCALE = 0.65
-/** The far bank's newest year and its oldest. */
-export const FAR_SCALE = [0.35, 0.15] as const
-const FAR_ALPHA = [0.9, 0.45] as const
+/**
+ * What is left of the far bank's newest year and its oldest: they are drawn
+ * flat, without the haze the rest gets from the scene, so it is in here.
+ */
+const FAR_ALPHA = [0.66, 0.4] as const
 /** No band thinner than this: below it a year is a line nobody can point at. */
 export const MIN_BAND = 1.5
 
@@ -42,9 +45,9 @@ export function tiers(years: Iterable<number>, now: number, water: number): Band
   const past = [...new Set(years)].filter((y) => y < now).sort((a, b) => b - a)
   const near = water * NEAR_SHARE
   const mid = water * MID_SHARE
-  const bands: Band[] = [{ year: now, top: water - near, bottom: water, scale: NEAR_SCALE, alpha: 1, tier: 'near' }]
+  const bands: Band[] = [{ year: now, top: water - near, bottom: water, scale: sizeAt(1), alpha: 1, tier: 'near' }]
   if (!past.length) return bands
-  bands.push({ year: past[0], top: water - near - mid, bottom: water - near, scale: MID_SCALE, alpha: 1, tier: 'mid' })
+  bands.push({ year: past[0], top: water - near - mid, bottom: water - near, scale: sizeAt(1 - NEAR_SHARE), alpha: 1, tier: 'mid' })
   const far = past.slice(1)
   if (!far.length) return bands
   // Newest first, each taking half of what is left in front of the older ones,
@@ -59,7 +62,7 @@ export function tiers(years: Iterable<number>, now: number, water: number): Band
       year,
       top,
       bottom,
-      scale: FAR_SCALE[0] + (FAR_SCALE[1] - FAR_SCALE[0]) * t,
+      scale: sizeAt(bottom / water),
       alpha: FAR_ALPHA[0] + (FAR_ALPHA[1] - FAR_ALPHA[0]) * t,
       tier: 'far',
     })
@@ -102,17 +105,15 @@ export function bandAt(bands: Band[], y: number): Band | null {
 
 /**
  * Where a clump at (x, y) in 0..1 of its band stands, in px from the left and
- * from the horizon down, and how big: smaller towards the back of the band,
- * by as much as the next band back is smaller.
+ * from the horizon down, and how big, on water `water` px high.
  */
-export function placeIn(b: Band, x: number, y: number, width: number): { x: number; y: number; scale: number } {
+export function placeIn(b: Band, x: number, y: number, width: number, water: number): { x: number; y: number; scale: number } {
   const margin = b.tier === 'near' ? 90 : b.tier === 'mid' ? 60 : 24
   const depth = b.top + (b.bottom - b.top) * (0.15 + 0.75 * y)
-  const back = b.tier === 'near' ? MID_SCALE : b.tier === 'mid' ? FAR_SCALE[0] : b.scale * 0.8
   return {
     x: margin + (width - 2 * margin) * x,
     y: depth,
-    scale: back + (b.scale - back) * (0.25 + 0.75 * y),
+    scale: sizeAt(depth / water),
   }
 }
 

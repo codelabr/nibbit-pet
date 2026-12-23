@@ -10,7 +10,9 @@
 
 import { ellipse, mul, Pen, type Pt, rotate, Sheet, translate } from '../pet/ink.ts'
 import type { Drawing } from '../pet/lotus.ts'
+import { bush, mound, moundTop, tuft } from './groundArt.ts'
 import { dice } from './weather.ts'
+import { drawStrands, drawWillowTree, WILLOW_PERCH } from './willowArt.ts'
 
 export type BankKind =
   | 'reeds'
@@ -41,7 +43,7 @@ export const BANK_KINDS: BankKind[] = [
   'bamboo',
 ]
 
-/** Which part sways: `head` is what the wind takes, `base` stays put. */
+/** Which part sways: `stem` is what the wind takes, each stalk bending from its own foot; `base` stays put. */
 type S = Sheet
 
 const SW = 2.2
@@ -72,7 +74,7 @@ function reedBed(s: S, level: number) {
   if (level >= 1) stalks.push([-24, 60, -8], [2, 90, 0], [28, 80, 6])
   if (level >= 2) stalks.push([-38, 52, -10], [-10, 74, 3], [16, 66, -3], [40, 60, 8])
   for (const [x, h, lean] of stalks.sort((a, b) => b[1] - a[1])) {
-    s.as('head', () => {
+    s.as('stem', () => {
       s.stroke('line', new Pen().M(x, 4).Q(x + lean * 0.3, 4 - h / 2, x + lean, 4 - h).done(), 2)
       ell(s, x + lean, 4 - h - 8, 4, 12, 'puff', 1.6, lean * 2)
     })
@@ -88,36 +90,13 @@ function stone(s: S) {
   s.fill('pad', [ellipse(-12, -4, 9, 3, 12)])
 }
 
-function willow(s: S, level: number) {
-  limb(s, new Pen().M(-34, 6).Q(-30, -40, -6, -78).done(), 8)
-  limb(s, new Pen().M(-14, -60).Q(10, -84, 40, -80).done(), 4)
-  // Strands of uneven length hanging from the branch, each with a few leaves
-  // at its own spacing: even rows of leaves read as a net, not a tree.
-  const strands = 7 + 3 * level
-  for (let i = 0; i < strands; i += 1) {
-    const u = i / (strands - 1)
-    const x = -22 + 66 * u + ((i * 7) % 5) - 2
-    const top = -76 + Math.abs(x - 10) * 0.1
-    const len = 34 + ((i * 41) % 37)
-    const drift = 2 + ((i * 13) % 5)
-    s.as('head', () => {
-      s.stroke({ tone: 'line', alpha: 0.6 }, new Pen().M(x, top).Q(x + drift, top + len * 0.55, x + drift * 0.6, top + len).done(), 1.3)
-      const leaves = 2 + ((i + level) % 3)
-      for (let k = 0; k < leaves; k += 1) {
-        const t = 0.35 + (0.6 * (k + ((i * 3) % 4) / 4)) / leaves
-        ell(s, x + drift * t, top + len * t, 1.7, 4.6, 'pad', 0.9, k % 2 ? 18 : -18)
-      }
-    })
-  }
-}
-
 function cattails(s: S, level: number) {
   for (const [x, c, y] of [
     [-34, -6, -40],
     [30, 8, -50],
     [0, 10, -34],
   ]) {
-    s.as('head', () => s.shape('pad', new Pen().M(x, 4).Q(x + c, -30, x + c * 2, y).Q(x + c, -20, x + 4, 4).Z().done(), 1.4))
+    s.as('stem', () => s.shape('pad', new Pen().M(x, 4).Q(x + c, -30, x + c * 2, y).Q(x + c, -20, x + 4, 4).Z().done(), 1.4))
   }
   const stalks: [number, number, number][] = [
     [-22, 74, -4],
@@ -127,7 +106,7 @@ function cattails(s: S, level: number) {
   if (level >= 1) stalks.push([30, 60, 8])
   if (level >= 2) stalks.push([-36, 56, -8])
   for (const [x, h, lean] of stalks) {
-    s.as('head', () => {
+    s.as('stem', () => {
       s.stroke('line', new Pen().M(x, 4).L(x + lean, 4 - h).done(), 2)
       const cx = x + lean * 0.8
       const cap = new Pen().M(cx - 4.5, 4 - h + 14).Q(cx - 4.5, 4 - h + 10, cx, 4 - h + 10).Q(cx + 4.5, 4 - h + 10, cx + 4.5, 4 - h + 14)
@@ -203,6 +182,7 @@ function waterLily(s: S) {
 }
 
 function fern(s: S, level: number) {
+  mound(s, 34, 9)
   const fronds: [number, number, number, number][] = [
     [-4, -40, -52, -40],
     [0, -14, -18, -76],
@@ -212,7 +192,7 @@ function fern(s: S, level: number) {
   if (level >= 1) fronds.push([-2, -30, -40, -62])
   if (level >= 2) fronds.push([2, 34, 46, -60])
   for (const [x0, cx, x1, y1] of fronds) {
-    s.as('head', () => {
+    s.as('stem', () => {
       s.stroke('line', new Pen().M(x0, 4).Q(cx, y1 * 0.9, x1, y1).done(), 1.8)
       for (const t of [0.25, 0.4, 0.55, 0.7, 0.85]) {
         const px = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t * t * x1
@@ -223,6 +203,8 @@ function fern(s: S, level: number) {
       }
     })
   }
+  tuft(s, -22, moundTop(-22, 34, 9) + 2, 10, 11)
+  tuft(s, 19, moundTop(19, 34, 9) + 3, 12, 12)
 }
 
 function driftwood(s: S) {
@@ -250,6 +232,7 @@ function steppingStones(s: S, level: number) {
 }
 
 function bamboo(s: S, level: number) {
+  mound(s, 60, 11)
   const canes: [number, number, number][] = [
     [-34, -4, 7],
     [-16, 3, 8],
@@ -260,7 +243,7 @@ function bamboo(s: S, level: number) {
   if (level >= 1) canes.push([-46, -6, 6])
   if (level >= 2) canes.push([50, 4, 6])
   for (const [x, lean, w] of canes) {
-    s.as('head', () => {
+    s.as('stem', () => {
       limb(s, new Pen().M(x, 4).L(x + lean, -96).done(), w, 'pad')
       const joints = new Pen()
       for (const y of [-12, -36, -60, -84]) joints.M(x + (lean * (4 - y)) / 100 - w / 2 - 1, y).l(w + 2, 0)
@@ -275,17 +258,24 @@ function bamboo(s: S, level: number) {
     [40, -56, 20],
     [-20, -46, 50],
   ]) {
-    s.as('head', () => {
+    s.as('stem', () => {
       for (const k of [0, 25, -25]) {
         const leaf = new Pen().M(0, 0).Q(4, -3, 18, 0).Q(4, 3, 0, 0).Z().done()
         s.within(mul(translate(x, y), rotate(r + k)), () => s.shape('pad', leaf, 1))
       }
     })
   }
+  const foot = (x: number) => moundTop(x, 60, 11) + 3
+  bush(s, -44, foot(-44), 7.5, 21)
+  tuft(s, -8, foot(-8) + 2, 12, 22)
+  tuft(s, 31, foot(31) + 2, 13, 23)
 }
 
-/** One thing on the bank at a stage, 0 to 2. */
-export function drawBank(kind: BankKind, stage = 0): Drawing {
+/** How tall what sways is, drawing units: how far up a stalk its whole lean is. */
+const TALL: Partial<Record<BankKind, number>> = { reeds: 80, cattail: 80, fern: 76, bamboo: 96, willow: 60 }
+
+/** One thing on the bank at a stage, 0 to 2. `hung`: with the willow's strands on it, hanging still. */
+export function drawBank(kind: BankKind, stage = 0, hung = true): Drawing {
   const s = new Sheet()
   const level = Math.max(0, Math.min(2, stage))
   s.as('base', () => {
@@ -295,7 +285,10 @@ export function drawBank(kind: BankKind, stage = 0): Drawing {
       case 'stone':
         return stone(s)
       case 'willow':
-        return willow(s, level)
+        if (hung) drawStrands(s, level, true)
+        drawWillowTree(s, level)
+        if (hung) drawStrands(s, level, false)
+        return
       case 'cattail':
         return cattails(s, level)
       case 'bridge':
@@ -316,7 +309,16 @@ export function drawBank(kind: BankKind, stage = 0): Drawing {
         return bamboo(s, level)
     }
   })
-  return { marks: s.marks, anchor: [0, 0] }
+  return { marks: s.marks, anchor: [0, -(TALL[kind] ?? 0)] }
+}
+
+/** Where the `i`th of three birds sits on it, drawing units from its foot, y down. */
+export function perchOn(kind: 'bridge' | 'bamboo' | 'willow', i: number): Pt {
+  if (kind === 'willow') return WILLOW_PERCH[i]
+  const x = (i - 1) * 27
+  if (kind === 'bamboo') return [x, -48]
+  const t = (x + 50) / 100
+  return [x, -30 - 68 * t * (1 - t)]
 }
 
 /**
@@ -327,7 +329,7 @@ export function drawBank(kind: BankKind, stage = 0): Drawing {
 export const BANK_AT: Record<BankKind, { x: number; y: number; flat?: boolean }> = {
   reeds: { x: 0.035, y: 0.97 },
   stone: { x: 0.13, y: 0.74 },
-  willow: { x: 0.035, y: 0.5 },
+  willow: { x: 0.08, y: 0.5 },
   cattail: { x: 0.955, y: 0.52 },
   bridge: { x: 0.76, y: 0.2 },
   pebbles: { x: 0.3, y: 0.95 },

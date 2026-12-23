@@ -7,7 +7,7 @@ import { step as swayStep, type Sway, swayOf } from '../pet/sway'
 import { drift, push as pushLeaf, settled, type Tether, tether, toSegment } from '../pet/touch'
 import type { Wind } from '../pet/wind'
 import { drawFarYear, drawFloats, FLOAT_MARKS, FORE, growClump } from './clumpArt'
-import { type Clump, clumpKey, clumpYear } from './data'
+import { type Clump, clumpKey, clumpYear, type Own, ownKey } from './data'
 import { SLANT, type Stroke } from './hand'
 import { type Band, clearOfLeaf, placeIn, tiers } from './tiers'
 import { mix, type Season } from './weather'
@@ -29,6 +29,10 @@ const GROW_S = 1.5
 const SWELL = 0.3
 const MOVE_S = 2.8
 
+const idOf = (o: Own) => (o.kind === 'plant' ? `plant${o.plant.id}` : `pod${o.pod.id}`)
+/** Room about a flower's head that still counts as pointing at it, px. */
+const HEAD_ROOM = 8
+
 interface Live {
   key: string
   clump: Clump
@@ -40,7 +44,7 @@ interface Live {
   pieces: Pieces
   /** Some leaf is off its place. */
   adrift: boolean
-  plants: { mesh: LotusMesh; sway: Sway; holder: THREE.Group; tilt: number }[]
+  plants: { mesh: LotusMesh; sway: Sway; holder: THREE.Group; tilt: number; own?: Own }[]
   /** What of it is there to point at, px at full size from where it stands: a clump coming up may be one leaf off to a side. */
   box: { x0: number; x1: number; top: number }
   from: { x: number; y: number; s: number }
@@ -56,6 +60,8 @@ interface Live {
 export interface ClumpHit {
   kind: 'clump' | 'year'
   clump?: Clump
+  /** The flower or pod of theirs that is pointed at, in that clump. */
+  own?: Own
   year: number
   /** Where a caption points, in world px. */
   x: number
@@ -105,6 +111,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
   /** The far years, one strip each, with paints of their own for the haze. */
   let far: { year: number; mesh: LotusMesh; paints: LotusPaints; alpha: number }[] = []
   let farDirty = false
+  const head = new THREE.Box3()
 
   const ease = (u: number) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2)
   const back = (u: number) => {
@@ -119,14 +126,14 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
   }
 
   function place(c: Clump, band: Band) {
-    const p = placeIn(band, c.x, c.y, width)
+    const p = placeIn(band, c.x, c.y, width, horizon)
     // Only the frog's own choice is moved: a Tết seed grows where it was put.
     const x = band.tier === 'near' && c.month ? clearOfLeaf(p, leaf, width) : p.x
     return { x, y: horizon - p.y, s: p.scale }
   }
 
   function build(c: Clump, year: number): Live {
-    const parts = growClump(c.shape, { seeds: c.seeds, tet: c.tet !== undefined, season, grown: c.grown })
+    const parts = growClump(c.shape, { seeds: c.seeds, tet: c.tet !== undefined, season, grown: c.grown, own: c.own })
     const group = new THREE.Group()
     const floats = buildLotus(drawFloats(parts), paints, CLUMP_PX)
     floats.root.position.set(-floats.head.position.x, -floats.head.position.y, 0)
@@ -140,7 +147,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
       holder.rotation.z = (-p.tilt * Math.PI) / 180
       holder.add(mesh.root)
       group.add(holder)
-      plants.push({ mesh, holder, tilt: p.tilt, sway: swayOf(p.body, mesh.height * CLUMP_PX, (c.shape % 97) / 97) })
+      plants.push({ mesh, holder, tilt: p.tilt, own: p.own === undefined ? undefined : c.own?.[p.own], sway: swayOf(p.body, mesh.height * CLUMP_PX, (c.shape % 97) / 97) })
     })
     // The floating leaves over the stems' feet: a stalk comes up from among
     // the leaves, not from on top of them.
@@ -193,10 +200,10 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
       const mine = all.filter((c) => clumpYear(c) === band.year)
       if (!mine.length) continue
       const at = mine.map((c) => {
-        const p = placeIn(band, c.x, c.y, width)
+        const p = placeIn(band, c.x, c.y, width, horizon)
         return { x: p.x, y: p.y - band.top, s: p.scale * 3, shape: c.shape }
       })
-      const own = lotusPaints(hazed(band.alpha))
+      const own = lotusPaints(hazed(band.alpha), { fog: false })
       const mesh = buildLotus(drawFarYear(at), own, 1)
       // Drawn y down from the band's top; the world is y up from the ground.
       mesh.root.position.set(-mesh.head.position.x, horizon - band.top - mesh.head.position.y, -900 + band.bottom * 0.5)
@@ -266,7 +273,12 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
         const key = clumpKey(c)
         wanted.add(key)
         const was = live.get(key)
-        if (was && was.clump.seeds === c.seeds && was.clump.grown === c.grown) continue
+        if (was && was.clump.seeds === c.seeds && was.clump.grown === c.grown && ownKey(was.clump) === ownKey(c)) {
+          // The same flowers, with the newest facts about them.
+          was.clump = c
+          for (const p of was.plants) p.own = c.own?.find((o) => p.own && idOf(o) === idOf(p.own))
+          continue
+        }
         const l = build(c, y)
         const p = place(c, band)
         l.from = p
@@ -398,6 +410,18 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
       if (best) {
         const { l } = best
         const s = l.group.scale.x
+        // One of theirs, if the pointer is on its head or the top of its stem:
+        // where two overlap, the one whose middle is nearer.
+        let own: { is: Own; far: number; x: number; y: number } | null = null
+        for (const p of l.plants) {
+          if (!p.own) continue
+          head.setFromObject(p.mesh.head, true)
+          if (x < head.min.x - HEAD_ROOM || x > head.max.x + HEAD_ROOM || y < head.min.y - 12 * s || y > head.max.y + HEAD_ROOM) continue
+          const mx = (head.min.x + head.max.x) / 2
+          const far = Math.hypot(x - mx, y - (head.min.y + head.max.y) / 2)
+          if (!own || far < own.far) own = { is: p.own, far, x: mx, y: head.max.y + 4 }
+        }
+        if (own) return { kind: 'clump', clump: l.clump, own: own.is, year: l.year, x: own.x, y: own.y }
         const mid = (l.box.x0 + l.box.x1) / 2
         return { kind: 'clump', clump: l.clump, year: l.year, x: l.group.position.x + mid * s, y: l.group.position.y + l.box.top * s }
       }

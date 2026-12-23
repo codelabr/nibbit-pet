@@ -204,8 +204,9 @@ function butterflyFlying(s: Sheet, open: number) {
   })
 }
 
+/** Turned to look the way it flies. */
 function butterflyPerched(s: Sheet) {
-  s.within(translate(-4, 20), () => {
+  s.within(mul(scale(-1, 1), translate(-4, 20)), () => {
     draw(s, new Pen().M(0, 0).C(-8, -30, 8, -58, 30, -50).C(42, -32, 26, -8, 0, 0).Z().done(), 'belly', 2)
     draw(s, new Pen().M(0, 0).C(10, -6, 26, -10, 30, 4).C(24, 14, 8, 10, 0, 0).Z().done(), 'belly', 2)
     circ(s, 16, -34, 5, 'spot', 0, null)
@@ -217,8 +218,9 @@ function butterflyPerched(s: Sheet) {
   })
 }
 
-function fishBody(s: Sheet, fill: Paint, stroke: Fill) {
-  draw(s, new Pen().M(28, 0).L(48, -14).L(44, 0).L(48, 14).Z().done(), fill, 2, stroke)
+/** `tail` is how much of its tail shows: swept to one side it is seen from its edge. */
+function fishBody(s: Sheet, fill: Paint, stroke: Fill, tail = 1) {
+  draw(s, new Pen().M(28, 0).L(28 + 20 * tail, -14).L(28 + 16 * tail, 0).L(28 + 20 * tail, 14).Z().done(), fill, 2, stroke)
   draw(s, new Pen().M(-40, 0).C(-26, -16, 10, -16, 30, 0).C(10, 16, -26, 16, -40, 0).Z().done(), fill, 2.2, stroke)
   draw(s, new Pen().M(-6, -10).Q(4, -22, 14, -12).done(), fill, 1.8, stroke)
 }
@@ -413,6 +415,8 @@ export type Pose =
   | 'perch'
   | 'open'
   | 'swim'
+  | 'sweep'
+  | 'swept'
   | 'gulp'
   | 'crawl'
   | 'lit'
@@ -439,11 +443,13 @@ const POSES: Record<GuestKind, Partial<Record<Pose, { draw: (s: Sheet) => void; 
   butterfly: {
     fly: { draw: (s) => butterflyFlying(s, 1), anchor: [6, 34] },
     flutter: { draw: (s) => butterflyFlying(s, 0.35), anchor: [6, 34] },
-    perch: { draw: butterflyPerched, anchor: [-8, 30] },
+    perch: { draw: butterflyPerched, anchor: [8, 30] },
     open: { draw: (s) => s.within(translate(-14, 14), () => butterflyFlying(s, 1)), anchor: [-8, 30] },
   },
   fish: {
     swim: { draw: (s) => fishBody(s, { tone: 'line', alpha: 0.22 }, null), anchor: [0, 0] },
+    sweep: { draw: (s) => fishBody(s, { tone: 'line', alpha: 0.22 }, null, 0.78), anchor: [0, 0] },
+    swept: { draw: (s) => fishBody(s, { tone: 'line', alpha: 0.22 }, null, 0.52), anchor: [0, 0] },
     gulp: { draw: fishGulp, anchor: [0, 4] },
   },
   snail: {
@@ -476,6 +482,22 @@ const POSES: Record<GuestKind, Partial<Record<Pose, { draw: (s: Sheet) => void; 
 
 /** The poses a guest has. */
 export const posesOf = (kind: GuestKind) => Object.keys(POSES[kind]) as Pose[]
+
+/**
+ * Which way each is drawn looking, + to the right. Whoever moves one turns it
+ * by this as well as by where it is going, or it goes there backwards.
+ */
+export const FACING: Record<GuestKind, 1 | -1> = {
+  dragonfly: 1,
+  butterfly: 1,
+  firefly: -1,
+  kingfisher: 1,
+  fish: -1,
+  tadpole: -1,
+  turtle: 1,
+  heron: 1,
+  snail: -1,
+}
 
 /**
  * The guests small enough in the corner to be drawn flat, with no outline:

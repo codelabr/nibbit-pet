@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bounds } from '../pet/ink.ts'
-import { BANK_AT, BANK_KINDS, drawBank } from './bankArt.ts'
+import { BANK_AT, BANK_KINDS, drawBank, perchOn } from './bankArt.ts'
+import { willowStrands } from './willowArt.ts'
 
 test('all twelve things on the bank draw, about the size Appendix A draws them, standing on the water', () => {
   assert.equal(BANK_KINDS.length, 12)
@@ -28,4 +29,25 @@ test('the bank keeps clear of the frog: nothing stands in the bottom-right corne
     const at = BANK_AT[kind]
     assert.ok(!(at.x > 0.8 && at.y > 0.7), kind)
   }
+})
+
+test('what grows on land stands on earth, and the earth does not sway', () => {
+  for (const kind of ['willow', 'fern', 'bamboo'] as const) {
+    const d = drawBank(kind, 2, false)
+    const ground = d.marks.find((m) => m.part === 'base')!
+    const b = bounds([ground])
+    assert.ok(b.x1 - b.x0 > 60 && b.y1 >= 4 && b.y0 < 0, `${kind}: ${b.x0}..${b.x1}, ${b.y0}..${b.y1}`)
+    assert.ok(d.marks.some((m) => m.part === 'stem'), `${kind} has something that sways`)
+  }
+})
+
+test('the willow hangs down: every strand from a bough, none into the water, a stage only adding', () => {
+  const at = (n: number) => new Set(willowStrands(n).map((q) => `${q.x.toFixed(2)} ${q.len.toFixed(2)}`))
+  for (const n of [0, 1]) for (const q of at(n)) assert.ok(at(n + 1).has(q))
+  assert.ok(willowStrands(2).length > willowStrands(0).length)
+  for (const q of willowStrands(2)) {
+    assert.ok(q.y < -50 && q.len > 25, `${q.x}: from ${q.y}, ${q.len} long`)
+    assert.ok(q.y + q.len < 4, `${q.x}: down to ${q.y + q.len}`)
+  }
+  for (const i of [0, 1, 2]) assert.ok(perchOn('willow', i)[1] < -70)
 })

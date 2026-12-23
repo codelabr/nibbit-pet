@@ -95,8 +95,7 @@ const POP_C = 11
 /** The drawn stem ends in a round end just below the water. This much of it is under, px, so that it stands in its ring and not on it. */
 const DIP = 1.5
 
-/** `shared` is the big pond's wind, blowing on everything there alike; without it the garden has the corner's breeze to itself. */
-export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, seed: number, shared?: Wind): Garden {
+export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, seed: number): Garden {
   const root = new THREE.Group()
   pad.root.add(root)
   let corner: Corner = EMPTY
@@ -277,7 +276,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
       }
     },
     step(dt, now, quiet) {
-      if (!shared) wind.advance(now, quiet)
+      wind.advance(now, quiet)
       const t = now
       for (const [key, g] of grown) {
         if (g.leaving) {
@@ -319,7 +318,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
         g.holder.position.x += water.x
         g.holder.rotation.z = water.turn
         g.holder.getWorldPosition(at)
-        swayStep(g.sway, shared ? shared.at(at.x, t) : wind.at(at.x - pad.x, t), dt, 0, water.lean)
+        swayStep(g.sway, wind.at(at.x - pad.x, t), dt, 0, water.lean)
         g.mesh.pose(g.sway.bend, g.sway.head, g.sway.flip)
         g.wake.step(dt, water.x, 0.5 * g.sway.bend * g.mesh.height)
         g.rings.draw(g.wake.rings())

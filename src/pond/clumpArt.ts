@@ -36,7 +36,22 @@ export interface ClumpPart {
   body: Body
   /** A floating leaf's own numbers, so a clump's leaves can be drawn as one. */
   leaf?: { rx: number; notch: number }
+  /** Which of `own` it is, for a flower their breaks grew. */
+  own?: number
 }
+
+/** A flower or pod that is really theirs, and which of the clump's places it stands in. */
+export interface OwnFlower {
+  stage: LotusStage
+  place: number
+}
+
+/** Places a clump keeps for them: three growing, three dry pods, as by the leaf in the corner. */
+export const OWN_PLACES = 6
+/** Drawing size of one of those: about what it is by the leaf in the corner. */
+const OWN_SCALE = 0.62
+/** How far a dry pod's head hangs to the side of its foot, drawing units: the place is the head's. */
+const POD_LEAN = 28
 
 const gauss = (r: () => number, mean: number, sd: number) => {
   const u = Math.max(1e-9, r())
@@ -125,6 +140,11 @@ export interface ClumpOptions {
   season?: Season
   /** 0..1 of the way up, for the month still going on; a whole clump without it. */
   grown?: number
+  /**
+   * The flowers and pods their breaks grew. Where there are any, they are the
+   * clump's flowers: one drawn beside them would be a flower nobody grew.
+   */
+  own?: OwnFlower[]
 }
 
 /** The last part to come up starts here on the way; the rest of it is for filling out. */
@@ -135,12 +155,39 @@ const SPROUT = 0.45
 /**
  * How far part `i` of `of` is on its own way up, 0..1, or null before it has
  * come up. `lead` staggers the kinds: the first leaf at the first break, then
- * a leaf held up, then a bud. More seeds make more leaves, which only ever
+ * a leaf held up. More seeds make more leaves, which only ever
  * brings a leaf forward, so nothing in a growing clump goes back down.
  */
 function partUp(i: number, of: number, lead: number, grown: number): number | null {
   const start = ((i + lead) / of) * LAST_UP
   return grown < start ? null : Math.min(1, (grown - start) / (1 - LAST_UP))
+}
+
+/**
+ * Where their own flowers stand in a clump: the same six places all its life,
+ * near the middle, where the leaves are, but clear of the leaves held up and
+ * of each other, because these are the ones somebody comes to look at.
+ */
+function ownSpots(shape: number, tops: number[]): { x: number; dy: number; tilt: number }[] {
+  const r = dice(shape ^ 0x3c6ef372)
+  const spots: { x: number; dy: number; tilt: number }[] = []
+  for (let i = 0; i < OWN_PLACES; i += 1) {
+    let x = 0
+    let room = -1
+    for (let k = 0; k < 90; k += 1) {
+      const at = Math.max(-50, Math.min(50, gauss(r, 0, 26)))
+      // In shares of what it wants: an open flower is wide, a pod is not.
+      const clear = Math.min(
+        ...tops.map((t) => Math.abs(at - t) / 13),
+        ...spots.map((s, n) => Math.abs(at - s.x) / (i < 3 ? 30 : n < 3 ? 22 : 13)),
+      )
+      if (clear > room) [x, room] = [at, clear]
+      if (room >= 1) break
+    }
+    // In front of the leaves held up, whose feet are at 6 at the most.
+    spots.push({ x, dy: between(r, 6.5, 11), tilt: between(r, -6, 6) })
+  }
+  return spots
 }
 
 /** The parts of one clump, back to front. */
@@ -177,6 +224,17 @@ export function growClump(shape: number, o: ClumpOptions = {}): ClumpPart[] {
     if (up === null) continue
     parts.push({ kind: 'stand', x, dy, drawing: leaf, scale: sized(up), tilt: 0, body: 'leaf' })
   }
+  if (o.own?.length) {
+    const spots = ownSpots(shape, tops)
+    o.own.forEach((f, i) => {
+      const spot = spots[f.place % OWN_PLACES]
+      const body: Body = f.stage === 6 ? 'dry' : f.stage === 5 ? 'pod' : f.stage === 4 ? 'bloom' : 'bud'
+      parts.push({ kind: f.stage >= 5 ? 'pod' : 'flower', x: spot.x - (f.stage === 6 ? POD_LEAN * OWN_SCALE * size : 0), dy: spot.dy, drawing: drawLotus(f.stage), scale: OWN_SCALE * size, tilt: spot.tilt, body, own: i })
+    })
+  }
+  // Still coming up, it has the flowers they grew and no others; whole, and
+  // with none of theirs left in it, the seasons have it.
+  if (o.own?.length || o.grown !== undefined) return parts.sort((a, b) => a.dy - b.dy)
   r = dice(shape ^ 0x51ed270b)
   const flowers = o.tet ? 2 : pick(r, [1, 2, 2, 3])
   for (let k = 0; k < flowers; k += 1) {
@@ -188,20 +246,13 @@ export function growClump(shape: number, o: ClumpOptions = {}): ClumpPart[] {
       if (tops.every((t) => Math.abs(x - t) > 20)) break
     }
     const drawn = pick(r, [1, 2, 3, 4, 4, 4, 4, 5]) as LotusStage
-    const seasonal = o.season ? seasonStage(o.season, r) : drawn
-    const up = partUp(k, flowers, 0.5, grown)
-    // Coming up it goes the way the leaf's own buds go: bud, full bud, half
-    // open, open. The seasons have it once its month is over.
-    const n = o.grown === undefined ? seasonal : ((1 + Math.floor((up ?? 0) * 3)) as LotusStage)
+    const n = o.season ? seasonStage(o.season, r) : drawn
     // The Tết lotus is a double flower whatever the month: it was given open.
     const double = o.tet && k === 0
     const drawing = double ? drawLotus(4, { double: true }) : drawLotus(n)
     const pod = n >= 5 && !double
     const body: Body = n === 6 && !double ? 'dry' : pod ? 'pod' : n === 4 || double ? 'bloom' : 'bud'
-    const part: ClumpPart = { kind: pod ? 'pod' : 'flower', x, dy: between(r, 0, 8), drawing, scale: between(r, 0.48, 0.7) * size, tilt: between(r, -9, 9), body }
-    if (up === null) continue
-    part.scale *= sized(up)
-    parts.push(part)
+    parts.push({ kind: pod ? 'pod' : 'flower', x, dy: between(r, 0, 8), drawing, scale: between(r, 0.48, 0.7) * size, tilt: between(r, -9, 9), body })
   }
   // Back to front by where each meets the water.
   return parts.sort((a, b) => a.dy - b.dy)

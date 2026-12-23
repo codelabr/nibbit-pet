@@ -5,7 +5,6 @@ import { createBubble } from '../care/bubble'
 import { captionFor } from '../care/caption'
 import { linesFor } from '../care/lines'
 import { format, pick } from '../care/text'
-import { type Caption, createGarden } from '../pet/garden'
 import { GROUND_PX, PET_SIZES } from '../pet/geometry'
 import { lotusPaints } from '../pet/lotus'
 import { Wind } from '../pet/wind'
@@ -19,13 +18,16 @@ import { type Clump, clumpsOf, cornerOf, type Frame, monthName, type Pond, shown
 import { createHome } from './home'
 import { CURIOUS_S, Hand } from './hand'
 import { createGame } from './hopview'
+import { hazeOver } from './depth'
 import { createLife } from './life'
 import { createMouth } from './mouth'
 import { blend, type PondColors, readBoth } from './palette'
 import { type Job, jobsOf, Queue } from './queue'
+import { createShore } from './shore'
 import { createSkipper } from './skipview'
 import { closeSound, plop } from './sound'
-import { daylight, frosty, hemisphereOf, mix, moonPhase, nightness, raining, seasonOf, weatherOf } from './weather'
+import { nightness, skyAt, where } from './sky'
+import { frosty, hemisphereOf, mix, raining, seasonOf, weatherOf } from './weather'
 
 /**
  * The big pond (architecture §10): one screen, every year of breaks on it.
@@ -58,13 +60,15 @@ async function main() {
   const query = new URLSearchParams(location.search)
   const clock = () => {
     if (b.inApp || !query.get('today')) return new Date()
-    return new Date(`${query.get('today')}T${(query.get('hour') ?? '12').padStart(2, '0')}:00:00`)
+    const [h, m] = (query.get('hour') ?? '12').split(':')
+    return new Date(`${query.get('today')}T${h.padStart(2, '0')}:${m ?? '00'}:00`)
   }
 
   let snap: Snapshot = await b.snapshot()
   const thisYear = Number(snap.today.slice(0, 4)) || new Date().getFullYear()
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''
   const hemi = hemisphereOf(zone)
+  const place = where((!b.inApp && query.get('zone')) || zone, clock(), hemi)
   const nightTheme = resolveTheme(prefs.theme) === 'dark'
   const weather = weatherOf(snap.pond.seed, clock(), hemi)
 
@@ -74,7 +78,7 @@ async function main() {
   let colors: PondColors = both.day
   function tint(): PondColors {
     const d = clock()
-    night = nightness(d, hemi, nightTheme)
+    night = nightness(skyAt(d, place).sun.alt, nightTheme)
     const c = blend(both, night)
     if (frosty(weather, d)) {
       // Rime: the leaves go pale towards the moon's white.
@@ -92,6 +96,8 @@ async function main() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
   const scene = new THREE.Scene()
+  const haze = new THREE.Fog(colors.far)
+  scene.fog = haze
   const camera = new THREE.OrthographicCamera(0, 1, 1, 0, -1000, 1000)
   // The frog's lights (`pet.ts`), so it is the same frog in here.
   const key = new THREE.DirectionalLight(0xffffff, 1.9)
@@ -102,44 +108,32 @@ async function main() {
 
   const paints = lotusPaints(colors)
   const backdrop = createBackdrop(snap.pond.seed, calm)
+  const shore = createShore(snap.pond.seed, calm, (x, y, s) => backdrop.ripple(x, y, s))
   const clumps = createClumps(paints, colors, colors.far, calm)
   const bank = createBank(paints, calm)
   const life = createLife(paints, bank, calm)
   const size = PET_SIZES[prefs.size] ?? PET_SIZES.normal
   const home = createHome(colors, paints, size, calm)
-  scene.add(backdrop.root, clumps.root, bank.root, life.root, home.root)
+  scene.add(backdrop.root, shore.root, clumps.root, bank.root, life.root, home.root)
   clumps.setSeason(seasonOf(clock(), hemi))
   const wind = new Wind({ seed: snap.pond.seed, kind: weather.wind, dir: weather.dir, mode: 'pond', span: [0, 1], reduced: calm })
-  // The lotus by the home leaf: the corner's own garden round the same leaf, so
-  // a flower on the desktop is here too.
-  const garden = createGarden(home.pad, paints, calm, snap.pond.seed, wind)
-  let corner = await b.corner().catch(() => cornerOf(snap.pond))
-  garden.set(corner)
-  async function refreshCorner() {
-    try {
-      corner = await b.corner()
-      if (!playing) garden.set(corner)
-    } catch (cause) {
+  // What grows by the leaf in the corner stands in its month's clump here, and
+  // the leaf has only the frog. The corner knows how long the break behind each
+  // flower was; the pond's own word for it does not.
+  const askCorner = () =>
+    b.corner().catch((cause) => {
       console.warn('[pond] corner:', cause)
-    }
-  }
+      return cornerOf(snap.pond)
+    })
+  let corner = await askCorner()
   b.onGrown(() => {
-    void refreshCorner()
-    // The month's clump takes the same break, before their eyes.
-    void b.snapshot().then((s) => {
+    // The month's clump takes the break, before their eyes.
+    void b.snapshot().then(async (s) => {
       snap = s
-      if (!playing) clumps.set(clumpsOf(snap.pond), layoutYear, { grow: true })
-    }, (cause) => console.warn('[pond] grown:', cause))
+      corner = await askCorner()
+      if (!playing) clumps.set(clumpsOf(snap.pond, corner), layoutYear, { grow: true })
+    }).catch((cause) => console.warn('[pond] grown:', cause))
   })
-  /** The plant or pod under a point, and where its caption points: x, and the top of its box in world px. */
-  function gardenHit(at: { x: number; y: number }): { item: Caption; x: number; y: number } | null {
-    const top = height - GROUND_PX
-    for (const { box, item } of garden.boxes(top)) {
-      if (at.x < box.x || at.x > box.x + box.w || top - at.y < box.y || top - at.y > box.y + box.h) continue
-      return { item, x: box.x + box.w / 2, y: top - box.y }
-    }
-    return null
-  }
   const sound = () => prefs.sound
   life.onSplash((x, y, s) => backdrop.ripple(x, y, s))
 
@@ -184,7 +178,7 @@ async function main() {
   let layoutYear = snap.recede !== undefined ? snap.recede : thisYear
 
   function show(pond: Pond, year: number, opts: { grow?: boolean; move?: boolean } = {}) {
-    clumps.set(clumpsOf(pond), year, opts)
+    clumps.set(clumpsOf(pond, corner), year, opts)
     bank.set(pond.bank, { grow: opts.grow })
     life.set(shownGuests(pond.guests.filter((g) => g.seen || !snap.newGuests.includes(g.id))))
   }
@@ -200,6 +194,7 @@ async function main() {
     camera.bottom = -GROUND_PX
     camera.updateProjectionMatrix()
     backdrop.layout(width, height - GROUND_PX, horizon)
+    shore.layout(width, horizon)
     home.layout(width, height)
     clumps.layout(width, horizon, { x: home.pad.x, y: horizon - home.pad.surfaceY() })
     bank.layout(width, horizon)
@@ -208,17 +203,24 @@ async function main() {
     skipper.layout(width)
     game.layout(width, height - GROUND_PX, horizon)
     wind.options.span = [0, width]
+    setHaze()
+    sky()
+  }
+
+  /** Over the pond, not over the river: that has a camera of its own, and depths that are not the pond's. */
+  function setHaze() {
+    const { near, far } = game.active ? { near: 5000, far: 6000 } : hazeOver(horizon)
+    haze.near = near
+    haze.far = far
   }
 
   function sky() {
     const d = clock()
-    const hour = d.getHours() + d.getMinutes() / 60
-    const { rise, set } = daylight(d, hemi)
-    const moon = night >= 0.5
-    // The sun crosses from rise to set; the moon from set to the next rise.
-    const arc = moon ? ((hour - set + 24) % 24) / (24 - (set - rise)) : (hour - rise) / (set - rise)
-    backdrop.setSky(arc >= 0 && arc <= 1 ? arc : null, moonPhase(d), night)
-    backdrop.setRain(raining(weather, d))
+    const now = skyAt(d, place)
+    const wet = raining(weather, d)
+    backdrop.setSky(now, night)
+    backdrop.setRain(wet)
+    shore.setTime(now.sun.alt, d.getHours() + d.getMinutes() / 60, wet ? 1 : 0)
   }
 
   function recolour() {
@@ -230,6 +232,8 @@ async function main() {
     skipper.setColors(colors)
     mouth.setColors(colors)
     backdrop.setColors(colors, night)
+    shore.setColors(colors, night)
+    haze.color.set(colors.far)
     sky()
   }
 
@@ -293,7 +297,6 @@ async function main() {
     clumps.set(clumpsOf(f.pond), frameYear(f), { grow: true })
     bank.set(f.pond.bank, { grow: true })
     life.set(shownGuests(f.pond.guests))
-    garden.set(cornerOf(f.pond))
     track.style.setProperty('--at', `${(100 * p.i) / Math.max(1, p.frames.length - 1)}%`)
     bar.style.setProperty('--at', `${(100 * p.i) / Math.max(1, p.frames.length - 1)}%`)
     try {
@@ -328,7 +331,6 @@ async function main() {
     bar.hidden = true
     lookBtn.hidden = queue !== null && !queue.finished
     show(snap.pond, layoutYear)
-    garden.set(corner)
     p.resolve()
   }
   function trackAt(event: PointerEvent) {
@@ -407,7 +409,7 @@ async function main() {
           void b.plantTet(at).then(async (ok) => {
             if (ok) {
               snap = await b.snapshot()
-              clumps.set(clumpsOf(snap.pond), layoutYear, { grow: true })
+              clumps.set(clumpsOf(snap.pond, corner), layoutYear, { grow: true })
             }
             done()
           })
@@ -454,7 +456,7 @@ async function main() {
   }
 
   // ── The river: Leaf Hop takes the whole window, and gives it back ──
-  const pondParts = [clumps.root, bank.root, life.root, mouth.root]
+  const pondParts = [clumps.root, bank.root, life.root, mouth.root, shore.boat]
   const mouthState = () => mouth.setOpen(hop.on && hop.left > 0)
   mouthState()
   async function enterRiver() {
@@ -471,11 +473,13 @@ async function main() {
     lookBtn.hidden = true
     pondEl.classList.remove('is-pointing', 'is-grabbing')
     pondEl.classList.add('is-river')
-    if (!(await game.enter(hop.best?.pads ?? 0, hop.rounds, hop.left))) leaveRiver()
+    if (!(await game.enter(hop.best?.pads ?? 0, hop.rounds, hop.left))) return leaveRiver()
+    setHaze()
   }
   function leaveRiver() {
     // A line said on the river belongs there; it does not follow the frog home.
     bubble.clear()
+    setHaze()
     for (const r of pondParts) r.visible = true
     home.setShown(true)
     skipper.setShown(true)
@@ -562,7 +566,6 @@ async function main() {
       clumps.brush(at.x, at.y, stroke.vx)
       clumps.drag(stroke)
       bank.drag(stroke)
-      garden.stroke(stroke.a, stroke.b)
       if (mode === 'look') life.drag(stroke)
       if (!calm && at.y < horizon) backdrop.push(stroke.a, stroke.b, stroke.b.t - stroke.a.t)
     }
@@ -573,8 +576,8 @@ async function main() {
     }
     const g = life.hit(at.x, at.y)
     const atMouth = !g && mouth.hit(at.x, at.y)
-    const near = g || atMouth || playing ? null : gardenHit(at)
-    const c = g || atMouth || near ? null : clumps.hit(at.x, at.y)
+    const c = g || atMouth ? null : clumps.hit(at.x, at.y)
+    const own = c?.own
     const frog = home.hit(at.x, at.y)
     pondEl.classList.toggle('is-pointing', !!g || (atMouth && mouth.open))
     pondEl.classList.toggle('is-grabbing', skipper.hit(at.x, at.y))
@@ -582,17 +585,17 @@ async function main() {
       ? `g${g.guest.id}`
       : atMouth
         ? 'mouth'
-        : near
-          ? near.item.kind === 'plant'
-            ? `plant${near.item.plant.id}`
-            : `pod${near.item.pod.id}`
+        : own
+          ? own.kind === 'plant'
+            ? `plant${own.plant.id}`
+            : `pod${own.pod.id}`
           : c
             ? `${c.kind}${c.year}${c.clump ? c.clump.shape : ''}`
             : null
     if (keyNow === hovered) return
     hovered = keyNow
     if (bubble.busy() && !captionAt) return
-    if ((frog && !near) || (!g && !c && !atMouth && !near)) {
+    if (frog || (!g && !c && !atMouth)) {
       captionAt = null
       bubble.caption(null)
       return
@@ -601,14 +604,14 @@ async function main() {
     if (atMouth) {
       // Open, it needs no words; shut, it shows the record if there is one.
       const m = mouth.centre()
-      captionAt = { x: m.x, y: m.y + 40 }
+      captionAt = { x: m.x, y: m.y + 24 }
       text = mouth.open ? null : poleCaption()
     } else if (g) {
       captionAt = { x: g.x, y: g.y }
       text = captionFor({ kind: 'guest', guest: g.guest }, clock(), lang, lines, last)
-    } else if (near) {
-      captionAt = { x: near.x, y: near.y }
-      text = captionFor(near.item, clock(), lang, lines, last)
+    } else if (c && own) {
+      captionAt = { x: c.x, y: c.y }
+      text = captionFor(own, clock(), lang, lines, last)
     } else if (c?.kind === 'clump' && c.clump) {
       captionAt = { x: c.x, y: c.y }
       text = clumpCaption(c.clump)
@@ -664,12 +667,8 @@ async function main() {
     if (playing) return
     clumps.tap(at.x, at.y)
     bank.tap(at.x, at.y)
-    const flicked = gardenHit(at)
-    if (flicked) {
-      // A tap on a plant is a hand brushing it, as in the corner: no water is touched.
-      garden.stroke({ x: at.x - 14, y: at.y, t: 0 }, { x: at.x + 14, y: at.y, t: 0.03 })
-      return
-    }
+    // A tap on a flower is a finger on the flower: no water is touched.
+    if (clumps.hit(at.x, at.y)?.own) return
     if (at.y < horizon) {
       life.call(at.x, at.y)
       backdrop.ripple(at.x, at.y, 0.8)
@@ -745,6 +744,7 @@ async function main() {
     where: (id: number) => life.where(id),
     poke: (id: number) => life.poke(id),
     game: () => game.debug(),
+    shore: () => shore.debug(),
   }
   let frameError = false
   function frame(now: number) {
@@ -764,6 +764,7 @@ async function main() {
     const t = now / 1000
     wind.advance(t)
     backdrop.step(dt, t)
+    shore.step(dt, t, wind.at(width / 2, t))
     clumps.step(dt, t, wind)
     bank.step(dt, t, wind)
     // Kept still on the water, a hand is something to come and look at.
@@ -778,7 +779,6 @@ async function main() {
     }
     life.step(dt, night)
     home.step(dt, now)
-    garden.step(dt, t, false)
     mouth.step(dt, (x, y, s) => backdrop.ripple(x, y, s))
     skipper.step(dt)
     game.step(dt)

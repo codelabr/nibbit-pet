@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GROUND_PX } from '../pet/geometry'
+import { sizeAt } from './depth'
 import type { PondColors } from './palette'
 import { fromFlick, skip } from './skip'
 
@@ -123,11 +124,8 @@ export function createSkipper(colors: PondColors, d: SkipDeps): Skipper {
     const hz = d.horizon()
     const room = Math.max(40, hz - f.y0 - 12)
     const depth = s * f.away
-    return {
-      x: f.x0 + s * f.side * 0.7,
-      y: f.y0 + room * (1 - Math.exp(-depth / (room * 2.2))),
-      scale: Math.exp(-depth / (room * 3)),
-    }
+    const y = f.y0 + room * (1 - Math.exp(-depth / (room * 2.2)))
+    return { x: f.x0 + s * f.side * 0.7, y, scale: sizeAt(1 - y / hz) / sizeAt(1 - f.y0 / hz) }
   }
 
   return {
@@ -218,13 +216,13 @@ export function createSkipper(colors: PondColors, d: SkipDeps): Skipper {
         d.brush(p.x, p.y, f.side * 600)
         while (f.next < f.bounces.length && f.bounces[f.next].t <= f.t) {
           const q = at(f, f.bounces[f.next].s)
-          d.ripple(q.x, q.y, 0.45 * q.scale + 0.15)
+          d.ripple(q.x, q.y, 0.6)
           d.plop(0.25)
           f.next += 1
         }
         if (f.t >= f.sink.t) {
           const q = at(f, f.sink.s)
-          d.ripple(q.x, q.y, 0.7 * q.scale + 0.2)
+          d.ripple(q.x, q.y, 0.9)
           d.plop(0.5)
           flying.splice(flying.indexOf(f), 1)
           root.remove(f.mesh)

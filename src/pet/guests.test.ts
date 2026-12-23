@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { bounds } from './ink.ts'
-import { drawGuest, FLAT, GUEST_PX, GUESTS, posesOf } from './guestArt.ts'
+import { drawGuest, FACING, FLAT, GUEST_PX, GUESTS, posesOf } from './guestArt.ts'
 import { dash, phaseAt, POKE_WINDOW, POKES, Shy, STAY } from './guests.ts'
 
 test('every guest has every pose drawn, finite, and in its box', () => {
@@ -130,4 +130,27 @@ test('a visit flies in to its perch, stays, and leaves the screen', async () => 
   assert.equal(turtle.startle(), false)
   assert.equal(turtle.startle(), false)
   assert.equal(turtle.startle(), true, 'four in six seconds and even the turtle goes')
+})
+
+test('what swims or flies goes head first: the tail and the light are behind', () => {
+  const middle = (kind: (typeof GUESTS)[number], pose: Parameters<typeof drawGuest>[1], pick: (m: { x0: number; x1: number }, i: number) => boolean) => {
+    const xs = drawGuest(kind, pose)
+      .marks.map((m) => bounds([m]))
+      .filter(pick)
+      .map((b) => (b.x0 + b.x1) / 2)
+    return xs.reduce((a, b) => a + b, 0) / xs.length
+  }
+  // The fish's first mark is its tail, the second its body.
+  for (const pose of ['swim', 'sweep', 'swept'] as const) {
+    const tail = middle('fish', pose, (_, i) => i === 0)
+    const body = middle('fish', pose, (_, i) => i === 1)
+    assert.ok((body - tail) * FACING.fish > 0, pose)
+  }
+  // The firefly's lamp is at its tail end.
+  const lamp = middle('firefly', 'lit', (_, i) => i === 0)
+  const all = bounds(drawGuest('firefly', 'perch').marks)
+  assert.ok(((all.x0 + all.x1) / 2 - lamp) * FACING.firefly > 0)
+  // A tadpole is head and then all tail: its head's side is the short one.
+  const t = bounds(drawGuest('tadpole', 'tail0').marks)
+  assert.ok(Math.sign(t.x0 + t.x1) === -FACING.tadpole)
 })

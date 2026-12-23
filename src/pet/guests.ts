@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { drawGuest, FLAT, GUEST_PX, type GuestKind, type Pose, posesOf } from './guestArt.ts'
+import { drawGuest, FACING, FLAT, GUEST_PX, type GuestKind, type Pose, posesOf } from './guestArt.ts'
 import { buildLotus, type LotusMesh, type LotusPaints } from './lotus.ts'
 import { stream } from './wind.ts'
 
@@ -37,19 +37,6 @@ const WAY: Record<GuestKind, Way> = {
   turtle: 'water',
   heron: 'water',
   snail: 'crawl',
-}
-
-/** Which way each drawing faces: +1 its head is to the right. */
-const FACING: Record<GuestKind, 1 | -1> = {
-  dragonfly: 1,
-  butterfly: 1,
-  firefly: 1,
-  kingfisher: 1,
-  fish: -1,
-  tadpole: -1,
-  turtle: 1,
-  heron: 1,
-  snail: -1,
 }
 
 /** How long a visit lasts, seconds. */
@@ -257,7 +244,8 @@ export class Visit {
         return moving ? 'dive' : 'sit'
       case 'fish':
         // Up for a gulp twice in its stay.
-        return phase === 'stay' && ((s - COME) % 9) > 7.6 ? 'gulp' : 'swim'
+        if (phase === 'stay' && (s - COME) % 9 > 7.6) return 'gulp'
+        return (['swim', 'sweep', 'swept', 'sweep'] as Pose[])[Math.floor(s * (moving ? 11 : 5)) % 4]
       case 'tadpole':
         return (['tail0', 'tail1', 'tail2'] as Pose[])[Math.floor(s * (moving ? 14 : 7)) % 3]
       case 'turtle':

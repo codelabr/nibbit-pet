@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clearOfLeaf, bandAt, FAR_SCALE, MID_SCALE, MIN_BAND, placeIn, tiers } from './tiers.ts'
+import { sizeAt } from './depth.ts'
+import { clearOfLeaf, bandAt, MIN_BAND, placeIn, tiers } from './tiers.ts'
 
 // 1366x768 with the horizon at 30%: the water is the rest.
 const WATER = 768 * 0.7
@@ -36,9 +37,8 @@ test('adding a year leaves this year and last year where they were', () => {
   }
   assert.equal(ten[0].tier, 'near')
   assert.equal(ten[1].tier, 'mid')
-  assert.equal(ten[1].scale, MID_SCALE)
-  assert.equal(ten[2].scale, FAR_SCALE[0])
-  assert.equal(ten.at(-1)!.scale, FAR_SCALE[1])
+  assert.equal(ten[0].scale, 1)
+  assert.ok(ten.at(-1)!.scale >= sizeAt(0) && ten.at(-1)!.scale < 0.25)
 })
 
 test('a year with no clump takes no band; this year always has the near water', () => {
@@ -61,13 +61,21 @@ test('a point finds its band, and a clump stands inside it', () => {
   for (const b of bands) {
     assert.equal(bandAt(bands, (b.top + b.bottom) / 2)?.year, b.year)
     for (const y of [0, 0.5, 1]) {
-      const p = placeIn(b, 0.5, y, 1366)
+      const p = placeIn(b, 0.5, y, 1366, WATER)
       assert.ok(p.y >= b.top && p.y <= b.bottom, `${b.year}: ${p.y} in ${b.top}..${b.bottom}`)
       assert.ok(p.scale <= b.scale + 1e-9 && p.scale > 0)
     }
-    assert.ok(placeIn(b, 0, 0, 1366).x > 0 && placeIn(b, 1, 0, 1366).x < 1366)
+    assert.ok(placeIn(b, 0, 0, 1366, WATER).x > 0 && placeIn(b, 1, 0, 1366, WATER).x < 1366)
   }
   assert.equal(bandAt(bands, -1), null)
+})
+
+test('clumps on either side of the line between two years are much the same size', () => {
+  const [near, mid, far] = tiers(years(3), 2030, WATER)
+  const front = (b: typeof near) => placeIn(b, 0.5, 1, 1366, WATER)
+  const back = (b: typeof near) => placeIn(b, 0.5, 0, 1366, WATER)
+  assert.ok(back(near).scale - front(mid).scale < 0.12 && back(near).scale > front(mid).scale)
+  assert.ok(back(mid).scale - front(far).scale < 0.12 && back(mid).scale > front(far).scale)
 })
 
 test('a clump the frog sowed keeps off the home leaf, wherever the leaf was left', () => {

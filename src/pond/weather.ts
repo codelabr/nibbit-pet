@@ -2,10 +2,7 @@
  * Today's sky, worked out on this machine (architecture §10): the app only
  * goes online to ask for updates, so there is no real weather. Rain, wind and
  * frost come from the pond's seed and the date — opening the pond twice in a
- * day shows the same sky — and the sun and moon from formulas. The app does
- * not know the latitude, so sunrise and sunset are 6:00 and 18:00 moved an
- * hour either way by the season: enough for night to be night, not to the
- * minute.
+ * day shows the same sky. The sun and the moon are in `sky.ts`.
  *
  * Pure: every function takes the date it is about.
  */
@@ -30,51 +27,12 @@ export function dice(seed: number): () => number {
 /** A day as a number: the seed of its weather. */
 const dayKey = (d: Date) => d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate()
 
-const dayOfYear = (d: Date) => Math.floor((Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) - Date.UTC(d.getFullYear(), 0, 0)) / 86_400_000)
-
-/** 1 at midsummer, -1 at midwinter, for this hemisphere. */
-export function summer(d: Date, h: Hemisphere): number {
-  const s = Math.cos(((dayOfYear(d) - 172) / 365.25) * 2 * Math.PI)
-  return h === 'north' ? s : -s
-}
-
 export function seasonOf(d: Date, h: Hemisphere): Season {
   const m = d.getMonth()
   const north: Season[] = ['winter', 'winter', 'spring', 'spring', 'spring', 'summer', 'summer', 'summer', 'autumn', 'autumn', 'autumn', 'winter']
   const s = north[m]
   if (h === 'north') return s
   return ({ winter: 'summer', summer: 'winter', spring: 'autumn', autumn: 'spring' } as const)[s]
-}
-
-/** Sunrise and sunset in hours: 6 and 18, an hour longer each way at midsummer. */
-export function daylight(d: Date, h: Hemisphere): { rise: number; set: number } {
-  const s = summer(d, h)
-  return { rise: 6 - s, set: 18 + s }
-}
-
-/**
- * How far into night the pond is: 0 is noon (the Paper palette), 1 is night
- * (Night), and dawn and dusk pass through the middle over an hour and a half.
- * Somebody who keeps the app on Night is never shown a sky brighter than the
- * midpoint — they chose a dark screen.
- */
-export function nightness(d: Date, h: Hemisphere, nightTheme: boolean): number {
-  const hour = d.getHours() + d.getMinutes() / 60
-  const { rise, set } = daylight(d, h)
-  const smooth = (e0: number, e1: number, x: number) => {
-    const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)))
-    return t * t * (3 - 2 * t)
-  }
-  const day = smooth(rise - 0.75, rise + 0.75, hour) * (1 - smooth(set - 0.75, set + 0.75, hour))
-  const n = 1 - day
-  return nightTheme ? Math.max(0.5, n) : n
-}
-
-/** 0 new, 0.5 full: a synodic month of 29.53 days from the new moon of 6 January 2000, 18:14 UTC. */
-export function moonPhase(d: Date): number {
-  const SYNODIC = 29.530588853
-  const days = (d.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86_400_000
-  return (((days / SYNODIC) % 1) + 1) % 1
 }
 
 export interface Weather {

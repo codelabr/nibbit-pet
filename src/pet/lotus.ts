@@ -272,7 +272,8 @@ export interface LotusPaints {
   dispose: () => void
 }
 
-export function lotusPaints(colors: PetColors): LotusPaints {
+/** `fog` off: these are hazed already, and stay out of the scene's. */
+export function lotusPaints(colors: PetColors, { fog = true } = {}): LotusPaints {
   const made = new Map<string, { paint: Paint; material: THREE.MeshBasicMaterial }>()
   const own = new Map<THREE.MeshBasicMaterial, Paint>()
   let now = colors
@@ -293,7 +294,7 @@ export function lotusPaints(colors: PetColors): LotusPaints {
       if (!hit) {
         // Both faces: the y flip turns the drawing's winding over, and a
         // plant is never seen from behind anyway.
-        hit = { paint, material: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }) }
+        hit = { paint, material: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, fog }) }
         tint(paint, hit.material)
         made.set(k, hit)
       }
@@ -303,7 +304,7 @@ export function lotusPaints(colors: PetColors): LotusPaints {
       const bend = { value: 0 }
       const height = { value: 1 }
       const foot = { value: 0 }
-      const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
+      const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, fog })
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uBend = bend
         shader.uniforms.uHeight = height

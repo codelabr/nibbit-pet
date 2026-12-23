@@ -4,8 +4,12 @@
  */
 
 import type { BankKind } from './bankArt.ts'
-import { BLOOM, type Corner, CORNER_PODS } from '../pet/corner.ts'
+import { BLOOM, type Corner, CORNER_PODS, type CornerPlant, type CornerPod, drawingStage, SLOT_AT } from '../pet/corner.ts'
+import type { OwnFlower } from './clumpArt.ts'
 import type { GuestKind } from '../pet/guestArt.ts'
+
+/** A flower or pod of theirs, standing in a clump, with what it has to say for itself. */
+export type Own = OwnFlower & ({ kind: 'plant'; plant: CornerPlant } | { kind: 'pod'; pod: CornerPod })
 
 export interface Clump {
   month?: string
@@ -16,6 +20,8 @@ export interface Clump {
   shape: number
   /** 0..1 of the way up, on the month still going on (`clumpsOf`); a whole clump without it. */
   grown?: number
+  /** Theirs, when some of what grows by the leaf in the corner belongs to this month (`clumpsOf`). */
+  own?: Own[]
 }
 
 export interface BankItem {
@@ -99,13 +105,35 @@ export function cornerOf(p: Pond): Corner {
 /** Breaks to about two thirds grown. Four a day fills a clump out in its month, and every break still shows. */
 const GROW_BREAKS = 20
 
+/** One word for what `own` holds, to tell whether a clump has to be drawn again. */
+export const ownKey = (c: Clump) =>
+  (c.own ?? []).map((o) => `${o.kind}${o.kind === 'plant' ? o.plant.id : o.pod.id}:${o.stage}@${o.place}`).join(' ')
+
 /**
- * The pond's clumps as they stand that day: the month still going on has one
+ * The pond's clumps as they stand that day. What grows by the leaf in the
+ * corner is, in the big pond, in its month's clump: a flower in the month it
+ * came up, a pod in the month it was picked. One break, one flower, seen in
+ * one place. A month with no clump lends its flowers to the newest one.
+ *
+ * And the month still going on has one
  * coming up a little with every break, faster at first, and it is whole when
  * the month is over however few there were.
  */
-export function clumpsOf(p: Pond): Clump[] {
-  return p.clumps.map((c) => (c.month && c.month === p.pouch.month ? { ...c, grown: 1 - Math.exp(-p.pouch.breaks / GROW_BREAKS) } : c))
+export function clumpsOf(p: Pond, corner: Corner = cornerOf(p)): Clump[] {
+  const months = p.clumps.flatMap((c) => (c.month ? [c.month] : [])).sort()
+  const newest = months[months.length - 1]
+  const own = new Map<string, Own[]>()
+  const put = (at: string, o: Own) => {
+    const month = months.includes(at.slice(0, 7)) ? at.slice(0, 7) : newest
+    if (month) own.set(month, [...(own.get(month) ?? []), o])
+  }
+  for (const plant of corner.plants) put(plant.born, { kind: 'plant', plant, stage: drawingStage(plant), place: plant.slot })
+  corner.pods.forEach((pod, i) => put(pod.at, { kind: 'pod', pod, stage: 6, place: SLOT_AT.length + i }))
+  return p.clumps.map((c) => ({
+    ...c,
+    ...(c.month && c.month === p.pouch.month ? { grown: 1 - Math.exp(-p.pouch.breaks / GROW_BREAKS) } : {}),
+    ...(c.month && own.has(c.month) ? { own: own.get(c.month) } : {}),
+  }))
 }
 
 /** The year a clump belongs to: its month's, or its lunar new year's. */

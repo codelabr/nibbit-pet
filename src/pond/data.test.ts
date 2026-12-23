@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clumpsOf, cornerOf, type Pond } from './data.ts'
+import { clumpsOf, cornerOf, ownKey, type Pond } from './data.ts'
 
 const pond = (over: Partial<Pond>): Pond => ({
   seed: 1,
@@ -17,7 +17,7 @@ const pond = (over: Partial<Pond>): Pond => ({
   ...over,
 })
 
-test('a first-day pond, with no clump sown, still has its flowers by the leaf', () => {
+test('a first-day pond, with no clump sown, has its flowers in the corner', () => {
   // The pond this was found on: three breaks in, one flower open, December not over.
   const c = cornerOf(
     pond({
@@ -52,4 +52,26 @@ test('only the month going on is still growing, a little with every break and ne
   }
   // The month over, it is whole.
   assert.equal(clumpsOf(pond({ clumps: [dec], pouch: { month: '2027-01', seeds: 0, breaks: 1 } }))[0].grown, undefined)
+})
+
+test('what grows by the leaf stands in its month\'s clump, once each, and nowhere else', () => {
+  const clump = (month: string, shape: number) => ({ month, seeds: 1, x: 0.5, y: 0.5, shape })
+  const plant = (id: number, slot: number, stage: number, born: string) => ({ id, slot, stage, born, log: [[born, stage]] as [string, number][] })
+  const p = pond({
+    clumps: [clump('2026-12', 2), clump('2027-01', 3), { tet: 2027, seeds: 1, x: 0.1, y: 0.1, shape: 9 }],
+    plants: [plant(7, 0, 4, '2026-12-30T10:00:00'), plant(9, 2, 1, '2027-01-02T10:00:00')],
+    pods: [{ id: 5, at: '2026-12-29T09:00:00', seeds: 2 }, { id: 8, at: '2027-01-02T09:00:00', seeds: 1 }],
+    pouch: { month: '2027-01', seeds: 1, breaks: 3 },
+  })
+  const [dec, jan, tet] = clumpsOf(p)
+  assert.equal(ownKey(dec), 'plant7:4@0 pod5:6@4')
+  assert.equal(ownKey(jan), 'plant9:1@2 pod8:6@3')
+  assert.equal(tet.own, undefined)
+  // A new month with no break in it has no clump yet: the newest one keeps them.
+  const [only] = clumpsOf({ ...p, clumps: [clump('2026-12', 2)] })
+  assert.equal(only.own?.length, 4)
+  // How long the break was is the corner's to know, and it comes along.
+  const corner = { ...cornerOf(p), plants: [{ ...cornerOf(p).plants[0], minutes: 8 }] }
+  const own = clumpsOf(p, corner)[0].own![0]
+  assert.equal(own.kind === 'plant' && own.plant.minutes, 8)
 })
