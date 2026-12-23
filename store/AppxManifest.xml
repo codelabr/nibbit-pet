@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Microsoft Store package (plan M3-14). scripts/msix.ps1 fills in the four
+  $...$ fields and packs it with the same exe as the portable build; the app
+  sees it is inside a package (GetCurrentPackageFullName) and then leaves
+  updating to the Store and starting with Windows to the startup task below.
+
+  Identity Name, Publisher and PublisherDisplayName come from Partner Center
+  (plan M3-15) and must match it exactly, or the Store refuses the upload. The
+  Store signs the package itself: nothing here is signed.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop rescap">
+
+  <Identity
+    Name="$IDENTITY$"
+    Publisher="$PUBLISHER$"
+    Version="$VERSION$"
+    ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Nibbit Pet</DisplayName>
+    <PublisherDisplayName>$PUBLISHER_NAME$</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <!-- 1809: the oldest Windows 10 that WebView2 and startup tasks both cover. -->
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="NibbitPet" Executable="nibbit-pet.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="Nibbit Pet"
+        Description="A frog that sits on your desktop and rewards you for looking after yourself."
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <!--
+          Starting with Windows. A Run key written from inside a package is
+          virtualised and does nothing, so this is the switch instead. Enabled
+          at install, like the portable build on its first run; the settings
+          switch turns it off and on (platform::startup_task).
+        -->
+        <desktop:Extension Category="windows.startupTask" Executable="nibbit-pet.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="NibbitPetStartup" Enabled="true" DisplayName="Nibbit Pet" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

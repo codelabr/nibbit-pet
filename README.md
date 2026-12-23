@@ -1,5 +1,9 @@
 # Nibbit Pet
 
+A frog that lives on your desktop and rewards you for looking after yourself:
+a break from the screen, a stretch, a glass of water. It never nags. It waits
+for a natural gap, and it is pleased when you take one on your own.
+
 The frog from [Nibbit](../../java/mcp-2) — the English-by-stories app — let loose
 on the Windows desktop. It sits on the top edges of your windows, hops from one
 to another, rides a window when you drag it, falls off when you close or
@@ -12,13 +16,8 @@ click-through window over the primary monitor.
 
 ## What it does
 
-- **Drag it** to pick it up and throw it. **Click** it to poke it.
-  **Right-click** it for its menu: a soap-bubble dome is blown over the frog,
-  and six small bubbles fan out round it on taut fishing line. In each small bubble
-  something turns: a gear opens the settings, a sleepy eye hides the frog, and
-  four question marks are placeholders for features to come (pressed, they
-  shake their heads). A press anywhere else, a second right-click, or nine
-  still seconds pops the bubble and closes it.
+- **Drag it** to pick it up and throw it. **Click** it to poke it. There is no
+  right-click menu: everything else is in the tray.
 - **Windows are platforms.** The top edge of every visible window is a ledge,
   minus whatever other windows are lying across it. Maximised windows and
   anything pressed against the top of the screen have no ledge.
@@ -42,14 +41,68 @@ click-through window over the primary monitor.
   falls to whatever is underneath.
 - **It gets out of the way.** With *hide while an app is fullscreen* on (the
   default), it ducks out for films, games, slideshows and screen shares.
-- **Tray icon**: show/hide, call it home, settings, quit. Left-click opens the
-  settings.
+- **It looks after you.** After a long stretch at the screen it waits for a
+  gap — not mid-sentence, not in a call, not in a film — and lets you know it
+  is time for a break. At first it says so in a few words; once you know what
+  it means, it only gestures. Come back from a break and it is pleased with
+  you; take one before it asks and it is more pleased. Nothing is ever taken
+  away for a break you skipped.
+- **Tray icon**: show/hide, call it home, quiet for an hour (the item counts
+  down), settings, quit. Left-click opens the settings.
 - **Settings**: show, size (three steps), the pond, sitting on blocks, sound (off by default) with
   listen buttons, how often it farts and how often a fly comes by, a global
   show/hide shortcut (default `Ctrl+Alt+F`), start with Windows, Paper/Night
   colours or follow Windows, and the language: twenty of them, English by
   default. The window has its own title bar and controls, drawn the way the
   frog and its leaf are.
+
+## Download and first open
+
+Each release on the [Releases](https://github.com/codelabr/nibbit-pet/releases)
+page has a portable **NibbitPet-&lt;version&gt;-windows-x64.exe**. There is nothing
+to install: put it in a folder of your own and run it. It starts with Windows
+from then on (the settings turn that off), and moving the file is fine — the
+next start fixes the Run entry.
+
+The exe is not code-signed yet, so the first time Windows may show
+*"Windows protected your PC"*. Click **More info**, then **Run anyway**. That is
+asked once per file.
+
+It keeps itself up to date: once a day it reads `updates/latest.json` in this
+repository, fetches a newer build beside the exe, checks its signature, and
+swaps it in while you are away from the computer. If the new build does not
+come up within 20 seconds, the old one stays and that version is never tried
+again. The settings turn updating off, and then it makes no network requests
+at all.
+
+Data lives in `%APPDATA%\net.nibbit.pet`.
+
+### macOS
+
+The release also has **NibbitPet-&lt;version&gt;-macos.dmg**: open it and drag
+the app into Applications. One app runs on Apple Silicon and Intel, macOS 12
+or newer, and it lives in the menu bar rather than the Dock.
+
+It is not notarised (no Apple Developer account), so the first open is
+refused with *"Apple could not verify…"*. Click **Done**, then
+**System Settings › Privacy & Security › Open Anyway**. That is asked once.
+
+It updates itself like the Windows build, replacing the whole `.app` while you
+are away, but only from Applications: run from the dmg, or from a copy macOS
+moved aside because it was opened where it was downloaded, it cannot write
+beside itself, and the settings say to move it. It asks for no permission at
+all, so a few things the Windows build reads are simply not known on a Mac:
+Focus, whether a video is playing, the microphone and camera, and the blocks
+inside a window (the frog sits on window edges only).
+
+Data lives in `~/Library/Application Support/net.nibbit.pet`.
+
+### Microsoft Store
+
+`NibbitPet-<version>-x64.msix` in each release is the same exe packaged for
+the Store (`store/AppxManifest.xml`, `scripts/msix.ps1`). Inside the package
+the app does not update itself (the Store does) and starts with Windows
+through the package's startup task instead of the Run key.
 
 ## Requirements
 
@@ -67,26 +120,48 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passi
 ```powershell
 npm install
 npm run tauri dev      # development, with the Vite dev server on port 1420
-npm run tauri build    # installer in src-tauri/target/release/bundle/nsis/
+npx tauri build --no-bundle   # the portable exe: src-tauri/target/release/nibbit-pet.exe
 ```
 
-Rust unit tests (the edge-covering arithmetic):
+Tests:
 
 ```powershell
+npm test
 cd src-tauri; cargo test
 ```
+
+## Releasing
+
+1. Bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
+2. Tag and push: `git tag v0.2.0`, `git push origin v0.2.0`.
+   `.github/workflows/release.yml` builds, signs and makes a **draft** release
+   with the exe, the dmg, the msix, the two update files with their `.sig`s,
+   and a `latest.json` naming Windows and both kinds of Mac.
+3. Try the draft's files, then publish the release.
+4. Commit that `latest.json` as `updates/latest.json` on `main`. Only this step
+   reaches running copies; reverting it pulls a release back. The app never
+   goes down a version, so a fix ships as a higher one.
+
+The update key: the public half is `plugins.updater.pubkey` in
+`tauri.conf.json`; the private half exists only in the repository secret
+`TAURI_SIGNING_PRIVATE_KEY` (plus its password) and in offline backups. It is
+never committed (`*.key` is ignored). Lose it and running copies can no longer
+be updated.
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `src/pet/` | The pet, copied from Nibbit's `frontend/src/pet/` and adapted (see below) |
-| `src/overlay.ts` | The overlay page: builds the pet, wires desktop events in and commands out, and says what the right-click menu offers |
-| `src/pet/menu.ts` | The right-click menu: the bubble, its lines and small bubbles, the things in them, and the pop, drawn in the frog's scene |
+| `src/overlay.ts` | The overlay page: builds the pet, wires desktop events in and commands out |
 | `src/settings.ts` | The settings window |
 | `src/shared/` | Preferences over IPC, the two colour palettes, the interface strings |
 | `src-tauri/src/desktop.rs` | Win32: window enumeration, click-through, cursor, fullscreen |
-| `src-tauri/src/blocks.rs` | UI Automation: the blocks inside the window in use, and riding one |
+| `src/care/` | What the frog says and does about breaks, and the lines in twenty languages |
+| `src-tauri/src/care/` | When to remind: presence, quiet signals (calls, films, focus), the day's count |
+| `src-tauri/src/platform/` | Per-system code: UI Automation blocks, packaging, the update handshake |
+| `src-tauri/src/update.rs` | Updating itself |
+| `src-tauri/src/migrate.rs` | The data folder's format, and moving it forward |
 | `src-tauri/src/settings.rs` | The preferences file |
 | `src-tauri/src/lib.rs` | Commands, tray, global shortcut, autostart, visibility |
 

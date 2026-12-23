@@ -7,10 +7,11 @@
 #   app       the real app, built the way a release is built, kept as a
 #             download on the run page for 14 days
 #
-# Windows only for now. The Rust side does not compile on macOS yet: the
-# overlay code is Win32 behind #[cfg(windows)], and the platform layer that
-# gives it a macOS half is plan step 10. The macOS lines are left in, commented
-# out, so turning them on is a matter of removing the # in two places.
+# Windows and macOS (plan M3-10). The Rust jobs run on both because the
+# platform layer is two files (src-tauri/src/platform/windows.rs, macos.rs) and
+# each only compiles on its own system; macOS also runs the tests that unpack
+# a real .app.tar.gz, which Windows cannot. The macOS app is Apple Silicon only
+# here; the release builds it universal.
 #
 # Releases are a separate workflow (release.yml, plan step 11); this one never
 # signs anything and never publishes anything.
@@ -51,12 +52,15 @@ jobs:
       # tsc --noEmit && vite build
       - run: npm run build
 
+      # The pure TypeScript modules (poses.ts, ...): Node runs them as they are.
+      - run: npm test
+
   rust:
     name: Rust (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest]  # add macos-latest at plan step 10
+        os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -99,9 +103,8 @@ jobs:
         include:
           - name: windows-x64
             os: windows-latest
-          # Plan step 10:
-          # - name: macos-arm64
-          #   os: macos-latest
+          - name: macos-arm64
+            os: macos-latest
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7

@@ -1,0 +1,283 @@
+# Build a release when a version tag is pushed: `git tag v0.2.0 && git push origin v0.2.0`.
+#
+# The result is a DRAFT GitHub release holding:
+#   NibbitPet-<ver>-windows-x64.exe           the portable Windows app
+#   NibbitPet-<ver>-windows-x64.exe.sig       its update signature (minisign)
+#   NibbitPet-<ver>-x64.msix                  the Microsoft Store package (to upload
+#                                             in Partner Center; not for people)
+#   NibbitPet-<ver>-macos.dmg                 the Mac app, universal (Apple Silicon + Intel)
+#   NibbitPet-<ver>-macos.app.tar.gz          the same app, as the updater fetches it
+#   NibbitPet-<ver>-macos.app.tar.gz.sig      its update signature
+#   latest.json                               what the app reads to find this build
+#
+# Nobody gets anything from a draft. Releasing is two steps on purpose
+# (architecture, "Cập nhật"):
+#   1. try the draft's files, then publish the release on GitHub;
+#   2. commit its latest.json as updates/latest.json on main.
+# Only step 2 makes running copies update themselves, and reverting that
+# commit is how a bad release is pulled back. The app never goes down a
+# version, so a fix is always a higher number.
+#
+# Three jobs: one per system, then one that writes latest.json from both and
+# drafts the release, so latest.json always names every platform or none.
+#
+# Secrets:
+#   TAURI_SIGNING_PRIVATE_KEY           required: the update key (plan M1-36)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password, if it has one
+#   WINDOWS_CERTIFICATE                 optional: base64 .pfx for Authenticode;
+#   WINDOWS_CERTIFICATE_PASSWORD        without it the exe is unsigned and
+#                                       Windows shows SmartScreen on first open
+# Variables (Settings > Secrets and variables > Actions > Variables), from
+# Partner Center > Product identity, once there is a Store account (M3-15):
+#   MSIX_IDENTITY_NAME                  Package/Identity/Name
+#   MSIX_PUBLISHER                      Package/Identity/Publisher (CN=...)
+#   MSIX_PUBLISHER_NAME                 Package/Properties/PublisherDisplayName
+# Without them the msix still builds, with placeholders the Store would refuse.
+#
+# The Mac app is not notarised (there is no Apple Developer account, decided
+# 22/12/2026). It is signed ad hoc (`signingIdentity: "-"`), which Apple
+# Silicon requires to run it at all; the first open needs Open Anyway.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build, e.g. v0.2.0'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      # The tag, tauri.conf.json and Cargo.toml must agree: the app compares
+      # its own version with latest.json, and a tag that disagrees with the
+      # binary makes an update that installs and then offers itself again.
+      - name: Version matches the tag
+        id: ver
+        run: |
+          $tag = "$env:TAG" -replace '^v', ''
+          $conf = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargo = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if ($tag -ne $conf -or $tag -ne $cargo) {
+            Write-Error "tag $tag, tauri.conf.json $conf, Cargo.toml $cargo: they must be the same"
+            exit 1
+          }
+          "version=$tag" >> $env:GITHUB_OUTPUT
+
+      # Without the public key built in, the app can check nothing and turns
+      # updating off; without the private key, nothing can be signed.
+      - name: Update keys are in place
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          $pub = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).plugins.updater.pubkey
+          if (-not $pub) {
+            Write-Error 'plugins.updater.pubkey in tauri.conf.json is empty (plan M1-36)'
+            exit 1
+          }
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Error 'the TAURI_SIGNING_PRIVATE_KEY secret is not set (plan M1-36)'
+            exit 1
+          }
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      # One exe, the pages inside it. `tauri build` runs `npm run build` itself.
+      - name: Build
+        run: npx tauri build --no-bundle
+
+      - name: Name it
+        id: exe
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $name = "NibbitPet-${{ steps.ver.outputs.version }}-windows-x64.exe"
+          Copy-Item src-tauri/target/release/nibbit-pet.exe "out/$name"
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      # Authenticode, when a certificate is ever bought. Before the update
+      # signature: that one covers the exact bytes that get downloaded.
+      - name: Code-sign (optional)
+        env:
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        if: env.WINDOWS_CERTIFICATE != ''
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP 'cert.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName | Select-Object -Last 1
+          & $signtool.FullName sign /f $pfx /p $env:WINDOWS_CERTIFICATE_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 "out/${{ steps.exe.outputs.name }}"
+          Remove-Item $pfx
+
+      - name: Update signature
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri signer sign "out/${{ steps.exe.outputs.name }}"
+
+      # The same exe, packaged for the Store. The Store signs it on upload.
+      - name: Store package
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_NAME: ${{ vars.MSIX_PUBLISHER_NAME }}
+        run: |
+          ./scripts/msix.ps1 -Version ${{ steps.ver.outputs.version }} `
+            -Exe src-tauri/target/release/nibbit-pet.exe `
+            -Out "out/NibbitPet-${{ steps.ver.outputs.version }}-x64.msix" `
+            -Identity "$env:MSIX_IDENTITY_NAME" -Publisher "$env:MSIX_PUBLISHER" -PublisherName "$env:MSIX_PUBLISHER_NAME"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Version
+        id: ver
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+
+      # Both architectures, for one universal app.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Rust tests
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      # The .app (signed ad hoc, see the top) and a dmg holding it.
+      - name: Build
+        run: npx tauri build --target universal-apple-darwin --bundles app,dmg
+
+      # The updater's copy is a tarball of the .app. COPYFILE_DISABLE keeps
+      # macOS's tar from adding `._` metadata files beside it.
+      - name: Name them
+        env:
+          COPYFILE_DISABLE: '1'
+        run: |
+          v="${{ steps.ver.outputs.version }}"
+          b=src-tauri/target/universal-apple-darwin/release/bundle
+          mkdir -p out
+          cp "$b"/dmg/*.dmg "out/NibbitPet-$v-macos.dmg"
+          tar -czf "out/NibbitPet-$v-macos.app.tar.gz" -C "$b/macos" "Nibbit Pet.app"
+          # Refuse a tarball the app could not use: one .app at the top.
+          tar -tzf "out/NibbitPet-$v-macos.app.tar.gz" | awk -F/ '{print $1}' | sort -u | tee /dev/stderr | grep -qx 'Nibbit Pet.app'
+
+      - name: Update signature
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: npx tauri signer sign "out/NibbitPet-${{ steps.ver.outputs.version }}-macos.app.tar.gz"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Draft release
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/download-artifact@v7
+        with:
+          path: out
+          merge-multiple: true
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # One universal tarball serves both kinds of Mac.
+      - name: latest.json
+        run: |
+          v="${{ needs.windows.outputs.version }}"
+          base="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          exe="NibbitPet-$v-windows-x64.exe"
+          mac="NibbitPet-$v-macos.app.tar.gz"
+          node scripts/latest.mjs "$v" out/latest.json \
+            "windows-x86_64=$base/$exe,out/$exe.sig" \
+            "darwin-aarch64=$base/$mac,out/$mac.sig" \
+            "darwin-x86_64=$base/$mac,out/$mac.sig"
+
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ needs.windows.outputs.version }}"
+          sed -e "s/{version}/$v/g" \
+              -e "s/{exe}/NibbitPet-$v-windows-x64.exe/g" \
+              -e "s/{dmg}/NibbitPet-$v-macos.dmg/g" \
+              -e "s/{msix}/NibbitPet-$v-x64.msix/g" \
+              .github/release-notes.md > out/notes.md
+          gh release create "$TAG" --draft --verify-tag --title "Nibbit Pet $v" --notes-file out/notes.md \
+            "out/NibbitPet-$v-windows-x64.exe" "out/NibbitPet-$v-windows-x64.exe.sig" \
+            "out/NibbitPet-$v-x64.msix" \
+            "out/NibbitPet-$v-macos.dmg" \
+            "out/NibbitPet-$v-macos.app.tar.gz" "out/NibbitPet-$v-macos.app.tar.gz.sig" \
+            out/latest.json
