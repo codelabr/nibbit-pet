@@ -1,0 +1,293 @@
+/*
+ * The big pond's page. The window is transparent: until the reveal, nothing
+ * of it shows, and the circle that grows out of the leaf is the whole of the
+ * opening. Every colour is a token (rule 13); the scene's own colours are
+ * read from the same blocks by `palette.ts`.
+ */
+
+@import '../shared/tokens.css';
+
+html,
+body.pond {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+#pond {
+  position: fixed;
+  inset: 0;
+  clip-path: circle(var(--reveal, 0px) at var(--reveal-x, 100%) var(--reveal-y, 100%));
+}
+
+#pond.is-revealing {
+  transition: clip-path 620ms cubic-bezier(0.3, 0.1, 0.2, 1);
+}
+
+#pond.is-closing {
+  transition: clip-path 420ms cubic-bezier(0.5, 0, 0.75, 0.3);
+}
+
+.pond-canvas {
+  position: absolute;
+  inset: 0;
+  /* Stated, not left to the canvas's intrinsic size: see `.pet-canvas`. */
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pond-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--text);
+  cursor: pointer;
+  padding: 0;
+}
+
+.pond-close svg path {
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  fill: none;
+}
+
+.pond-close:hover,
+.pond-lookback:hover {
+  background: var(--hover);
+}
+
+.pond-close:focus-visible,
+.pond-lookback:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pond-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 3px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 13px;
+  opacity: 0;
+  transition: opacity 300ms;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.pond-hint.is-shown {
+  opacity: 1;
+}
+
+.pond-lookback {
+  position: absolute;
+  left: 18px;
+  bottom: 18px;
+  padding: 6px 14px;
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pond-rewind {
+  position: absolute;
+  left: 50%;
+  bottom: 56px;
+  transform: translateX(-50%);
+  width: min(560px, 70vw);
+  padding: 10px 16px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.pond-rewind[hidden] {
+  display: none;
+}
+
+.pond-rewind-label {
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+
+.pond-rewind-track {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--sunk);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.pond-rewind-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--at, 0%);
+  background: var(--fill);
+  border-radius: 3px;
+}
+
+.pond-rewind-knob {
+  position: absolute;
+  top: 50%;
+  left: var(--at, 0%);
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: var(--card);
+}
+
+.pond-rewind-date {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+#pond.is-sowing .pond-canvas {
+  cursor: copy;
+}
+
+#pond.is-pointing .pond-canvas {
+  cursor: pointer;
+}
+
+#pond.is-grabbing .pond-canvas {
+  cursor: grab;
+}
+
+/* Leaf Hop: the score in a corner, the result in the middle, no other words. */
+.hop-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A new round fades home rather than sliding the whole way back. */
+.hop-hud::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  opacity: var(--veil, 0);
+}
+
+.hop-hud[hidden] {
+  display: none;
+}
+
+.hop-score {
+  position: absolute;
+  top: 22px;
+  left: 26px;
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.hop-result {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.hop-result.is-shown {
+  opacity: 1;
+}
+
+.hop-pads {
+  font-size: 72px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.hop-best {
+  margin-top: 6px;
+  font-size: 22px;
+  color: var(--text-3);
+}
+
+.hop-best:empty {
+  display: none;
+}
+
+#pond.is-river .pond-lookback {
+  display: none;
+}
+
+/* Stones: the number of skips where it sank, fading out. */
+.skip-counts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.skip-count {
+  position: absolute;
+  transform: translate(-50%, 0);
+  color: var(--text-2);
+  font-size: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 1200ms ease, translate 1200ms ease;
+}
+
+.skip-count.is-record {
+  color: var(--text);
+  font-weight: 800;
+  font-size: 22px;
+}
+
+.skip-count.is-gone {
+  opacity: 0;
+  translate: 0 -12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skip-count {
+    transition: opacity 1200ms ease;
+  }
+
+  .skip-count.is-gone {
+    translate: none;
+  }
+
+  #pond.is-revealing,
+  #pond.is-closing {
+    transition: none;
+  }
+}

@@ -1,0 +1,345 @@
+import * as THREE from 'three'
+import { GROUND_PX } from '../pet/geometry'
+import { buildLotus, type LotusMesh, lotusPaints, type LotusPaints } from '../pet/lotus'
+import type { PetColors } from '../pet/model'
+import { step as swayStep, type Sway, swayOf } from '../pet/sway'
+import type { Wind } from '../pet/wind'
+import { drawFarYear, drawFloats, FORE, growClump } from './clumpArt'
+import { type Clump, clumpKey, clumpYear } from './data'
+import { type Band, placeIn, tiers } from './tiers'
+import { mix, type Season } from './weather'
+
+/**
+ * The months' clumps, laid out by year (`tiers.ts`): this year and last as
+ * plants that sway, every year before that as one flat strip each, hazed
+ * towards the water's colour by how far off it is.
+ *
+ * A clump keeps its key for ever (`clumpKey`), so a new pond — a sowing, a
+ * frame of the rewind — only builds what is new and drops what has gone.
+ */
+
+/** Pixels per drawing unit for a clump in the near water. */
+export const CLUMP_PX = 1.45
+const GROW_S = 1.5
+const MOVE_S = 2.8
+
+interface Live {
+  key: string
+  clump: Clump
+  year: number
+  group: THREE.Group
+  floats: LotusMesh
+  plants: { mesh: LotusMesh; sway: Sway; holder: THREE.Group; tilt: number }[]
+  from: { x: number; y: number; s: number }
+  to: { x: number; y: number; s: number }
+  /** 0..1 of the way from `from` to `to`. */
+  move: number
+  grow: number
+  phase: number
+  /** It is leaving for the far bank: shrink it out, the strip takes over. */
+  leaving: boolean
+}
+
+export interface ClumpHit {
+  kind: 'clump' | 'year'
+  clump?: Clump
+  year: number
+  /** Where a caption points, in world px. */
+  x: number
+  y: number
+}
+
+export interface Clumps {
+  root: THREE.Group
+  bands: () => Band[]
+  /** The pond's clumps, laid out with `now` as this year. */
+  set: (clumps: Clump[], now: number, opts?: { grow?: boolean; move?: boolean }) => void
+  layout: (width: number, horizon: number) => void
+  step: (dt: number, t: number, wind: Wind) => void
+  /** A hand passing over the water: plants near x lean away from it. */
+  brush: (x: number, y: number, vx: number) => void
+  hit: (x: number, y: number) => ClumpHit | null
+  /**
+   * A click as a spot in `year`'s band, 0..1 each way — for sowing — or null
+   * when it is outside that band. December's seeds, sown in January, belong
+   * to last year and grow in last year's band, so that is where they are
+   * aimed. A year with no band yet is sown in the near water's.
+   */
+  sowAt: (x: number, y: number, year: number) => { x: number; y: number } | null
+  setColors: (colors: PetColors, water: string) => void
+  setSeason: (season: Season) => void
+  busy: () => boolean
+  dispose: () => void
+}
+
+export function createClumps(paints: LotusPaints, startColors: PetColors, water: string, calm: boolean): Clumps {
+  const root = new THREE.Group()
+  const live = new Map<string, Live>()
+  let width = 1
+  let horizon = 1
+  let now = new Date().getFullYear()
+  let all: Clump[] = []
+  let bands: Band[] = []
+  let season: Season | undefined
+  let colors: PetColors = startColors
+  let waterColor = water
+  /** The far years, one strip each, with paints of their own for the haze. */
+  let far: { year: number; mesh: LotusMesh; paints: LotusPaints; alpha: number }[] = []
+  let farDirty = false
+
+  const ease = (u: number) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2)
+  const back = (u: number) => {
+    const c = 1.5
+    return 1 + (c + 1) * (u - 1) ** 3 + c * (u - 1) ** 2
+  }
+
+  function hazed(alpha: number): PetColors {
+    const out = { ...colors }
+    for (const k of Object.keys(out) as (keyof PetColors)[]) out[k] = mix(colors[k], waterColor, 1 - alpha)
+    return out
+  }
+
+  function place(c: Clump, band: Band) {
+    const p = placeIn(band, c.x, c.y, width)
+    return { x: p.x, y: horizon - p.y, s: p.scale }
+  }
+
+  function build(c: Clump, year: number): Live {
+    const parts = growClump(c.shape, { seeds: c.seeds, tet: c.tet !== undefined, season })
+    const group = new THREE.Group()
+    const floats = buildLotus(drawFloats(parts), paints, CLUMP_PX)
+    floats.root.position.set(-floats.head.position.x, -floats.head.position.y, 0)
+    group.add(floats.root)
+    const plants: Live['plants'] = []
+    const standing = parts.filter((p) => p.kind !== 'float')
+    standing.forEach((p, i) => {
+      const mesh = buildLotus(p.drawing, paints, CLUMP_PX * p.scale)
+      const holder = new THREE.Group()
+      holder.position.set(p.x * CLUMP_PX, -p.dy * FORE * CLUMP_PX, -3 - i * 0.8)
+      holder.rotation.z = (-p.tilt * Math.PI) / 180
+      holder.add(mesh.root)
+      group.add(holder)
+      plants.push({ mesh, holder, tilt: p.tilt, sway: swayOf(p.body, mesh.height * CLUMP_PX, (c.shape % 97) / 97) })
+    })
+    // The floating leaves over the stems' feet: a stalk comes up from among
+    // the leaves, not from on top of them.
+    floats.root.position.z = 1
+    root.add(group)
+    return {
+      key: clumpKey(c),
+      clump: c,
+      year,
+      group,
+      floats,
+      plants,
+      from: { x: 0, y: 0, s: 1 },
+      to: { x: 0, y: 0, s: 1 },
+      move: 1,
+      grow: 1,
+      phase: (c.shape % 628) / 100,
+      leaving: false,
+    }
+  }
+
+  function drop(l: Live) {
+    l.floats.dispose()
+    for (const p of l.plants) p.mesh.dispose()
+    root.remove(l.group)
+    live.delete(l.key)
+  }
+
+  function rebuildFar() {
+    for (const f of far) {
+      f.mesh.dispose()
+      root.remove(f.mesh.root)
+      f.paints.dispose()
+    }
+    far = []
+    for (const band of bands) {
+      if (band.tier !== 'far') continue
+      const mine = all.filter((c) => clumpYear(c) === band.year)
+      if (!mine.length) continue
+      const at = mine.map((c) => {
+        const p = placeIn(band, c.x, c.y, width)
+        return { x: p.x, y: p.y - band.top, s: p.scale * 3, shape: c.shape }
+      })
+      const own = lotusPaints(hazed(band.alpha))
+      const mesh = buildLotus(drawFarYear(at), own, 1)
+      // Drawn y down from the band's top; the world is y up from the ground.
+      mesh.root.position.set(-mesh.head.position.x, horizon - band.top - mesh.head.position.y, -900 + band.bottom * 0.5)
+      root.add(mesh.root)
+      far.push({ year: band.year, mesh, paints: own, alpha: band.alpha })
+    }
+    farDirty = false
+  }
+
+  function arrange(move: boolean) {
+    for (const l of live.values()) {
+      const band = bands.find((b) => b.year === l.year)
+      if (!band || band.tier === 'far') {
+        if (move && band) {
+          // Off to the far bank: it shrinks into its strip as it goes.
+          const p = place(l.clump, band)
+          l.from = currentOf(l)
+          l.to = { ...p, s: p.s * 0.4 }
+          l.move = 0
+          l.leaving = true
+        } else drop(l)
+        continue
+      }
+      const p = place(l.clump, band)
+      if (move) {
+        l.from = currentOf(l)
+        l.to = p
+        l.move = 0
+      } else {
+        l.from = p
+        l.to = p
+        l.move = 1
+      }
+    }
+  }
+
+  function currentOf(l: Live) {
+    const u = ease(Math.min(1, l.move))
+    return {
+      x: l.from.x + (l.to.x - l.from.x) * u,
+      y: l.from.y + (l.to.y - l.from.y) * u,
+      s: l.from.s + (l.to.s - l.from.s) * u,
+    }
+  }
+
+  function apply(l: Live) {
+    const p = currentOf(l)
+    const g = l.grow >= 1 ? 1 : Math.max(0.001, back(Math.min(1, l.grow)))
+    l.group.position.set(p.x, p.y, -800 + (horizon - p.y) * 0.8)
+    l.group.scale.setScalar(p.s * g)
+  }
+
+  return {
+    root,
+    bands: () => bands,
+    set(clumps, year, opts = {}) {
+      all = clumps
+      now = year
+      const years = clumps.map(clumpYear).filter((y): y is number => y !== null)
+      bands = tiers(years, now, horizon)
+      const wanted = new Set<string>()
+      for (const c of clumps) {
+        const y = clumpYear(c)
+        if (y === null || y > now) continue
+        const band = bands.find((b) => b.year === y)
+        if (!band || band.tier === 'far') continue
+        const key = clumpKey(c)
+        wanted.add(key)
+        if (live.has(key)) continue
+        const l = build(c, y)
+        const p = place(c, band)
+        l.from = p
+        l.to = p
+        if (opts.grow) l.grow = 0
+        live.set(key, l)
+        apply(l)
+      }
+      for (const l of [...live.values()]) {
+        if (!wanted.has(l.key) && !(opts.move && clumps.some((c) => clumpKey(c) === l.key))) drop(l)
+      }
+      arrange(!!opts.move && !calm)
+      if (opts.move && !calm) farDirty = true
+      else rebuildFar()
+    },
+    layout(w, hz) {
+      width = w
+      horizon = hz
+      const years = all.map(clumpYear).filter((y): y is number => y !== null)
+      bands = tiers(years, now, horizon)
+      arrange(false)
+      for (const l of live.values()) apply(l)
+      rebuildFar()
+    },
+    step(dt, t, wind) {
+      for (const l of [...live.values()]) {
+        if (l.grow < 1) l.grow = calm ? 1 : Math.min(1, l.grow + dt / GROW_S)
+        if (l.move < 1) {
+          l.move = Math.min(1, l.move + dt / MOVE_S)
+          if (l.move >= 1 && l.leaving) {
+            drop(l)
+            continue
+          }
+        }
+        apply(l)
+        if (calm) continue
+        // The leaves ride the water; the stalks take the wind where they stand.
+        l.floats.root.position.y = -l.floats.head.position.y + 0.6 * Math.sin(t * 1.4 + l.phase)
+        const w = wind.at(l.group.position.x, t)
+        for (const p of l.plants) {
+          swayStep(p.sway, w, dt)
+          p.mesh.pose(p.sway.bend, p.sway.head, p.sway.flip)
+        }
+      }
+      if (farDirty && ![...live.values()].some((l) => l.move < 1)) rebuildFar()
+    },
+    brush(x, y, vx) {
+      if (calm) return
+      for (const l of live.values()) {
+        const dx = x - l.group.position.x
+        const reach = 70 * l.group.scale.x
+        if (Math.abs(dx) > reach || y < l.group.position.y - 10 || y > l.group.position.y + 110 * l.group.scale.x) continue
+        const f = (1 - Math.abs(dx) / reach) * Math.max(-1, Math.min(1, vx / 900))
+        for (const p of l.plants) p.sway.bendV += f * 0.9
+      }
+    },
+    hit(x, y) {
+      let best: { l: Live; z: number } | null = null
+      for (const l of live.values()) {
+        if (l.leaving) continue
+        const s = l.group.scale.x
+        const gx = l.group.position.x
+        const gy = l.group.position.y
+        if (Math.abs(x - gx) < 62 * s && y > gy - 22 * s && y < gy + 105 * s) {
+          if (!best || l.group.position.z > best.z) best = { l, z: l.group.position.z }
+        }
+      }
+      if (best) {
+        const { l } = best
+        return { kind: 'clump', clump: l.clump, year: l.year, x: l.group.position.x, y: l.group.position.y + 96 * l.group.scale.x }
+      }
+      const depth = horizon - y
+      const band = bands.find((b) => b.tier === 'far' && depth >= b.top && depth < b.bottom)
+      if (band && far.some((f) => f.year === band.year)) return { kind: 'year', year: band.year, x, y: horizon - band.top }
+      return null
+    },
+    sowAt(x, y, year) {
+      const near = bands.find((b) => b.year === year && b.tier !== 'far') ?? bands.find((b) => b.tier === 'near')
+      if (!near) return null
+      // Anywhere on the water will do, and lands at the nearest point of that
+      // year's band: the band is not drawn, so a click just outside it that
+      // did nothing would read as a broken pond.
+      const raw = horizon - y
+      if (raw < 0 || raw > horizon + GROUND_PX) return null
+      const depth = Math.min(near.bottom, Math.max(near.top, raw))
+      const margin = near.tier === 'near' ? 90 : 60
+      const u = (x - margin) / (width - 2 * margin)
+      const v = ((depth - near.top) / (near.bottom - near.top) - 0.15) / 0.75
+      return { x: Math.min(1, Math.max(0, u)), y: Math.min(1, Math.max(0, v)) }
+    },
+    setColors(c, water) {
+      colors = c
+      waterColor = water
+      for (const f of far) f.paints.setColors(hazed(f.alpha))
+    },
+    setSeason(s) {
+      season = s
+    },
+    busy: () => [...live.values()].some((l) => l.move < 1 || l.grow < 1),
+    dispose() {
+      for (const l of [...live.values()]) drop(l)
+      for (const f of far) {
+        f.mesh.dispose()
+        f.paints.dispose()
+      }
+      far = []
+    },
+  }
+}
+

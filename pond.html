@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Nibbit Pet</title>
+  </head>
+  <body class="pond">
+    <!--
+      The big pond (architecture §10). The window is transparent and covers
+      the work area; everything is inside #pond, which is revealed as a circle
+      growing out of the frog's leaf and taken back the same way on close.
+    -->
+    <div id="pond">
+      <canvas class="pond-canvas"></canvas>
+      <button class="pond-close" type="button" aria-label="Esc">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <path d="M4 4l8 8M12 4l-8 8" />
+        </svg>
+      </button>
+      <div class="pond-hint" aria-live="polite"></div>
+      <div class="pond-rewind" hidden>
+        <div class="pond-rewind-label"></div>
+        <div class="pond-rewind-track"><div class="pond-rewind-fill"></div><div class="pond-rewind-knob"></div></div>
+        <div class="pond-rewind-date"></div>
+      </div>
+      <button class="pond-lookback" type="button" hidden></button>
+    </div>
+    <script type="module" src="/src/pond/main.ts"></script>
+  </body>
+</html>

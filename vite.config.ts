@@ -4,8 +4,9 @@ import { defineConfig } from 'vite'
 const page = (name: string) => fileURLToPath(new URL(name, import.meta.url))
 
 /**
- * Two pages, two windows: the transparent overlay the frog lives in, and the
- * settings window the tray opens. One bundle each, sharing the pet chunk.
+ * Three pages, three windows: the transparent overlay the frog lives in, the
+ * settings window the tray opens, and the big pond, made only while it is open.
+ * One bundle each, sharing the pet chunk.
  *
  * Port 1420 is the one `tauri.conf.json` points `devUrl` at. `strictPort`,
  * because a dev server that quietly moves to 1421 leaves Tauri loading nothing.
@@ -28,6 +29,7 @@ export default defineConfig({
       input: {
         overlay: page('index.html'),
         settings: page('settings.html'),
+        pond: page('pond.html'),
       },
     },
   },
