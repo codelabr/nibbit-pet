@@ -232,3 +232,27 @@ export function playCroak(plan: CroakPlan) {
   }
 }
 
+
+/**
+ * One syllable of the frog talking (care/babble.ts): a croak cut down to a
+ * click or two, its resonance moved by `pitch` so a sentence has a tune. Far
+ * quieter than a croak — it is a voice under words somebody is reading.
+ */
+export function playChirp(pitch: number) {
+  const audio = context()
+  if (!audio) return
+  const rate = 24 * pitch
+  croakInto(
+    audio,
+    audio.currentTime + 0.005,
+    {
+      duration: 0.075,
+      rate,
+      rateEnd: rate * 1.05,
+      formant: 360 * pitch,
+      echo: 0,
+      swell: 0.35,
+    },
+    0.16,
+  )
+}

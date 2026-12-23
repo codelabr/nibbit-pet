@@ -359,6 +359,44 @@ label.row {
   font-size: 12px;
 }
 
+/* What is coming, drawn faint so the layout shows its final shape (UX 12). */
+.row.soon {
+  opacity: 0.5;
+}
+
+/* This week: three counts, the number large and the words beside it small.
+   Plain counts, never against last week — a comparison turns into a score. */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+}
+.figures li {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+.fig {
+  color: var(--text);
+  font-size: 22px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+/* Right under the numbers, which is when somebody wonders what it knows. */
+.privacy {
+  margin: 4px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.version {
+  font-variant-numeric: tabular-nums;
+}
+
 /* ── Switch: the knob is the frog's eye ─────────────────────────────────── */
 
 .switch {

@@ -78,34 +78,178 @@ body.overlay {
 }
 
 /*
- * The name of the cube under the pointer, in the right-click menu (menu.ts).
- * Drawn the way the settings page draws a card: ink border, a hard ink shadow
- * underneath, round. Placed by the script over the cube; never takes the mouse.
+ * The speech bubble (care/bubble.ts, UX 5). Ink on a card, the way the
+ * settings page draws one: a 1.5px border, a hard 2px shadow under it, and
+ * corners that are not quite equal, as a pen draws them. Placed by the script;
+ * never takes the mouse.
  */
-.menu-label {
+.bubble {
   position: fixed;
   left: 0;
   top: 0;
-  padding: 5px 12px 6px;
+  box-sizing: border-box;
+  max-width: 236px;
+  padding: 7px 12px 8px;
   border: 1.5px solid var(--ink);
-  border-radius: 999px;
+  border-radius: 15px 12px 14px 11px / 12px 14px 11px 15px;
   background: var(--card);
   color: var(--text);
   box-shadow: 0 2px 0 var(--ink);
-  font: 600 13px/1.2 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.38;
+  overflow-wrap: break-word;
   pointer-events: none;
   opacity: 0;
+  visibility: hidden;
   transform: translate3d(-9999px, -9999px, 0);
-  transition: opacity 120ms ease-out;
 }
 
-.menu-label.is-shown {
+.bubble.is-shown {
   opacity: 1;
+  visibility: visible;
+}
+
+/* An invitation: the one bubble that takes the mouse. A click opens the pond. */
+.bubble.is-clickable.is-shown {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.bubble.is-clickable:hover {
+  background: var(--hover);
+}
+
+/* The rest of the line is laid out from the start and only shown as it is
+   typed, so the bubble is the right size before the first letter and never
+   reflows while somebody is reading it. */
+.bubble-rest {
+  visibility: hidden;
+}
+
+/* Two borders of a turned square: the bubble's own edge carried round a
+   corner, in the bubble's own colour, so it reads as one shape. */
+.bubble-tail {
+  position: absolute;
+  left: calc(var(--tail-x, 50%) - 6px);
+  bottom: -7px;
+  width: 11px;
+  height: 11px;
+  background: var(--card);
+  border-right: 1.5px solid var(--ink);
+  border-bottom: 1.5px solid var(--ink);
+  transform: rotate(45deg);
+  box-shadow: 2px 2px 0 -0.5px var(--ink);
+}
+
+.bubble.is-below .bubble-tail {
+  bottom: auto;
+  top: -7px;
+  border: none;
+  border-left: 1.5px solid var(--ink);
+  border-top: 1.5px solid var(--ink);
+  box-shadow: none;
+}
+
+/* The hover caption: a label, not the frog talking. Paler, no shadow, plain
+   weight, and a lighter tail. */
+.bubble[data-kind='caption'] {
+  background: var(--surface);
+  border-color: var(--text-3);
+  color: var(--text-2);
+  box-shadow: none;
+  font-weight: 400;
+}
+
+.bubble[data-kind='caption'] .bubble-tail {
+  background: var(--surface);
+  border-color: var(--text-3);
+  box-shadow: none;
+}
+
+/* The reward: a small pill with no tail, rising as it goes. */
+.bubble[data-kind='reward'] {
+  max-width: none;
+  padding: 4px 12px 5px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.bubble[data-kind='reward'] .bubble-tail {
+  display: none;
+}
+
+.bubble.is-shown.is-popping {
+  animation: bubble-pop 180ms cubic-bezier(0.2, 1.4, 0.5, 1);
+}
+
+.bubble[data-kind='reward'].is-shown.is-popping {
+  animation: bubble-rise 2.6s ease-out;
+}
+
+.bubble.is-hiding,
+.bubble.is-away {
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+
+@keyframes bubble-pop {
+  from {
+    scale: 0.6;
+    opacity: 0;
+  }
+  to {
+    scale: 1;
+    opacity: 1;
+  }
+}
+
+@keyframes bubble-rise {
+  from {
+    translate: 0 6px;
+    opacity: 0;
+  }
+  12% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  to {
+    translate: 0 -14px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .menu-label {
+  .bubble.is-shown.is-popping,
+  .bubble[data-kind='reward'].is-shown.is-popping {
+    animation: none;
+  }
+  .bubble.is-hiding,
+  .bubble.is-away {
     transition: none;
   }
+}
+
+/*
+ * The corner pond's plants and its guest (pet/pet.ts): boxes that take the
+ * pointer for the caption and a brush, over a canvas that does not.
+ */
+.plant-hit {
+  position: fixed;
+  left: 0;
+  top: 0;
+  cursor: default;
+  border-radius: 40%;
+  transform: translate3d(-9999px, -9999px, 0);
+  touch-action: none;
+}
+
+.guest-hit {
+  cursor: pointer;
+}
+
+/* The big pond is open and drawing its own frog and leaf: these step aside
+   rather than stop, so the frog is where it was when the pond closes. */
+body.is-pond-open .pet-canvas,
+body.is-pond-open .bubble {
+  visibility: hidden;
 }

@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Maintiens pour que je prenne mon élan, lâche et je saute."
+  ],
+  "game.invite": [
+    "Tu viens sauter de feuille en feuille sur la rivière ?"
+  ],
+  "game.record": [
+    "Je plante le piquet ici : {pads, plural, one {# feuille} other {# feuilles}} !"
+  ],
+  "game.tired": [
+    "J’ai les pattes fatiguées. On continue à la prochaine pause ?"
+  ],
+  "hello1": [
+    "Croâ croâ ! Ça te dérange si je travaille ici avec toi ?"
+  ],
+  "hello2": [
+    "Je n’ai aucune idée de ce que tu tapes, promis. Je compte juste depuis combien de temps tu es sur ta chaise."
+  ],
+  "hover.bud": [
+    "Ce bouton est sorti {when}. Encore quelques pauses et il fleurira."
+  ],
+  "hover.clump": [
+    "Cette touffe est née de {seeds, plural, one {# graine qu’on a ramassée} other {# graines qu’on a ramassées}} en {month}."
+  ],
+  "hover.clump.tet": [
+    "Lotus du Nouvel An lunaire, {year}"
+  ],
+  "hover.guest.butterfly": [
+    "Ce papillon est arrivé la semaine du {week}, quand tu as quitté ton bureau pas moins de {minutes} minutes."
+  ],
+  "hover.guest.dragonfly": [
+    "Cette libellule est arrivée la semaine du {week}, quand tu as quitté ta chaise de toi-même {count} fois."
+  ],
+  "hover.guest.firefly": [
+    "Cette luciole est arrivée la semaine du {week}, quand tu pensais encore à faire des pauses en fin de journée."
+  ],
+  "hover.guest.fish": [
+    "Ce poisson est arrivé la semaine du {week}, quand tu as pensé à faire des pauses {days} jours dans la semaine."
+  ],
+  "hover.guest.heron": [
+    "Le héron est arrivé un an jour pour jour après notre rencontre."
+  ],
+  "hover.guest.heron.back": [
+    "Le héron est revenu ! Ça fait {years} ans qu’on se connaît."
+  ],
+  "hover.guest.kingfisher": [
+    "Le martin-pêcheur est arrivé pile pour ta 500e pause."
+  ],
+  "hover.guest.snail": [
+    "Cet escargot est arrivé la semaine du {week}, quand tu as fait des pauses le matin comme l’après-midi."
+  ],
+  "hover.guest.tadpole": [
+    "Ce têtard est arrivé la semaine du {week}. On va le regarder grandir ensemble.",
+    "Cette petite grenouille était un têtard la semaine du {week}. Regarde comme elle a grandi !"
+  ],
+  "hover.guest.turtle": [
+    "La tortue est arrivée pile pour ta 100e pause."
+  ],
+  "hover.idle": [
+    "Rien de spécial. Je traîne juste avec toi."
+  ],
+  "hover.lotus": [
+    "Celle-ci a fleuri {when}, pendant une pause de {minutes} minutes.",
+    "{When}, tu as fait un tour de {minutes} minutes, et elle t’attendait au retour."
+  ],
+  "hover.pod": [
+    "Celle-ci a donné ses graines {when}. Je les ai déjà ramassées."
+  ],
+  "hover.pole": [
+    "On a planté ce piquet {when}, à {pads, plural, one {# feuille} other {# feuilles}} du départ."
+  ],
+  "hover.sitting": [
+    "Ça fait {minutes} minutes que tu es sur ta chaise. Allez, tu te lèves un peu ?"
+  ],
+  "hover.year": [
+    "C’est notre mare de {year}."
+  ],
+  "move.long": [
+    "Ça fait un moment que tu es sur ta chaise. Et si tu te levais pour te dégourdir les jambes ?"
+  ],
+  "move.short": [
+    "Encore un long moment sur ta chaise. Tu te lèves une minute ?",
+    "Un petit étirement ?",
+    "Marche un peu, tes jambes te diront merci.",
+    "Ça fait encore un bail, hein ?"
+  ],
+  "newyear.end": [
+    "Quelle belle année ! Allez, on continue de planter."
+  ],
+  "newyear.greet": [
+    "Bonne année ! On regarde ensemble l’année de notre mare ?"
+  ],
+  "perch.long": [
+    "Je reste là jusqu’à ce que tu te lèves, d’accord ?",
+    "Je ne bouge pas tant que tu ne bouges pas.",
+    "Je t’attends ici. Dès que tu es debout, je rentre."
+  ],
+  "pond.close": [
+    "Échap pour revenir"
+  ],
+  "pond.guest": [
+    "Regarde, on a de la visite !"
+  ],
+  "pond.hint": [
+    "Tu veux voir toute la mare ? Double-clique sur ma feuille de nénuphar."
+  ],
+  "pond.rewind": [
+    "Revoir"
+  ],
+  "pond.seeds": [
+    "Voici les graines récoltées en {month}. Je les plante où ?"
+  ],
+  "quiet.call": [
+    "Tu parles avec quelqu’un ? J’attends."
+  ],
+  "quiet.focus": [
+    "Besoin de calme ? J’attends."
+  ],
+  "quiet.media": [
+    "Tu regardes quelque chose ? Je peux regarder aussi ?"
+  ],
+  "quiet.snoozed": [
+    "Je fais une petite sieste. À {time} !"
+  ],
+  "quiet.warmup": [
+    "Vas-y, continue. Je te fais signe tout à l’heure."
+  ],
+  "reward.harvest": [
+    "Elle a donné ses graines ! +{seeds, plural, one {# graine de lotus} other {# graines de lotus}}"
+  ],
+  "reward.prompted": [
+    "Ça va mieux ? +1 pause",
+    "Ah, te revoilà ! +1 pause",
+    "L’étang a un peu grandi ! +1 pause",
+    "+1 pause"
+  ],
+  "reward.unprompted": [
+    "Je n’ai même pas eu le temps de te le demander ! +1 pause",
+    "Debout sans qu’on te le dise ! +1 pause",
+    "Tu as été plus rapide que moi ! +1 pause",
+    "Bien joué, sans rappel ! +1 pause"
+  ],
+  "settings.hop": [
+    "Invitations à Saute-Feuille"
+  ],
+  "settings.hop.about": [
+    "Après chaque pause, la grenouille te propose de jouer 2 minutes sur la rivière."
+  ],
+  "settings.tet": [
+    "Nouvel An lunaire"
+  ],
+  "settings.tet.about": [
+    "Des fleurs et une enveloppe rouge dans la mare au Nouvel An lunaire."
+  ],
+  "settings.tet.byLanguage": [
+    "Activé, car l’appli est en {language}."
+  ],
+  "settings.tet.byRegion": [
+    "Activé, car ton ordinateur est réglé sur la région {region}.",
+    "Désactivé, car ton ordinateur est réglé sur la région {region}."
+  ],
+  "settings.tet.modes": [
+    "Auto · Activé · Désactivé"
+  ],
+  "settings.update": [
+    "Mettre à jour automatiquement"
+  ],
+  "settings.update.move": [
+    "Déplace l’appli dans {folder} pour recevoir les mises à jour."
+  ],
+  "settings.version": [
+    "Version {version}"
+  ],
+  "snooze": [
+    "Ouf ! Bon, bon, j’attends encore un peu.",
+    "D’accord, d’accord, plus tard alors.",
+    "Allez, encore quelques minutes."
+  ],
+  "tet.greet": [
+    "Bon Nouvel An lunaire ! J’ai une enveloppe rouge pour toi. Ouvre la mare pour la recevoir."
+  ],
+  "tet.seed": [
+    "Ton enveloppe rouge : une graine de lotus du Nouvel An lunaire. Je la plante où ?"
+  ],
+  "tray.pond": [
+    "Aller voir la mare"
+  ],
+  "tray.quiet": [
+    "Silence pendant 1 heure"
+  ],
+  "tray.wake": [
+    "Réveiller la grenouille (encore {minutes} min)"
+  ],
+  "when": [
+    "à {time}",
+    "hier à {time}",
+    "{weekday} à {time}"
+  ]
+}

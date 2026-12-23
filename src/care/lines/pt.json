@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Segure para eu pegar impulso, solte e eu pulo."
+  ],
+  "game.invite": [
+    "Bora pular nas folhas do rio comigo?"
+  ],
+  "game.record": [
+    "A estaca fica aqui: {pads, plural, one {# folha} other {# folhas}}!"
+  ],
+  "game.tired": [
+    "Minhas pernas cansaram. Na próxima pausa a gente pula mais?"
+  ],
+  "hello1": [
+    "Croac, croac! Posso trabalhar aqui com você?"
+  ],
+  "hello2": [
+    "Não faço ideia do que você digita, prometo. Só marco quanto tempo faz que você está na cadeira."
+  ],
+  "hover.bud": [
+    "Este botão apareceu {when}. Mais umas pausas e ele vai florescer."
+  ],
+  "hover.clump": [
+    "Esta touceira nasceu de {seeds, plural, one {# semente} other {# sementes}} que a gente juntou em {month}."
+  ],
+  "hover.clump.tet": [
+    "Lótus do Ano-Novo Lunar, {year}"
+  ],
+  "hover.guest.butterfly": [
+    "Esta borboleta chegou na semana de {week}, quando você ficou longe da mesa {minutes} minutos inteirinhos."
+  ],
+  "hover.guest.dragonfly": [
+    "Esta libélula chegou na semana de {week}, quando você levantou por conta própria {count} vezes."
+  ],
+  "hover.guest.firefly": [
+    "Este vaga-lume chegou na semana de {week}, quando você continuou fazendo pausas no fim do dia."
+  ],
+  "hover.guest.fish": [
+    "Este peixe chegou na semana de {week}, quando você lembrou de fazer pausas em {days} dias."
+  ],
+  "hover.guest.heron": [
+    "A garça chegou exatamente um ano depois que a gente se conheceu."
+  ],
+  "hover.guest.heron.back": [
+    "A garça voltou! Já faz {years} anos que a gente se conhece."
+  ],
+  "hover.guest.kingfisher": [
+    "O martim-pescador chegou bem na sua 500ª pausa."
+  ],
+  "hover.guest.snail": [
+    "Este caracol chegou na semana de {week}, quando você fez pausas de manhã e de tarde."
+  ],
+  "hover.guest.tadpole": [
+    "Este girino chegou na semana de {week}. Vamos ver ele crescer.",
+    "Este sapinho era um girino na semana de {week}. Olha como cresceu!"
+  ],
+  "hover.guest.turtle": [
+    "A tartaruga chegou bem na sua 100ª pausa."
+  ],
+  "hover.idle": [
+    "Nada demais. Só tô aqui de companhia."
+  ],
+  "hover.lotus": [
+    "Esta abriu {when}, durante uma pausa de {minutes} minutos.",
+    "{When} você se afastou por {minutes} minutos e, na volta, encontrou esta."
+  ],
+  "hover.pod": [
+    "Esta deu sementes {when}. Já guardei as sementes dela."
+  ],
+  "hover.pole": [
+    "A gente fincou esta estaca {when}, a {pads, plural, one {# folha} other {# folhas}} do começo."
+  ],
+  "hover.sitting": [
+    "Já são {minutes} minutos na cadeira. Vai, levanta um pouquinho?"
+  ],
+  "hover.year": [
+    "Essa é a nossa lagoa de {year}."
+  ],
+  "move.long": [
+    "Faz um tempo que você está na cadeira. Que tal levantar e esticar as pernas?"
+  ],
+  "move.short": [
+    "De novo um tempão na cadeira. Levanta um minutinho?",
+    "Uma alongada rápida?",
+    "Anda um pouco, suas pernas vão agradecer.",
+    "Lá se foi mais um tempão, hein?"
+  ],
+  "newyear.end": [
+    "Que ano bonito! Vamos plantar mais."
+  ],
+  "newyear.greet": [
+    "Feliz Ano-Novo! Vamos relembrar o ano da nossa lagoa?"
+  ],
+  "perch.long": [
+    "Vou ficar aqui até você levantar, tá?",
+    "Não saio daqui até você sair daí.",
+    "Fico esperando bem aqui. Quando você levantar, eu volto pra casa."
+  ],
+  "pond.close": [
+    "Esc para voltar"
+  ],
+  "pond.guest": [
+    "Olha, temos visita nova!"
+  ],
+  "pond.hint": [
+    "Quer ver a lagoa inteira? Clica duas vezes na minha folha de vitória-régia."
+  ],
+  "pond.rewind": [
+    "Olhar para trás"
+  ],
+  "pond.seeds": [
+    "Aqui estão as sementes de {month}. Onde eu planto?"
+  ],
+  "quiet.call": [
+    "Conversando com alguém? Eu espero."
+  ],
+  "quiet.focus": [
+    "Precisa de silêncio? Eu espero."
+  ],
+  "quiet.media": [
+    "Vendo alguma coisa? Posso assistir também?"
+  ],
+  "quiet.snoozed": [
+    "Vou tirar um cochilo. Até às {time}!"
+  ],
+  "quiet.warmup": [
+    "Pode ir trabalhando. Daqui a pouco eu te lembro."
+  ],
+  "reward.harvest": [
+    "Deu semente! +{seeds, plural, one {# semente de lótus} other {# sementes de lótus}}"
+  ],
+  "reward.prompted": [
+    "Melhorou? +1 pausa",
+    "Ah, você voltou! +1 pausa",
+    "O lago cresceu um pouquinho! +1 pausa",
+    "+1 pausa"
+  ],
+  "reward.unprompted": [
+    "Nem deu tempo de eu chamar! +1 pausa",
+    "Você levantou por conta própria! +1 pausa",
+    "Me passou na frente! +1 pausa",
+    "Mandou bem, nem precisou lembrar! +1 pausa"
+  ],
+  "settings.hop": [
+    "Convites do Pula-Folha"
+  ],
+  "settings.hop.about": [
+    "Depois de cada pausa, o sapo chama você para jogar 2 minutos no rio."
+  ],
+  "settings.tet": [
+    "Ano-Novo Lunar"
+  ],
+  "settings.tet.about": [
+    "Flores e um envelope vermelho na lagoa no Ano-Novo Lunar."
+  ],
+  "settings.tet.byLanguage": [
+    "Ligado, porque o app está em {language}."
+  ],
+  "settings.tet.byRegion": [
+    "Ligado, porque seu computador está configurado para {region}.",
+    "Desligado, porque seu computador está configurado para {region}."
+  ],
+  "settings.tet.modes": [
+    "Automático · Ligado · Desligado"
+  ],
+  "settings.update": [
+    "Atualizar automaticamente"
+  ],
+  "settings.update.move": [
+    "Mova o app para {folder} para receber atualizações."
+  ],
+  "settings.version": [
+    "Versão {version}"
+  ],
+  "snooze": [
+    "Ui! Tá bom, tá bom, espero mais um pouco.",
+    "Tá, tá, depois então.",
+    "Beleza, mais uns minutinhos."
+  ],
+  "tet.greet": [
+    "Feliz Ano-Novo Lunar! Tenho um envelope vermelho pra você. Abre a lagoa pra pegar."
+  ],
+  "tet.seed": [
+    "Seu envelope vermelho: uma semente de lótus do Ano-Novo Lunar. Onde eu planto?"
+  ],
+  "tray.pond": [
+    "Visitar a lagoa"
+  ],
+  "tray.quiet": [
+    "Silêncio por 1 hora"
+  ],
+  "tray.wake": [
+    "Acordar o sapo (faltam {minutes} min)"
+  ],
+  "when": [
+    "às {time}",
+    "ontem às {time}",
+    "{weekday}, às {time}"
+  ]
+}

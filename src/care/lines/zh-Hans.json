@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "按住我就蓄力，松开我就跳。"
+  ],
+  "game.invite": [
+    "跟我去河上跳荷叶吗？"
+  ],
+  "game.record": [
+    "竹竿就插这儿：{pads}片叶子！"
+  ],
+  "game.tired": [
+    "腿酸啦。下次休息再接着跳吧？"
+  ],
+  "hello1": [
+    "呱呱！我在这儿陪你一起工作，好不好？"
+  ],
+  "hello2": [
+    "你打了什么字，我完全不知道，保证。我只是数数你坐了多久。"
+  ],
+  "hover.bud": [
+    "这个花苞是{when}冒出来的。再休息几次就要开啦。"
+  ],
+  "hover.clump": [
+    "这一丛是用{month}攒下的{seeds}颗莲子种出来的。"
+  ],
+  "hover.clump.tet": [
+    "{year}年春节的莲花"
+  ],
+  "hover.guest.butterfly": [
+    "这只蝴蝶是{week}那一周来的，那周你有一次离开座位整整{minutes}分钟。"
+  ],
+  "hover.guest.dragonfly": [
+    "这只蜻蜓是{week}那一周来的，那周你自己主动站起来了{count}次。"
+  ],
+  "hover.guest.firefly": [
+    "这只萤火虫是{week}那一周来的，那周到了傍晚你还记得休息。"
+  ],
+  "hover.guest.fish": [
+    "这条鱼是{week}那一周来的，那周你有{days}天都记得起来休息。"
+  ],
+  "hover.guest.heron": [
+    "白鹭正好在我们认识满一年那天来的。"
+  ],
+  "hover.guest.heron.back": [
+    "白鹭回来啦！我们认识{years}年了。"
+  ],
+  "hover.guest.kingfisher": [
+    "翠鸟正好在你第500次休息时来的。"
+  ],
+  "hover.guest.snail": [
+    "这只蜗牛是{week}那一周来的，那周你上午下午都记得休息。"
+  ],
+  "hover.guest.tadpole": [
+    "这只小蝌蚪是{week}那一周来的。我们一起等它长大吧。",
+    "这只小青蛙在{week}那一周还是只小蝌蚪呢。长得真快！"
+  ],
+  "hover.guest.turtle": [
+    "乌龟正好在你第100次休息时来的。"
+  ],
+  "hover.idle": [
+    "没什么事。就是在这儿陪着你。"
+  ],
+  "hover.lotus": [
+    "这朵是{when}开的，那次你休息了{minutes}分钟。",
+    "{When}你离开了{minutes}分钟，回来就看到了它。"
+  ],
+  "hover.pod": [
+    "这朵是{when}结的莲蓬。莲子我已经收好啦。"
+  ],
+  "hover.pole": [
+    "这根竹竿是{when}插的，离起点{pads}片叶子。"
+  ],
+  "hover.sitting": [
+    "你已经坐了{minutes}分钟了。来嘛，起来一下？"
+  ],
+  "hover.year": [
+    "这是我们{year}年的池塘。"
+  ],
+  "move.long": [
+    "你坐了好一会儿了。起来活动活动腿脚，怎么样？"
+  ],
+  "move.short": [
+    "又坐了好久啦。起来一分钟？",
+    "快速伸个懒腰？",
+    "走两步吧，腿会谢谢你的。",
+    "嗯……又是好一会儿了吧？"
+  ],
+  "newyear.end": [
+    "这一年真美呀。新的一年，咱们接着种吧！"
+  ],
+  "newyear.greet": [
+    "新年快乐！一起回顾一下咱们池塘的这一年吧？"
+  ],
+  "perch.long": [
+    "我就坐这儿等你起来，好吗？",
+    "你不动，我也不动。",
+    "我就在这儿等。你一站起来，我就回家。"
+  ],
+  "pond.close": [
+    "按 Esc 返回"
+  ],
+  "pond.guest": [
+    "咱们池塘来新客人啦！"
+  ],
+  "pond.hint": [
+    "想看整个池塘吗？双击我的荷叶就行。"
+  ],
+  "pond.rewind": [
+    "回看"
+  ],
+  "pond.seeds": [
+    "这是{month}收的莲子。种在哪儿好呢？"
+  ],
+  "quiet.call": [
+    "在跟谁说话吗？我等你。"
+  ],
+  "quiet.focus": [
+    "需要安静一下吗？我等你。"
+  ],
+  "quiet.media": [
+    "在看什么吗？我也一起看，好不好？"
+  ],
+  "quiet.snoozed": [
+    "我去小睡一会儿。{time} 见！"
+  ],
+  "quiet.warmup": [
+    "你先忙吧，等会儿我再提醒你。"
+  ],
+  "reward.harvest": [
+    "结莲蓬啦！莲子 +{seeds}"
+  ],
+  "reward.prompted": [
+    "舒服点了吗？休息 +1",
+    "哦，你回来啦！休息 +1",
+    "池塘又长大了一点！休息 +1",
+    "休息 +1"
+  ],
+  "reward.unprompted": [
+    "我还没来得及叫你呢！休息 +1",
+    "不用叫就自己起来了！休息 +1",
+    "被你抢先了！休息 +1",
+    "厉害，完全不用提醒！休息 +1"
+  ],
+  "settings.hop": [
+    "跳荷叶邀请"
+  ],
+  "settings.hop.about": [
+    "每次休息后，青蛙会邀你到河上玩 2 分钟。"
+  ],
+  "settings.tet": [
+    "春节"
+  ],
+  "settings.tet.about": [
+    "春节期间，池塘里会有花枝和红包。"
+  ],
+  "settings.tet.byLanguage": [
+    "已开启，因为应用语言是{language}。"
+  ],
+  "settings.tet.byRegion": [
+    "已开启，因为电脑的地区设为{region}。",
+    "已关闭，因为电脑的地区设为{region}。"
+  ],
+  "settings.tet.modes": [
+    "自动 · 开 · 关"
+  ],
+  "settings.update": [
+    "自动更新"
+  ],
+  "settings.update.move": [
+    "把应用移到“{folder}”文件夹才能自动更新。"
+  ],
+  "settings.version": [
+    "版本 {version}"
+  ],
+  "snooze": [
+    "哎哟！好吧好吧，我再等一会儿。",
+    "行行行，那就待会儿。",
+    "好，再给你几分钟。"
+  ],
+  "tet.greet": [
+    "春节快乐！我给你准备了红包，打开池塘来领吧。"
+  ],
+  "tet.seed": [
+    "你的红包：一颗春节莲子。种在哪儿好呢？"
+  ],
+  "tray.pond": [
+    "去看池塘"
+  ],
+  "tray.quiet": [
+    "安静 1 小时"
+  ],
+  "tray.wake": [
+    "叫醒青蛙（还剩 {minutes} 分钟）"
+  ],
+  "when": [
+    "今天 {time}",
+    "昨天 {time}",
+    "{weekday} {time}"
+  ]
+}

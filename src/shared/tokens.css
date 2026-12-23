@@ -31,8 +31,15 @@
   --pet-pad: #9c9789;
   --pet-pad-vein: #857f72;
   --pet-water: #b9b4a8;
-  /* The right-click menu's brush strokes: ink on paper. */
-  --pet-stroke: #2b2a26;
+
+  /* The big pond. Its sky follows the clock rather than the theme, so the pond
+     reads both blocks and mixes them by the hour: these are noon's. */
+  --pond-sky: #e4e0d5;
+  --pond-sky-low: #f4f2ec;
+  --pond-far: #cbc6ba;
+  --pond-near: #b3aea2;
+  --pond-bank: #9e998c;
+  --pond-moon: #fbfaf6;
 
   /* The settings window, drawn the way the frog is: a heavy ink outline round
      flat fills, the fills taken from the frog's own skin and the leaf's. */
@@ -71,8 +78,14 @@
   --pet-pad: #4f4c45;
   --pet-pad-vein: #3d3a35;
   --pet-water: #55514a;
-  /* Pale at night: the outline ink is near-black, and so is a dark desktop. */
-  --pet-stroke: #cfcac0;
+
+  /* And midnight's. */
+  --pond-sky: #111113;
+  --pond-sky-low: #24242a;
+  --pond-far: #36342f;
+  --pond-near: #282724;
+  --pond-bank: #1c1b19;
+  --pond-moon: #e8e5dd;
 
   /* At night the outline is darker than the page and the fills lighter, the
      same way round the frog itself is drawn on a dark desktop. */

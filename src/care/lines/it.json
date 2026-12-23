@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Tieni premuto per darmi la carica, lascia e salto."
+  ],
+  "game.invite": [
+    "Vieni a saltare sulle foglie del fiume con me?"
+  ],
+  "game.record": [
+    "Il paletto lo pianto qui: {pads, plural, one {# foglia} other {# foglie}}!"
+  ],
+  "game.tired": [
+    "Ho le zampe stanche. Alla prossima pausa saltiamo ancora?"
+  ],
+  "hello1": [
+    "Cra cra! Ti dispiace se lavoro qui con te?"
+  ],
+  "hello2": [
+    "Non ho idea di cosa scrivi, promesso. Tengo solo il conto di quanto tempo passi sulla sedia."
+  ],
+  "hover.bud": [
+    "Questo bocciolo è spuntato {when}. Ancora qualche pausa e fiorirà."
+  ],
+  "hover.clump": [
+    "Questo cespo è nato da {seeds, plural, one {# seme raccolto} other {# semi raccolti}} insieme a {month}."
+  ],
+  "hover.clump.tet": [
+    "Loto del Capodanno lunare, {year}"
+  ],
+  "hover.guest.butterfly": [
+    "Questa farfalla è arrivata la settimana del {week}, quando hai fatto una pausa di ben {minutes} minuti lontano dalla scrivania."
+  ],
+  "hover.guest.dragonfly": [
+    "Questa libellula è arrivata la settimana del {week}, quando hai lasciato la sedia di tua iniziativa {count} volte."
+  ],
+  "hover.guest.firefly": [
+    "Questa lucciola è arrivata la settimana del {week}, quando hai fatto pause anche nel tardo pomeriggio."
+  ],
+  "hover.guest.fish": [
+    "Questo pesce è arrivato la settimana del {week}, quando non hai dimenticato le pause per {days} giorni."
+  ],
+  "hover.guest.heron": [
+    "L’airone è arrivato a un anno esatto dal nostro primo incontro."
+  ],
+  "hover.guest.heron.back": [
+    "L’airone è tornato! Ci conosciamo da {years} anni."
+  ],
+  "hover.guest.kingfisher": [
+    "Il martin pescatore è arrivato proprio alla tua 500ª pausa."
+  ],
+  "hover.guest.snail": [
+    "Questa lumaca è arrivata la settimana del {week}, quando hai fatto pause sia la mattina sia il pomeriggio."
+  ],
+  "hover.guest.tadpole": [
+    "Questo girino è arrivato la settimana del {week}. Guardiamolo crescere.",
+    "Questa ranocchietta era un girino la settimana del {week}. Guarda quanto è cresciuta!"
+  ],
+  "hover.guest.turtle": [
+    "La tartaruga è arrivata proprio alla tua 100ª pausa."
+  ],
+  "hover.idle": [
+    "Niente di che. Ti faccio solo compagnia."
+  ],
+  "hover.lotus": [
+    "Questo è sbocciato {when}, durante una pausa di {minutes} minuti.",
+    "{When} hai fatto un giro di {minutes} minuti, e al ritorno c’era questo."
+  ],
+  "hover.pod": [
+    "Questo è andato a seme {when}. I semi li ho già raccolti io."
+  ],
+  "hover.pole": [
+    "Abbiamo piantato questo paletto {when}, a {pads, plural, one {# foglia} other {# foglie}} dalla partenza."
+  ],
+  "hover.sitting": [
+    "Sei sulla sedia da {minutes} minuti. Dai, ti alzi un attimo?"
+  ],
+  "hover.year": [
+    "Questo è il nostro stagno del {year}."
+  ],
+  "move.long": [
+    "È da un po’ che sei sulla sedia. Che ne dici di alzarti a sgranchirti le gambe?"
+  ],
+  "move.short": [
+    "Di nuovo un bel po’ sulla sedia. Ti alzi un minuto?",
+    "Una stiracchiata veloce?",
+    "Fai due passi, le gambe ti ringrazieranno.",
+    "Di nuovo un bel po’, eh?"
+  ],
+  "newyear.end": [
+    "Che bell’anno! Continuiamo a piantare."
+  ],
+  "newyear.greet": [
+    "Buon anno! Ripercorriamo insieme l’anno del nostro stagno?"
+  ],
+  "perch.long": [
+    "Resto qui finché non ti alzi, ok?",
+    "Io non mi muovo finché non ti muovi tu.",
+    "Ti aspetto proprio qui. Appena ti alzi, torno a casa."
+  ],
+  "pond.close": [
+    "Esc per tornare"
+  ],
+  "pond.guest": [
+    "Guarda, abbiamo un nuovo ospite!"
+  ],
+  "pond.hint": [
+    "Vuoi vedere tutto lo stagno? Fai doppio clic sulla mia foglia di ninfea."
+  ],
+  "pond.rewind": [
+    "Guarda indietro"
+  ],
+  "pond.seeds": [
+    "Ecco i semi di {month}. Dove li pianto?"
+  ],
+  "quiet.call": [
+    "Stai parlando con qualcuno? Aspetto."
+  ],
+  "quiet.focus": [
+    "Ti serve un po’ di silenzio? Aspetto."
+  ],
+  "quiet.media": [
+    "Stai guardando qualcosa? Posso guardare anch’io?"
+  ],
+  "quiet.snoozed": [
+    "Faccio un pisolino. Ci vediamo alle {time}!"
+  ],
+  "quiet.warmup": [
+    "Tu vai pure. Tra un po’ te lo ricordo."
+  ],
+  "reward.harvest": [
+    "È andato a seme! +{seeds, plural, one {# seme di loto} other {# semi di loto}}"
+  ],
+  "reward.prompted": [
+    "Va meglio? +1 pausa",
+    "Eccoti di nuovo! +1 pausa",
+    "Lo stagno è cresciuto un po’! +1 pausa",
+    "+1 pausa"
+  ],
+  "reward.unprompted": [
+    "Non ho fatto in tempo a chiedertelo! +1 pausa",
+    "In piedi senza che nessuno te lo dicesse! +1 pausa",
+    "Mi hai battuto sul tempo! +1 pausa",
+    "Ottimo, senza promemoria! +1 pausa"
+  ],
+  "settings.hop": [
+    "Inviti a Saltafoglie"
+  ],
+  "settings.hop.about": [
+    "Dopo ogni pausa, la rana ti invita a giocare 2 minuti sul fiume."
+  ],
+  "settings.tet": [
+    "Capodanno lunare"
+  ],
+  "settings.tet.about": [
+    "Fiori e una busta rossa nello stagno per il Capodanno lunare."
+  ],
+  "settings.tet.byLanguage": [
+    "Attivo, perché l’app è in {language}."
+  ],
+  "settings.tet.byRegion": [
+    "Attivo, perché il computer è impostato su {region}.",
+    "Non attivo, perché il computer è impostato su {region}."
+  ],
+  "settings.tet.modes": [
+    "Automatico · Sì · No"
+  ],
+  "settings.update": [
+    "Aggiorna automaticamente"
+  ],
+  "settings.update.move": [
+    "Sposta l’app in {folder} per ricevere gli aggiornamenti."
+  ],
+  "settings.version": [
+    "Versione {version}"
+  ],
+  "snooze": [
+    "Uff! Va bene, va bene, aspetto ancora un po’.",
+    "D’accordo, d’accordo, più tardi allora.",
+    "E va bene, ancora qualche minuto."
+  ],
+  "tet.greet": [
+    "Buon Capodanno lunare! Ho una busta rossa per te. Apri lo stagno per prenderla."
+  ],
+  "tet.seed": [
+    "La tua busta rossa: un seme di loto del Capodanno lunare. Dove lo pianto?"
+  ],
+  "tray.pond": [
+    "Vai allo stagno"
+  ],
+  "tray.quiet": [
+    "Silenzio per 1 ora"
+  ],
+  "tray.wake": [
+    "Sveglia la rana (mancano {minutes} min)"
+  ],
+  "when": [
+    "alle {time}",
+    "ieri alle {time}",
+    "{weekday} alle {time}"
+  ]
+}

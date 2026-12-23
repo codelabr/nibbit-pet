@@ -1,11 +1,20 @@
 import * as THREE from 'three'
-import { planCroak, playCroak, type CroakPlan } from './croak'
+import { planCroak, playChirp, playCroak, type CroakPlan } from './croak'
 import { fartLength, planFart, playFart, type FartPlan } from './fart'
-import { buildFrog, MOUTH_REST, type FrogRig, type PetColors } from './model'
+import { buildFrog, LID_PARKED, MOUTH_REST, type FrogRig, type PetColors } from './model'
 import { startBuzz, type Buzz } from './buzz'
 import { buildFly, type Fly } from './fly'
 import { LAUGH_LENGTH, laughMouth, playLaugh, primeLaugh } from './laugh'
 import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_RY, PAD_Y } from './pad'
+import { buildBeads } from './beads'
+import { type Corner, type PondStep } from './corner'
+import { kick as kickDew, lay as layDew, padSurface, remaining as dewLeft, step as stepDew, type Bead } from './dew'
+import { type Caption, createGarden, type Garden, nearCorner } from './garden'
+import { buildEnvelope, createBlossom } from './blossom'
+import type { GuestKind } from './guestArt'
+import { Visit } from './guests'
+import { lotusPaints } from './lotus'
+import type { Sample } from './touch'
 import { createDent, type Dent, type Grab } from './dent'
 import type { Habit } from './settings'
 import {
@@ -21,8 +30,8 @@ import {
 } from './physics'
 import type { Platform, World } from './platforms'
 import { buildPuffs, type PuffCloud } from './puff'
-import { buildMenu, type FanMenu, type MenuColors, type MenuItem } from './menu'
 import { GROUND_PX, hitSize } from './geometry'
+import { PoseSpring, type PoseName } from './poses'
 import {
   offLookAsked,
   offPresentAsked,
@@ -69,6 +78,17 @@ const HIT_LEAD = 0.08
 const HIT_SLACK_MAX = 72
 /** How much wider the frog's grab target is while it sits on the leaf, × size. */
 const HIT_GROW_ON_PAD = 0.22
+/** A release faster than this while reminding is "later, then" (UX 11), px/s. */
+const FLICK = 900
+/** Its height above its feet, in frog sizes: how far below the screen's top a seat must be. */
+const SEAT_HEAD = 1.0
+/** How many hops it gives a seat before deciding it cannot get there. */
+const SEAT_TRIES = 6
+
+const smoothstep = (x: number) => {
+  const c = Math.min(1, Math.max(0, x))
+  return c * c * (3 - 2 * c)
+}
 
 const clamp = (value: number, low: number, high: number) =>
   value < low ? low : value > high ? high : value
@@ -141,20 +161,68 @@ export interface PetHandle {
   croak: () => void
   laugh: () => void
   goHome: () => void
-  /** What the right-click menu offers, already in the reader's language. */
-  setMenu: (items: MenuItem[]) => void
+  /**
+   * The overlay moved to another screen (the primary monitor changed): fade
+   * out, sit down on the leaf, fade back in. Falling from where it was would be
+   * falling from nowhere in particular on the new screen.
+   */
+  reseat: () => void
+  /**
+   * Rung 1: stretch the front legs up and yawn, where it stands. `small` is
+   * the version for somebody deep in work — a smaller stretch, no yawn.
+   */
+  stretch: (opts: { yawn: boolean; small?: boolean }) => void
+  /** Rung 2: up onto the window in use, and stay. `null` lets go of it. */
+  perchOn: (seat: Seat | null) => void
+  /** Rung 3: heavy lids and a nod now and then, 0 to 1. */
+  setDrowsy: (level: number) => void
+  /** The reminder is over: awake, and home to the leaf if `home`. */
+  release: (home: boolean) => void
+  /** Back from a break: home, and a cheer — with a spin if nobody asked. */
+  celebrate: (kind: 'prompted' | 'unprompted') => void
+  /** Dust itself off when it next lands (thrown away mid-reminder). */
+  dust: () => void
+  /**
+   * Leaf Hop's invitation without words (UX "Nhảy lá"): it turns to the edge
+   * of the screen and bobs, three times, like a frog about to jump.
+   */
+  beckon: () => void
+  /** One syllable of babble: the mouth opens, and a chirp if sound is on. */
+  talk: (pitch: number) => void
+  /**
+   * The top of its head in CSS pixels from the overlay's corner, and whether
+   * it is on its way somewhere — a bubble anchors to the first and waits out
+   * the second.
+   */
+  headTop: () => { x: number; y: number; feet: number; flying: boolean }
+  /** What the corner pond holds (Rust `care_corner`). */
+  setCorner: (corner: Corner) => void
+  /**
+   * A break's steps, acted out: to each plant in turn, a touch, and it pops to
+   * its new stage; `at` is the break's wall time. Then this week's guest, if
+   * one came along.
+   */
+  playSteps: (steps: PondStep[], at: string, unprompted: boolean, guest?: GuestKind) => void
+  /** A reason for quiet is on: no gusts, and no guests. */
+  setQuiet: (on: boolean) => void
+  /**
+   * Tết (UX §9): the branch at the screen's left edge, and the frog holding a
+   * lucky-money envelope while it sits at home, until the pond is opened.
+   */
+  setFestive: (festive: { blossom: boolean; envelope: boolean }) => void
   dispose: () => void
 }
 
-/** The menu takes its colours from the frog itself. */
-const menuColors = (colors: PetColors): MenuColors => ({
-  face: colors.belly,
-  soonFace: colors.skin,
-  line: colors.line,
-  stroke: colors.stroke,
-  film: colors.eye,
-  shine: colors.eye,
-})
+/**
+ * A seat on the window in use (rung 2), in CSS pixels from the overlay's
+ * corner. `top` is the edge it stands on; `scale` how big it may be there.
+ */
+export interface Seat {
+  id: number
+  x: number
+  top: number
+  scale: number
+}
 
 /** What the frog tells the window it lives in, so the desktop can keep up. */
 export interface PetHost {
@@ -168,8 +236,20 @@ export interface PetHost {
   grab: Grab
   /** Where the lily pad's grab ellipse is, the same way; w = 0 for no pond. */
   onPadHit: (x: number, y: number, w: number, h: number) => void
-  /** An item in the right-click menu was pressed. Placeholders never get here. */
-  onMenu: (id: string) => void
+  /** Let go fast enough to be a throw, in CSS px/s (care: "later, then"). */
+  onFlick?: (speed: number) => void
+  /** The pointer came onto the frog, or left it (the hover caption). */
+  onHover?: (on: boolean) => void
+  /** It was poked: a click, not a drag. */
+  onPoke?: () => void
+  /** A named box that takes the pointer (a plant, a guest), in CSS px; w = 0 to drop it. */
+  onRegion?: (name: string, x: number, y: number, w: number, h: number) => void
+  /** The pointer is over a plant, a pod or the guest, or left it (the caption, M2-14). */
+  onCaption?: (item: Caption | { kind: 'guest' } | null) => void
+  /** The leaf was double-clicked: open the big pond. */
+  onPadDouble?: () => void
+  /** A pod was picked and shaken out (the "+2 lotus seeds" line). */
+  onHarvest?: (seeds: number) => void
 }
 
 /**
@@ -291,6 +371,280 @@ export function createPet(options: {
   )
   scene.add(pad.root)
 
+  // ── The corner pond (M2-12) ─────────────────────────────────────────────
+  // Plants and pods share their materials with the guests, one set a theme.
+  const paints = lotusPaints(options.colors)
+  const today = new Date()
+  const daySeed = today.getFullYear() * 400 + today.getMonth() * 32 + today.getDate()
+  const garden: Garden = createGarden(pad, paints, calm, daySeed)
+  let quiet = false
+  // Tết. The branch reaches in from the left edge whatever the screen; the
+  // envelope is held to the belly, in the frog's own units.
+  const blossom = createBlossom(paints, calm)
+  scene.add(blossom.root)
+  const envelope = buildEnvelope(paints)
+  envelope.root.visible = false
+  rig.body.add(envelope.root)
+  let holdEnvelope = false
+  // Dew on the home leaf, mornings only (architecture §"Sương và mưa trên lá").
+  const beads = buildBeads({ leaf: options.colors.pad, eye: options.colors.eye, line: options.colors.line })
+  scene.add(beads.mesh)
+  let dew: Bead[] = []
+  let dewDay = -1
+  let dewShake = 0
+  let dewCheckIn = 0
+  let dewMoving = false
+  const dewAt = (u: number, v: number, h: number, out: THREE.Vector3) => pad.leafPoint(u, v, h, out)
+  /** The morning's drops, laid once a day; fewer as the morning goes on. */
+  function tendDew() {
+    const now = new Date()
+    const hour = now.getHours() + now.getMinutes() / 60
+    const day = now.getFullYear() * 400 + now.getMonth() * 32 + now.getDate()
+    const left = calm ? 0 : dewLeft(hour)
+    if (day !== dewDay) {
+      dewDay = day
+      dew = left > 0 ? layDew(day * 7 + 3, dewSurface(), PAD_R, Math.round(18 * left)) : []
+    }
+    // Drying in the sun: the smallest still drop goes first.
+    const want = Math.round(18 * left)
+    while (dew.length > want) {
+      let small = 0
+      for (let i = 1; i < dew.length; i += 1) if (dew[i].vol < dew[small].vol) small = i
+      dew.splice(small, 1)
+    }
+    beads.update(pad.shown ? dew : [], dewAt)
+  }
+  function dewSurface() {
+    return padSurface({ r: PAD_R, cup: onPad ? 4 : 0, roll: pad.roll(), frog: onPad })
+  }
+
+  // The week's guest, come by after a break.
+  let visit: Visit | null = null
+  /** Which way the guest is pointed out to the frog, and how long it watches. */
+  function startVisit(kind: GuestKind) {
+    if (calm || quiet || !pad.shown) return
+    visit?.dispose()
+    const flower = garden.perch()
+    const water = new THREE.Vector3()
+    const at =
+      kind === 'dragonfly' || kind === 'butterfly' || kind === 'firefly' || kind === 'kingfisher'
+        ? (flower ?? { x: pad.x - PAD_R * 0.6, y: pad.surfaceY() + 4 })
+        : kind === 'snail'
+          ? (() => {
+              pad.leafPoint(-PAD_R * 0.62, -PAD_R * 0.18, 0, water)
+              return { x: water.x, y: water.y }
+            })()
+          : { x: pad.x - PAD_R - 46, y: PAD_Y - 4 }
+    const hour = new Date().getHours()
+    visit = new Visit(paints, {
+      kind,
+      at,
+      width: window.innerWidth,
+      petPx: PET_PX,
+      night: hour >= 18 || hour < 6,
+      seed: daySeed,
+    })
+    scene.add(visit.root)
+  }
+
+  // The boxes that take the pointer for the plants and the guest. They are
+  // real elements, so the cursor and the hover come for free, and the
+  // desktop is told about each one so a click there reaches this window.
+  const plantHits: HTMLDivElement[] = []
+  const plantItems: (Caption | null)[] = []
+  const sentRegions = new Map<string, string>()
+  let hovered: Caption | null = null
+  function hitFor(i: number): HTMLDivElement {
+    let el = plantHits[i]
+    if (!el) {
+      el = document.createElement('div')
+      el.className = 'plant-hit'
+      el.addEventListener('pointerenter', () => {
+        hovered = plantItems[i]
+        host.onCaption?.(hovered)
+      })
+      el.addEventListener('pointerleave', () => {
+        hovered = null
+        host.onCaption?.(null)
+      })
+      el.addEventListener('pointerdown', (event) => {
+        // A tap on a plant is a hand brushing it: it sways, nothing else.
+        const y = window.innerHeight - GROUND_PX - event.clientY
+        garden.stroke({ x: event.clientX - 14, y, t: 0 }, { x: event.clientX + 14, y, t: 0.03 })
+      })
+      hit.parentElement?.insertBefore(el, hit)
+      plantHits[i] = el
+    }
+    return el
+  }
+  const guestHit = document.createElement('div')
+  guestHit.className = 'plant-hit guest-hit'
+  guestHit.addEventListener('pointerdown', () => {
+    visit?.startle()
+  })
+  guestHit.addEventListener('pointerenter', () => host.onCaption?.({ kind: 'guest' }))
+  guestHit.addEventListener('pointerleave', () => host.onCaption?.(null))
+  hit.parentElement?.insertBefore(guestHit, hit)
+  function region(name: string, x: number, y: number, w: number, h: number) {
+    const sig = `${Math.round(x)},${Math.round(y)},${Math.round(w)},${Math.round(h)}`
+    if (sentRegions.get(name) === sig) return
+    sentRegions.set(name, sig)
+    host.onRegion?.(name, x, y, w, h)
+  }
+  function sendPlantHits() {
+    const boxes = pad.shown ? garden.boxes(window.innerHeight - GROUND_PX) : []
+    for (let i = 0; i < Math.max(boxes.length, plantHits.length); i += 1) {
+      const el = hitFor(i)
+      const b = boxes[i]
+      plantItems[i] = b?.item ?? null
+      if (!b) {
+        el.style.display = 'none'
+        region(`plant${i}`, 0, 0, 0, 0)
+        continue
+      }
+      el.style.display = ''
+      el.style.width = `${b.box.w}px`
+      el.style.height = `${b.box.h}px`
+      el.style.transform = `translate3d(${b.box.x}px, ${b.box.y}px, 0)`
+      region(`plant${i}`, b.box.x, b.box.y, b.box.w, b.box.h)
+    }
+    // A caption for a plant that has just changed under the pointer.
+    if (hovered) {
+      const same = plantItems.find(
+        (it) =>
+          it &&
+          it.kind === hovered!.kind &&
+          (it.kind === 'plant' ? it.plant.id === (hovered as { plant: { id: number } }).plant?.id : it.pod.id === (hovered as { pod: { id: number } }).pod?.id),
+      )
+      if (same && same !== hovered) {
+        hovered = same
+        host.onCaption?.(same)
+      }
+    }
+    const g = visit?.bounds()
+    if (g) {
+      const top = window.innerHeight - GROUND_PX - g.top
+      guestHit.style.display = ''
+      guestHit.style.width = `${g.right - g.left}px`
+      guestHit.style.height = `${g.top - g.bottom}px`
+      guestHit.style.transform = `translate3d(${g.left}px, ${top}px, 0)`
+      region('guest', g.left, top, g.right - g.left, g.top - g.bottom)
+    } else {
+      guestHit.style.display = 'none'
+      region('guest', 0, 0, 0, 0)
+    }
+  }
+  let sentPlantsAt = 0
+
+  /**
+   * A break's steps, acted out one at a time (UX §9, "Vòng đời một bông sen":
+   * "Ếch làm bước đó: nhảy tới, chạm vào, cây nảy lên một cái rồi lớn thêm").
+   */
+  interface Chore {
+    steps: PondStep[]
+    at: string
+    i: number
+    phase: 'wait' | 'go' | 'touch' | 'spin' | 'home'
+    t: number
+    spin: boolean
+    played: boolean
+    guest?: GuestKind
+    toward: number
+  }
+  let chore: Chore | null = null
+  /** Side-on to the plant it is reaching for, or null to face you. */
+  let choreFace: number | null = null
+  /** Plays every step at once: the frog is not home to act them out. */
+  function finishChore(c: Chore) {
+    for (let i = c.i + (c.played ? 1 : 0); i < c.steps.length; i += 1) garden.play(c.steps[i], c.at)
+    chore = null
+    choreFace = null
+    if (c.guest) startVisit(c.guest)
+  }
+  function stepChore(dt: number) {
+    const c = chore
+    if (!c) return
+    c.t += dt
+    const step = c.steps[c.i]
+    const settled = onPad && body.grounded && mode === 'idle'
+    switch (c.phase) {
+      case 'wait':
+        // After the cheer, at home. Somewhere else for long — on a window,
+        // being carried — and the pond just grows without it.
+        if (cheer === null && gestureLeft <= 0 && settled) {
+          c.phase = 'go'
+          c.t = 0
+          garden.gust(performance.now() / 1000, quiet)
+        } else if (c.t > 8 || !pad.shown || calm) finishChore(c)
+        return
+      case 'go': {
+        const where = garden.where(step)
+        if (!where) {
+          c.phase = 'touch'
+          c.t = 0
+          return
+        }
+        const edge = PAD_R - 24
+        const tx = clamp(where.x, pad.x - edge, pad.x + edge)
+        c.toward = Math.sign(where.x - body.x) || 1
+        if (c.t <= dt * 1.5 && Math.abs(body.x - tx) > 14 && settled) {
+          const shot = aimAt(tx, pad.surfaceY())
+          if (shot) hop(shot.vx, shot.vy)
+        }
+        if ((c.t > 0.25 && settled) || c.t > 3) {
+          c.phase = 'touch'
+          c.t = 0
+          c.played = false
+          const w = garden.where(step)
+          c.toward = w ? Math.sign(w.x - body.x) || 1 : 1
+          choreFace = c.toward
+          askedPose = 'reach'
+          gestureLeft = 0.8
+        }
+        return
+      }
+      case 'touch':
+        if (!c.played && c.t >= 0.32) {
+          c.played = true
+          garden.play(step, c.at)
+          if (step.step === 'harvest') {
+            askedPose = 'holdUp'
+            gestureLeft = 1.1
+            host.onHarvest?.(step.seeds)
+          }
+        }
+        if (c.t >= (step.step === 'harvest' ? 1.5 : 1.0)) {
+          c.i += 1
+          c.played = false
+          c.t = 0
+          choreFace = null
+          if (c.i >= c.steps.length) c.phase = 'home'
+          else if (c.spin) {
+            // Two steps for a break nobody asked for, and once round between.
+            c.phase = 'spin'
+            spinLeft = SPIN
+          } else c.phase = 'go'
+        }
+        return
+      case 'spin':
+        if (c.t >= SPIN + 0.15) {
+          c.phase = 'go'
+          c.t = 0
+        }
+        return
+      case 'home':
+        if (c.t <= dt * 1.5 && settled && Math.abs(body.x - pad.x) > 16) {
+          const shot = aimAt(pad.x, pad.surfaceY())
+          if (shot) hop(shot.vx, shot.vy)
+        }
+        if ((c.t > 0.3 && settled) || c.t > 3) {
+          chore = null
+          if (c.guest) startVisit(c.guest)
+        }
+        return
+    }
+  }
+
   // Where the leaf has been put, if anywhere. Kept as it was put, and clamped
   // into the screen each time it is placed, so a screen that shrinks and grows
   // back gives the leaf its spot back rather than leaving it where it was
@@ -327,12 +681,6 @@ export function createPet(options: {
   const fly: Fly = buildFly(options.colors.pupil, options.colors.puff)
   scene.add(fly.root)
 
-  // The right-click menu (`menu.ts`): small bubbles in a fan round the frog.
-  const menu: FanMenu = buildMenu(PET_PX, menuColors(options.colors), calm)
-  scene.add(menu.root)
-  let menuItems: MenuItem[] = []
-  /** Seconds open with nothing happening; a menu left open on its own closes. */
-  let menuIdle = 0
 
   // On the web this asked whether the window was wide enough for a pond beside
   // the sidebar. A desktop always is; whether there is one is a setting.
@@ -352,6 +700,56 @@ export function createPet(options: {
   const squash: Spring = spring(1)
   const tilt: Spring = spring(0)
   const yaw: Spring = spring(0)
+  /**
+   * Which way the whole frog faces: 0 at you, ±π/2 side-on, π its back. The
+   * action decides (arch. §7): it sits facing you, and turns side-on to jump,
+   * to strike, or to swim, because those are things a frog does *towards*
+   * something, and from the front all of them read as the frog getting bigger.
+   */
+  const turn: Spring = spring(0)
+  let turnTarget = 0
+  /** How it left the ground: a hop it chose, a throw, or a fall. */
+  let airKind: 'hop' | 'fling' | 'fall' = 'fall'
+  const limbs = new PoseSpring('sit')
+  /** A pose somebody asked for (a care cue, a reward), held until cleared. */
+  let askedPose: PoseName | null = null
+  /** How much longer a care gesture holds its pose. */
+  let gestureLeft = 0
+  /** The yawn, counting down from YAWN; it starts `yawnIn` into the stretch. */
+  let yawnIn = 0
+  let yawnLeft = 0
+  const YAWN = 1.3
+  /** Rung 2–3: the window in use it was sent up onto. */
+  let seat: Seat | null = null
+  let seatTries = 0
+  let seatMissing = 0
+  /** Smaller while sat in a maximised window's title bar. */
+  const size: Spring = spring(1)
+  /** Rung 3, 0–1. */
+  let drowsy = 0
+  let drowsyNodIn = rand(20, 40)
+  /** The celebration, waiting for it to get home (or for time to run out). */
+  let cheer: { kind: 'prompted' | 'unprompted'; left: number } | null = null
+  let spinLeft = 0
+  const SPIN = 0.75
+  let croakAgainIn = 0
+  let dustOnLanding = false
+  /** The mouth pushed open by a syllable of babble; falls back on its own. */
+  let babble = 0
+  /** Where the top of the head was last measured, above the feet, in px. */
+  let headAbove = PET_PX * 0.92
+  /**
+   * The grab box, as offsets from the frog's feet: left, right, bottom, top.
+   *
+   * Facing you and sitting it is `hitSize`, the box it always had. Turned, or
+   * with its legs out behind it in a leap, the drawing is a different shape,
+   * and a box that stayed the sitting frog's would miss half of a frog that is
+   * plainly there — so it is measured off the rig, a few times a second, while
+   * it is anything else.
+   */
+  const hitBox = { l: -HIT_W / 2, r: HIT_W / 2, b: 0, t: HIT_H }
+  let hitMeasuredAt = -1
+  const measured = new THREE.Box3()
   const nod: Spring = spring(0)
   const throat: Spring = spring(0)
   const lid: Spring = spring(0)
@@ -493,6 +891,7 @@ export function createPet(options: {
    * only while the pointer is over the frog. Everything else comes from the
    * Rust side, which watches the whole desktop, through `stirAt`.
    */
+  let lastSample: Sample | null = null
   const stirAt = (x?: number, y?: number) => {
     lastStir = performance.now()
     // Only a pointer gives it something to look at. A key or a wheel wakes it;
@@ -501,6 +900,14 @@ export function createPet(options: {
     gazeX = x
     gazeY = window.innerHeight - GROUND_PX - y
     gazeAt = lastStir
+    // The pointer as a hand through the corner pond (`touch.ts`): plants it
+    // passes are brushed, and coming near brings a gust.
+    const sample: Sample = { x: gazeX, y: gazeY, t: lastStir / 1000 }
+    if (lastSample && pad.shown) {
+      garden.stroke(lastSample, sample)
+      if (nearCorner(pad, gazeX, gazeY)) garden.gust(sample.t, quiet)
+    }
+    lastSample = sample
   }
   const stir = (event: Event) => {
     const point = event as PointerEvent
@@ -562,7 +969,9 @@ export function createPet(options: {
     // Chewing: a few fast pulses afterwards, because something that swallows a
     // fly whole and goes straight back to sitting there did not eat anything.
     const chewing = chewLeft > 0 ? 0.3 + 0.18 * Math.sin(now * 0.045) : 0
-    return Math.max(laughing, striking, chewing)
+    // Yawning: wide, slow, and shut again — the stretch's best moment.
+    const yawning = yawnLeft > 0 ? 0.95 * Math.sin((Math.PI * (YAWN - yawnLeft)) / YAWN) : 0
+    return Math.max(laughing, striking, chewing, yawning, babble)
   }
 
   /** How far it can reach. Measured from the mouth, not from the feet. */
@@ -596,6 +1005,7 @@ export function createPet(options: {
    * sitting on slid away beneath it. Holding the offset instead makes it ride.
    */
   let perch: Platform | null = null
+  let reseatAt = -Infinity
   let perchDx = 0
   let platforms: Platform[] = []
   let scanIn = 0
@@ -646,7 +1056,11 @@ export function createPet(options: {
     if (!onPad) return
     onPad = false
     pad.setLoad(false)
-    if (push > 0) pad.kick(push)
+    if (push > 0) {
+      pad.kick(push)
+      kickDew(dew, Math.min(1, push / 600))
+      dewMoving = true
+    }
   }
 
   const groundY = () => window.innerHeight - GROUND_PX
@@ -655,7 +1069,8 @@ export function createPet(options: {
    * The highest a perch may be, in world y: above it the frog's head would be
    * cut off by the top of the overlay.
    */
-  const ceiling = () => bounds.top
+  const ceiling = () =>
+    seat ? window.innerHeight - GROUND_PX - PET_PX * SEAT_HEAD * seat.scale : bounds.top
 
   // The web app made the card under a landing give a few pixels (rule 41 there)
   // by writing a transform to it. Here the card is somebody else's window, and
@@ -691,7 +1106,11 @@ export function createPet(options: {
    */
   function aimAt(x: number, y: number): { vx: number; vy: number } | null {
     const dy = y - body.y
-    const apex = Math.max(dy + 95, 130)
+    // Under the room's ceiling: a seat in a maximised window's title bar is
+    // only a few pixels below it, and an arc that would have to go through the
+    // top of the screen would bounce off it instead of landing.
+    const apex = Math.min(Math.max(dy + 95, 130), ceiling() - body.y - 2)
+    if (apex < dy + 6) return null
     const vy = Math.sqrt(2 * GRAVITY * apex)
     const disc = vy * vy - 2 * GRAVITY * dy
     if (disc <= 0) return null
@@ -718,6 +1137,7 @@ export function createPet(options: {
   /** Crouch, then launch. The crouch is the part that sells it. */
   function hop(vx: number, vy: number) {
     if (mode === 'held') return
+    homeward = false
     mode = 'crouch'
     crouchLeft = 0.16
     pending = { vx, vy }
@@ -763,11 +1183,30 @@ export function createPet(options: {
     const shot = aimAt(pad.x + rand(-26, 26), pad.surfaceY())
     if (shot) {
       hop(shot.vx, shot.vy)
+      // An aimed shot falls past every window between here and the leaf, and
+      // a one-way floor catches anything falling through it: from a block
+      // halfway up the screen, the way home went up and stopped on the next
+      // block above. Bound for home, the leaf is the only floor there is.
+      homeward = true
       return true
     }
     const way = pad.x < body.x ? -1 : 1
     hop(way * rand(340, 480), rand(520, 660))
     return true
+  }
+
+  /**
+   * The cheer itself (UX 7, "Chào đón trở lại"): arms up and a croak; nobody
+   * having asked, once round on the spot and a second croak.
+   */
+  function cheerNow(kind: 'prompted' | 'unprompted') {
+    askedPose = 'cheer'
+    gestureLeft = 1.3
+    croak()
+    if (kind === 'unprompted') {
+      if (!calm) spinLeft = SPIN
+      croakAgainIn = 0.45
+    }
   }
 
   function fart() {
@@ -888,6 +1327,7 @@ export function createPet(options: {
     dragging = true
     pointerId = event.pointerId
     mode = 'held'
+    homeward = false
     perch = null
     leavePad()
     homeIn = 0
@@ -961,6 +1401,7 @@ export function createPet(options: {
       body.vx = 0
       body.vy = 0
       poke(event.clientX)
+      host.onPoke?.()
       return
     }
 
@@ -974,6 +1415,9 @@ export function createPet(options: {
     const fade = still > 150 ? 0 : Math.exp(-still / 45)
     body.vx = clamp(flingX * fade, -1900, 1900)
     body.vy = clamp(flingY * fade, -1900, 1900)
+    const speed = Math.hypot(body.vx, body.vy)
+    airKind = speed > 500 ? 'fling' : 'fall'
+    if (speed > FLICK) host.onFlick?.(speed)
   }
 
   /**
@@ -1021,6 +1465,12 @@ export function createPet(options: {
   }
 
   hit.addEventListener('pointerdown', onDown)
+  // The hover caption (UX 11). The overlay only hears the pointer while it is
+  // over a region that takes the mouse, which the frog's box is.
+  const onEnter = () => host.onHover?.(true)
+  const onLeave = () => host.onHover?.(false)
+  hit.addEventListener('pointerenter', onEnter)
+  hit.addEventListener('pointerleave', onLeave)
 
   // ── The leaf, picked up ─────────────────────────────────────────────────
   //
@@ -1041,6 +1491,8 @@ export function createPet(options: {
   let padHeld = false
   /** Seconds until it goes to see where its leaf was put; 0 for not asked. */
   let homeIn = 0
+  /** In the air on an aimed shot at the leaf: nothing else is landable. */
+  let homeward = false
   let padPointer = -1
   let padGrabDx = 0
   let padGrabDy = 0
@@ -1078,10 +1530,26 @@ export function createPet(options: {
     look(0, 0.6)
   }
 
+  // Two presses close together in time and place are a double-click — the
+  // way into the big pond — and not the start of a drag (R8). The first press
+  // has already begun a drag by then, but one that has not moved the leaf.
+  let padDownAt = 0
+  let padDownX = 0
+  let padDownY = 0
   function onPadDown(event: PointerEvent) {
     if (event.button !== 0 && event.pointerType === 'mouse') return
     if (!pad.shown || dragging) return
     const point = toWorld(event)
+    const at = performance.now()
+    if (at - padDownAt < 400 && Math.hypot(point.x - padDownX, point.y - padDownY) < 8) {
+      padDownAt = 0
+      event.preventDefault()
+      host.onPadDouble?.()
+      return
+    }
+    padDownAt = at
+    padDownX = point.x
+    padDownY = point.y
     startle()
     homeIn = 0
     padHeld = true
@@ -1186,113 +1654,6 @@ export function createPet(options: {
   }
   onLookAsked(takeLook)
 
-  // ── The right-click menu ─────────────────────────────────────────────────
-  //
-  // A right-click on the frog — on the frog's own grab box and nowhere else —
-  // fans the items out round it. While they are out the overlay takes the
-  // whole mouse, the way a drag does: the items are far from the frog's box,
-  // and a press anywhere off them has to reach this page to close the menu
-  // rather than fall through to the window underneath with the menu still up.
-  // So a press outside the items is spent on closing it, as an ordinary popup
-  // menu does. It is never left holding the desktop: it closes by itself after
-  // MENU_LINGER seconds with the pointer still.
-
-  const MENU_LINGER = 9
-  const label = document.createElement('div')
-  label.className = 'menu-label'
-  label.setAttribute('role', 'tooltip')
-  hit.parentElement?.appendChild(label)
-  /** When it last closed, so the press that closed it cannot reopen it. */
-  let menuClosedAt = 0
-  /**
-   * The bubble's middle. Not the frog's: the frog sits on the bottom of the
-   * bubble, the way anything in a bubble does, with its skin just under its
-   * feet (the bubble's radius is 0.8 of the frog), and the room is overhead.
-   */
-  const menuCentre = () => ({ x: body.x, y: body.y + PET_PX * 0.78 })
-
-  function openMenu() {
-    if (menu.shown || dragging || padHeld || menuItems.length === 0) return
-    const centre = menuCentre()
-    menu.show(menuItems, centre.x, centre.y)
-    menuIdle = 0
-    host.onDrag(true)
-    window.addEventListener('pointerdown', onMenuDown, true)
-    window.addEventListener('pointermove', onMenuMove, true)
-    window.addEventListener('contextmenu', onMenuContext, true)
-    // It notices: a blink and a little lift, as if asked something.
-    blink(1)
-    squash.velocity += 1.6
-  }
-
-  function closeMenu() {
-    if (!menu.open) return
-    menu.hide()
-    menuClosedAt = performance.now()
-    label.classList.remove('is-shown')
-    document.body.style.cursor = ''
-    host.onDrag(false)
-    window.removeEventListener('pointerdown', onMenuDown, true)
-    window.removeEventListener('pointermove', onMenuMove, true)
-    window.removeEventListener('contextmenu', onMenuContext, true)
-  }
-
-  function onMenuMove(event: PointerEvent) {
-    menuIdle = 0
-    const point = toWorld(event)
-    const index = menu.pick(point.x, point.y)
-    if (index !== menu.hovered) {
-      menu.setHover(index)
-      const item = menuItems[index]
-      if (item) {
-        label.textContent = item.label
-        label.classList.add('is-shown')
-      } else {
-        label.classList.remove('is-shown')
-      }
-    }
-    document.body.style.cursor = index >= 0 ? 'pointer' : ''
-  }
-
-  function onMenuDown(event: PointerEvent) {
-    // Captured on the window, so it is seen before the frog's own grab box and
-    // a press meant for the menu cannot also pick the frog up.
-    event.stopPropagation()
-    event.preventDefault()
-    const point = toWorld(event)
-    const index = event.button === 0 ? menu.pick(point.x, point.y) : -1
-    const item = menuItems[index]
-    if (!item) {
-      closeMenu()
-      return
-    }
-    if (item.soon) {
-      // Not yet. The item shakes its head, and so does the frog.
-      menuIdle = 0
-      menu.shake(index)
-      tiltTarget = 0.26 * (menu.at(index).x < body.x ? -1 : 1)
-      nodTarget = 0.12
-      poseLeft = 0.7
-      return
-    }
-    closeMenu()
-    host.onMenu(item.id)
-  }
-
-  function onMenuContext(event: MouseEvent) {
-    event.preventDefault()
-    event.stopPropagation()
-    closeMenu()
-  }
-
-  function onContext(event: MouseEvent) {
-    event.preventDefault()
-    // The right-click that closed it arrives here as well, a moment later.
-    if (menu.shown || performance.now() - menuClosedAt < 350) return
-    openMenu()
-  }
-  hit.addEventListener('contextmenu', onContext)
-
   // ── Layout ───────────────────────────────────────────────────────────────
 
   function resize() {
@@ -1345,6 +1706,39 @@ export function createPet(options: {
     let settledHere = false
 
     // ── timers
+    // The care gestures (rung 1, a cheer, dusting off): a pose held, then
+    // given back to whatever the frog is doing.
+    if (gestureLeft > 0) {
+      gestureLeft -= dt
+      if (gestureLeft <= 0) askedPose = null
+    }
+    if (yawnIn > 0) {
+      yawnIn -= dt
+      if (yawnIn <= 0) yawnLeft = YAWN
+    } else if (yawnLeft > 0) yawnLeft = Math.max(0, yawnLeft - dt)
+    babble = Math.max(0, babble - dt * 4.5)
+    if (spinLeft > 0) spinLeft = Math.max(0, spinLeft - dt)
+    if (croakAgainIn > 0) {
+      croakAgainIn -= dt
+      if (croakAgainIn <= 0) croak()
+    }
+    if (cheer) {
+      cheer.left -= dt
+      // Home, or as near as it got: the cheer is for the break, not for the leaf.
+      if ((onPad && body.grounded && mode === 'idle') || cheer.left <= 0) {
+        const kind = cheer.kind
+        cheer = null
+        cheerNow(kind)
+      }
+    }
+    if (drowsy > 0 && !calm) {
+      drowsyNodIn -= dt
+      if (drowsyNodIn <= 0) {
+        drowsyNodIn = rand(20, 40)
+        nodTarget = 0.2 * drowsy
+        poseLeft = 0.9
+      }
+    }
     if (poseLeft > 0) {
       poseLeft -= dt
       if (poseLeft <= 0) {
@@ -1376,10 +1770,14 @@ export function createPet(options: {
     // long enough, the lids come down.
     const stirred = (now - lastStir) / 1000 < DOZE_AFTER
     const awake = calm || stirred || fly.active || tonguePhase !== null || mode !== 'idle' ||
-      !body.grounded || fartAfter > 0 || smug.value > 0.05 || menu.shown
+      !body.grounded || fartAfter > 0 || smug.value > 0.05
     // Down slowly, up fast. Nodding off takes a couple of seconds; waking is a
     // creature reacting to something, and a creature reacting is not gradual.
-    advance(sleep, awake ? 0 : 1, awake ? 180 : 3.2, awake ? 27 : 3.4, dt)
+    // Rung 3 holds the lids part way down even while somebody is busy: drowsy
+    // is a state it is asked for, not one it drifts into.
+    const sleepTarget = awake ? 0.8 * drowsy : 1
+    const waking = sleepTarget < sleep.value
+    advance(sleep, sleepTarget, waking ? 180 : 3.2, waking ? 27 : 3.4, dt)
     const asleep = sleep.value > 0.55
 
     // ── holding something up
@@ -1449,12 +1847,43 @@ export function createPet(options: {
       }
     }
 
+    // ── rung 2: up onto the window in use
+    // Held as the window's id, so it rides the window like any perch and falls
+    // when it closes (the rung stays where it was: architecture 7). A seat it
+    // cannot reach in SEAT_TRIES hops, or one that has gone, is let go of.
+    if (seat !== null && spot === null) {
+      if (perch?.id === seat.id && body.grounded) {
+        settledHere = true
+        seatMissing = 0
+      } else if (mode === 'idle' && body.grounded) {
+        const plat = platforms.find((p) => p.id === seat!.id)
+        if (!plat) {
+          seatMissing += dt
+          if (seatMissing > 3) seat = null
+        } else if (seatTries >= SEAT_TRIES) {
+          seat = null
+        } else {
+          seatMissing = 0
+          seatTries += 1
+          const goal = clamp(seat.x, plat.left + PERCH_INSET + 4, plat.right - PERCH_INSET - 4)
+          const shot = aimAt(goal, plat.y)
+          if (shot) hop(shot.vx, shot.vy)
+          else {
+            // Too far for one jump: across the floor first, as the spot does.
+            const away = goal - body.x
+            const rise = clamp(540 + Math.abs(away) * 0.55, 540, 1150)
+            hop(clamp(away / ((2 * rise) / GRAVITY), -1500, 1500), rise)
+          }
+        }
+      }
+    }
+
     // While it is still on its way somewhere it looks where it is going, and
     // that outranks everything: a frog crossing a room with its head turned the
     // other way is a frog about to walk into something. Arrived, it is free.
     // Off to see where the leaf was put. Waits for the frog to be standing:
     // if it is still in the air from jumping clear, it goes when it lands.
-    if (homeIn > 0 && !padHeld && !menu.shown) {
+    if (homeIn > 0 && !padHeld && seat === null) {
       homeIn -= dt
       if (homeIn <= 0) {
         homeIn = 0
@@ -1467,14 +1896,18 @@ export function createPet(options: {
       }
     }
 
-    if (mode === 'idle' && body.grounded && !menu.shown && (spot === null || settledHere)) {
+    if (mode === 'idle' && body.grounded && (spot === null || settledHere)) {
       actionIn -= dt
       if (actionIn <= 0) {
         // Asleep, it does nothing — but the timer is not left to run down
         // either, or it would hop the instant it woke, at four in the morning
         // as it were. It gets a few seconds of being awake first.
         if (asleep) actionIn = 4
-        else {
+        else if (seat !== null || cheer !== null || chore !== null) {
+          // Sitting where it was sent: it looks about, and stays.
+          look(rand(0.18, 0.4) * (Math.random() < 0.5 ? -1 : 1))
+          actionIn = rand(18, 40)
+        } else {
           idleAction()
           actionIn = rand(18, 40)
         }
@@ -1494,9 +1927,13 @@ export function createPet(options: {
     if (scanIn <= 0) {
       scanIn = 0.1
       if (pad.shown !== pondFits()) applyPond()
-      platforms = pad.shown
-        ? [...world.scan(groundY(), ceiling()), padPlatform]
-        : world.scan(groundY(), ceiling())
+      platforms = seat
+        ? // On its way up to the window in use, nothing else is a floor: landing
+          // on a window on the way sets a perch there and stops it short.
+          world.scan(groundY(), ceiling()).filter((p) => p.id === seat!.id)
+        : pad.shown
+          ? [...world.scan(groundY(), ceiling()), padPlatform]
+          : world.scan(groundY(), ceiling())
       // The ledge the reader asked for — the bottom edge of the card being read
       // aloud. `platforms.ts` reads a card's *top* edge and this is the other
       // one, so it cannot be found; it is handed over instead. Solid, because
@@ -1511,6 +1948,28 @@ export function createPet(options: {
     // offers is two pixels higher than it was a moment ago.
     padPlatform.y = pad.surfaceY()
     pad.step(dt, now)
+    garden.step(dt, now / 1000, quiet)
+    {
+      // The branch takes the same slow breeze the corner's plants do, never a gust.
+      const s = now / 1000
+      blossom.step(dt, quiet ? 0 : 0.012 * Math.sin(s * 0.53) + 0.006 * Math.sin(s * 1.31 + 1.7))
+    }
+    stepChore(dt)
+    if (visit && visit.step(dt) === 'gone') {
+      visit.dispose()
+      visit = null
+    }
+    dewCheckIn -= dt
+    if (dewCheckIn <= 0) {
+      dewCheckIn = 30
+      tendDew()
+    }
+    if (dewMoving && dew.length) {
+      stepDew(dew, dewSurface(), dt, dewShake)
+      dewShake = 0
+      dewMoving = dew.some((b) => !b.stuck)
+      beads.update(pad.shown ? dew : [], dewAt)
+    }
 
     if (onPad && body.grounded && mode !== 'held') {
       // Ride it: the bob, and the roll — which lifts one side of the leaf, so a
@@ -1556,6 +2015,7 @@ export function createPet(options: {
         perch = null
         body.grounded = false
         mode = 'air'
+        airKind = 'fall'
         body.vx = clamp(moving.vx, -1600, 1600)
         body.vy = clamp(-moving.vy, -1600, 1600) + (Math.hypot(moving.vx, moving.vy) > GRIP ? 260 : 0)
       } else {
@@ -1600,6 +2060,7 @@ export function createPet(options: {
         body.grounded = false
         body.vx = pending.vx
         body.vy = pending.vy
+        airKind = 'hop'
         squash.velocity += 8
         squashTarget = 1
       }
@@ -1613,16 +2074,26 @@ export function createPet(options: {
       // A leaf in somebody's hand is not somewhere to land: the frog that has
       // just jumped off it would otherwise come down on it again as it is
       // carried under the arc.
-      const landable = padHeld ? platforms.filter((p) => p !== padPlatform) : platforms
+      const landable = homeward
+        ? platforms.filter((p) => p === padPlatform && !padHeld)
+        : padHeld
+          ? platforms.filter((p) => p !== padPlatform)
+          : platforms
       const landed = integrate(
         body,
-        bounds,
+        seat ? { ...bounds, top: ceiling() } : bounds,
         calm ? 0 : GROUND_BOUNCE,
         dt,
         spot === null ? landable : ledge,
       )
       if (landed.impact > 0) {
+        homeward = false
         squash.velocity -= Math.min(9, landed.impact * 0.011)
+        if (dustOnLanding) {
+          dustOnLanding = false
+          askedPose = 'dust'
+          gestureLeft = 1.1
+        }
         if (landed.on === padPlatform) {
           // Home. The leaf ducks and the water answers; a card, by contrast,
           // gets a flex and a rebound and nothing held — see `pad.ts`.
@@ -1635,6 +2106,8 @@ export function createPet(options: {
           onPad = true
           pad.setLoad(true)
           pad.splash(Math.min(1, landed.impact / 900))
+          dewShake = Math.min(1, landed.impact / 700)
+          dewMoving = true
         } else if (landed.on) {
           const card = landed.on
           leavePad()
@@ -1668,13 +2141,18 @@ export function createPet(options: {
         mode = 'air'
         // Stretch along the direction of travel, and lean into it.
         squashTarget = 1 + Math.min(0.26, Math.abs(body.vy) * 0.00017)
-        tiltTarget = clamp(-body.vx * 0.00042, -0.36, 0.36)
+        // Side-on in a hop, a lean into the velocity is a *pitch*: nose up on
+        // the way up, down on the way down, which is the arc read off the body.
+        tiltTarget =
+          airKind === 'hop' && Math.abs(body.vx) > 40
+            ? clamp(Math.sign(body.vx) * Math.atan2(body.vy, Math.abs(body.vx)) * 0.55, -0.5, 0.5)
+            : clamp(-body.vx * 0.00042, -0.36, 0.36)
       }
     }
 
     // ── dinner
     if (!calm) {
-      if (!fly.active && tonguePhase === null && flyRate > 0 && !menu.shown) {
+      if (!fly.active && tonguePhase === null && flyRate > 0) {
         flyIn -= dt
         if (flyIn <= 0) {
           flyIn = nextFly()
@@ -1698,16 +2176,7 @@ export function createPet(options: {
     if (hunt > 0) hunt -= dt
     if (chewLeft > 0) chewLeft -= dt
 
-    if (menu.open && tonguePhase === null && mode === 'idle' && body.grounded) {
-      // The menu is open: it looks at the item being pointed at, or failing that
-      // at the pointer. Above a fly, for once: it has been asked something.
-      const at = menu.hovered >= 0 ? menu.at(menu.hovered) : { x: gazeX, y: gazeY }
-      const dx = at.x - body.x
-      const dy = at.y - (body.y + MOUTH_UP)
-      yawTarget = clamp(dx * 0.0024, -0.62, 0.62)
-      nodTarget = clamp(-dy * 0.0016, -0.28, 0.3)
-      poseLeft = Math.max(poseLeft, 0.3)
-    } else if (fly.active && tonguePhase === null && mode === 'idle' && body.grounded) {
+    if (fly.active && tonguePhase === null && mode === 'idle' && body.grounded) {
       const dx = fly.x - body.x
       const dy = fly.y - (body.y + MOUTH_UP)
       const away = Math.hypot(dx, dy)
@@ -1930,10 +2399,12 @@ export function createPet(options: {
     // The eye itself never changes shape. That was the bug: scaling the eyeball
     // shrinks the socket, and half-closed it read as a frog with small eyes
     // rather than a frog with its lids down.
-    const shut = clamp(lid.value + 0.47 * sleep.value, 0, 1)
+    const yawnShut = yawnLeft > 0 ? 0.45 * Math.sin((Math.PI * (YAWN - yawnLeft)) / YAWN) : 0
+    const shut = clamp(lid.value + 0.47 * sleep.value + yawnShut, 0, 1)
     for (const hinge of rig.lids) {
       hinge.rotation.x = (shut - 0.5) * Math.PI
-      hinge.scale.setScalar(eyePop)
+      // Full size by the time it reaches the pupil (about a third of the way).
+      hinge.scale.setScalar(eyePop * (LID_PARKED + (1 - LID_PARKED) * clamp(shut * 3, 0, 1)))
     }
     for (const eye of rig.eyes) eye.scale.setScalar(eyePop)
     for (const pupil of rig.pupils) {
@@ -1974,7 +2445,6 @@ export function createPet(options: {
     rig.maw.visible = gape > 0.02
     rig.maw.scale.y = gape
 
-    rig.body.rotation.z = tilt.value
 
     // ── the tongue
     rig.tongue.visible = tonguePhase !== null
@@ -1989,23 +2459,54 @@ export function createPet(options: {
     rig.throat.scale.set(1 + 0.62 * sac, 0.78 + 0.7 * sac, 0.62 + 0.8 * sac)
     rig.throat.position.set(0, 0.315 - 0.06 * sac, 0.235 + 0.085 * sac)
 
-    // Legs. Tucked while sitting, reaching while in the air — a frog in flight
-    // with its feet still folded under it reads as a thrown stone.
-    const flail = Math.max(mode === 'air' || mode === 'held' ? 1 : 0, shock)
-    const swing = Math.sin(now / 1000 * 9) * 0.18 * flail
-    // Sitting under the popover with its feet tucked, looking up at it. It used
-    // to rear onto its hind legs with two stretched arms holding a leaf open —
-    // that went with the leaf. A frog listening to you is a frog sitting still.
-    const up = hold.value
-    for (let i = 0; i < rig.feet.length; i += 1) {
-      const side = i === 0 ? -1 : 1
-      rig.feet[i].rotation.set(flail * (-0.55 + swing * side), 0, 0)
-      rig.feet[i].position.set(side * 0.165, 0.068, 0.3 + flail * 0.07 + up * 0.04)
-      rig.feet[i].scale.set(0.95, 0.52, 1.35)
-      rig.haunches[i].rotation.z = flail * side * 0.28
-      rig.haunches[i].position.set(side * 0.385, 0.215, 0.03)
-    }
+    // ── limbs and which way it faces
+    //
+    // The pose is chosen by what the frog is doing, and every joint runs to it
+    // on a spring of its own (poses.ts), so a change of pose is a movement.
+    // Tucked while sitting, out while in the air — a frog in flight with its
+    // feet still folded under it reads as a thrown stone.
+    // The envelope is held only sitting at home with nothing else to do: a
+    // frog hopping about with it, or reaching for a plant through it, has
+    // forgotten what it was waiting for.
+    envelope.root.visible = holdEnvelope && onPad && mode === 'idle' && !chore && askedPose === null
+    let poseName: PoseName = askedPose ?? (envelope.root.visible ? 'hold' : 'sit')
+    if (mode === 'held') poseName = 'dangle'
+    else if (mode === 'air') poseName = airKind === 'hop' ? 'leap' : airKind === 'fling' ? 'spread' : 'dangle'
+    if (limbs.name !== poseName) limbs.set(poseName)
 
+    // Side-on to jump, in the direction of flight; side-on towards a fly while
+    // the tongue is out and while it chews; facing you otherwise. A hop that is
+    // nearly straight up stays facing you, since it is going nowhere.
+    if (mode === 'air' && airKind === 'hop' && Math.abs(body.vx) > 40) {
+      turnTarget = (Math.sign(body.vx) * Math.PI) / 2
+    } else if (tonguePhase !== null) {
+      turnTarget = (Math.sign(-Math.sin(tongueAim)) || 1) * (Math.PI / 2)
+    } else if (mode !== 'air') {
+      // Reaching for a plant: three-quarters round to it, so the reaching arm
+      // is the one on its side.
+      turnTarget = choreFace === null ? 0 : choreFace * 0.9
+    }
+    if (calm) {
+      turn.value = turnTarget
+      turn.velocity = 0
+      limbs.set(poseName)
+      limbs.snap()
+    } else {
+      advance(turn, turnTarget, 140, 20, dt)
+      limbs.step(dt)
+    }
+    // A cheer for a break nobody asked for: once round, through side and back.
+    const spin = spinLeft > 0 ? 2 * Math.PI * smoothstep(1 - spinLeft / SPIN) : 0
+    rig.turn.rotation.y = turn.value + spin
+    // The lean is a roll in the picture plane, so it is applied *after* the
+    // turn ('ZYX': x, then y, then z): side-on it pitches the frog, front-on
+    // it tips it, and either way it is the lean you see.
+    rig.turn.rotation.z = tilt.value
+    rig.setView(turn.value + spin)
+    rig.applyPose(limbs.now)
+
+    advance(size, seat ? seat.scale : 1, 90, 19, dt)
+    rig.root.scale.setScalar(PET_PX * size.value)
     rig.root.position.set(body.x, body.y, 0)
     puffs.step(dt)
 
@@ -2016,37 +2517,46 @@ export function createPet(options: {
     rig.shadow.scale.set(1.5 * lift, 1.05 * lift, 1)
     rig.shadow.material.opacity = 0.32 * lift
 
-    // ── the menu, if it is out: it rides with the frog, and gives up on its own
-    if (menu.shown) {
-      const centre = menuCentre()
-      menu.follow(centre.x, centre.y)
-      menu.step(dt, now)
-      if (menu.open) {
-        menuIdle += dt
-        if (menuIdle > MENU_LINGER || mode === 'held') closeMenu()
-      }
-      if (menu.hovered >= 0) {
-        const at = menu.at(menu.hovered)
-        const top = window.innerHeight - GROUND_PX - at.y - menu.size * 0.95
-        label.style.transform = `translate3d(${at.x}px, ${top}px, 0) translate(-50%, -100%)`
-      }
-    }
-
-    // ── the grab target follows the frog    // Grown while it stands on its leaf. The two grab targets overlap there,
+    // ── the grab target follows the frog
+    // Grown while it stands on its leaf. The two grab targets overlap there,
     // and a press just off the frog — on its feet, beside its haunch — used to
     // land on the leaf: the leaf went off in the hand and the frog, startled,
     // jumped away, which from outside is exactly "the frog cannot be picked
     // up". Somebody pressing that close to the frog meant the frog.
     const grow = onPad && body.grounded ? Math.round(PET_PX * HIT_GROW_ON_PAD) : 0
-    if (grow !== shownGrow) {
-      shownGrow = grow
-      hit.style.width = `${HIT_W + 2 * grow}px`
-      hit.style.height = `${HIT_H + 2 * grow}px`
+    const plain = Math.abs(turn.value) < 0.12 && limbs.name === 'sit'
+    // Where the head is, for the bubble (architecture 7, "Bong bóng cách
+    // ếch"): measured, because a stretch or a turn moves it, and five times a
+    // second is plenty for something a bubble eases towards.
+    if (now - hitMeasuredAt > 200) {
+      hitMeasuredAt = now
+      measured.setFromObject(rig.turn)
+      headAbove = measured.max.y - body.y
     }
-    const hitW = HIT_W + 2 * grow
-    const hitH = HIT_H + 2 * grow
-    const hitX = body.x - hitW / 2
-    const hitY = window.innerHeight - GROUND_PX - body.y - HIT_H - grow
+    if (plain) {
+      hitBox.l = (-HIT_W / 2) * size.value
+      hitBox.r = (HIT_W / 2) * size.value
+      hitBox.b = 0
+      hitBox.t = HIT_H * size.value
+    } else if (hitMeasuredAt === now) {
+      // The same margin the sitting box has round the drawing.
+      const pad = PET_PX * 0.12
+      hitBox.l = Math.min(-HIT_W * 0.4, measured.min.x - body.x - pad)
+      hitBox.r = Math.max(HIT_W * 0.4, measured.max.x - body.x + pad)
+      hitBox.b = Math.min(0, measured.min.y - body.y - pad)
+      hitBox.t = Math.max(HIT_H * 0.8, measured.max.y - body.y + pad)
+    }
+    const hitW = Math.round(hitBox.r - hitBox.l) + 2 * grow
+    const hitH = Math.round(hitBox.t - hitBox.b) + 2 * grow
+    if (grow !== shownGrow || hitW !== shownW || hitH !== shownH) {
+      shownGrow = grow
+      shownW = hitW
+      shownH = hitH
+      hit.style.width = `${hitW}px`
+      hit.style.height = `${hitH}px`
+    }
+    const hitX = body.x + hitBox.l - grow
+    const hitY = window.innerHeight - GROUND_PX - body.y - hitBox.t - grow
     hit.style.transform = `translate3d(${hitX}px, ${hitY}px, 0)`
     // And the desktop is told, so the patch of screen that takes the mouse
     // instead of letting it through is the patch the frog is standing on.
@@ -2101,6 +2611,11 @@ export function createPet(options: {
       if (pad.shown) host.onPadHit(padLeft, padTop, PAD_R * 2, PAD_RY * 2)
       else host.onPadHit(0, 0, 0, 0)
     }
+    // The plants sway a pixel or two; their boxes need not follow every frame.
+    if (now - sentPlantsAt > (visit ? 100 : 400)) {
+      sentPlantsAt = now
+      sendPlantHits()
+    }
     const perchId = perch?.id ?? null
     if (perchId !== sentPerch) {
       sentPerch = perchId
@@ -2119,7 +2634,8 @@ export function createPet(options: {
       riding || fartIn > 0 || puffs.busy() || pad.busy() || padHeld ||
       fly.active || tonguePhase !== null || chewLeft > 0 || Math.abs(sleep.velocity) > 0.04 ||
       spot !== null || Math.abs(hold.velocity) > 0.01 ||
-      Math.abs(blast.velocity) > 0.05 || Math.abs(smug.value) > 0.01 || menu.busy()
+      Math.abs(blast.velocity) > 0.05 || Math.abs(smug.value) > 0.01 ||
+      chore !== null || visit !== null || dewMoving
     sinceRender += dt
     if (busy || sinceRender >= 1 / 20) {
       sinceRender = 0
@@ -2135,6 +2651,8 @@ export function createPet(options: {
   let sentHitY = Number.POSITIVE_INFINITY
   let sentHitAt = 0
   let shownGrow = 0
+  let shownW = 0
+  let shownH = 0
   let sentSlackX = 0
   let sentSlackY = 0
   // Where the box was last frame, to measure how fast it is going. Started
@@ -2168,13 +2686,14 @@ export function createPet(options: {
       rig.setColors(colors)
       puffs.setColors(colors.puff, colors.line)
       fly.setColors(colors.pupil, colors.puff)
-      menu.setColors(menuColors(colors))
       pad.setColors({
         pad: colors.pad,
         vein: colors.padVein,
         water: colors.water,
         line: colors.line,
       })
+      paints.setColors(colors)
+      beads.setColors({ leaf: colors.pad, eye: colors.eye, line: colors.line })
     },
     setHabits: (fart, fly) => {
       fartRate = RATE[fart]
@@ -2204,6 +2723,31 @@ export function createPet(options: {
 
     stir: (x, y) => stirAt(x, y),
 
+    setCorner: (corner) => {
+      // Mid-chore, Rust's corner is already the one after: let the frog
+      // finish acting it out, and take the real one when it is done.
+      if (chore) return
+      garden.set(corner)
+      sentPlantsAt = 0
+    },
+    playSteps: (steps, at, unprompted, guest) => {
+      if (chore) finishChore(chore)
+      if (!steps.length) {
+        if (guest) startVisit(guest)
+        return
+      }
+      chore = { steps, at, i: 0, phase: 'wait', t: 0, spin: unprompted && !calm, played: false, guest, toward: 1 }
+    },
+    setQuiet: (on) => {
+      quiet = on
+      // A guest does not stay on through a call.
+      if (on && visit) visit.startle()
+    },
+    setFestive: (festive) => {
+      blossom.setShown(festive.blossom)
+      holdEnvelope = festive.envelope
+    },
+
     croak: () => {
       if (mode === 'held') return
       croak(true)
@@ -2211,11 +2755,66 @@ export function createPet(options: {
 
     laugh: () => grin(),
 
-    setMenu: (items) => {
-      menuItems = items
-      // A language changed under an open menu: shut it rather than relabel it.
-      closeMenu()
+    stretch: ({ yawn, small }) => {
+      // On the spot (UX 4): whatever it was looking at, it stops to stretch.
+      askedPose = small ? 'stretchSmall' : 'stretch'
+      gestureLeft = small ? 1.8 : 2.6
+      poseLeft = 0
+      yawnIn = yawn && !small ? 0.5 : 0
+      if (!yawn || small) yawnLeft = 0
+      lastStir = performance.now()
     },
+    perchOn: (next) => {
+      seat = next
+      seatTries = 0
+      seatMissing = 0
+      if (next) {
+        // Off whatever it was doing: a card it was sat on, a pose, a trip home.
+        homeIn = 0
+        cheer = null
+        actionIn = Math.max(actionIn, 8)
+      }
+    },
+    setDrowsy: (level) => {
+      drowsy = clamp(level, 0, 1)
+      drowsyNodIn = drowsy > 0 ? rand(3, 8) : rand(20, 40)
+    },
+    release: (home) => {
+      seat = null
+      drowsy = 0
+      if (home && spot === null && !dragging) goHome()
+    },
+    celebrate: (kind) => {
+      seat = null
+      drowsy = 0
+      if (!onPad && pad.shown && spot === null && !dragging && goHome()) {
+        cheer = { kind, left: 5 }
+      } else {
+        cheerNow(kind)
+      }
+    },
+    beckon: () => {
+      if (calm || dragging) return
+      const edge = body.x > window.innerWidth / 2 ? 1 : -1
+      look(edge * 0.5, 2.6)
+      for (const at of [0, 450, 900]) window.setTimeout(() => (squash.velocity -= 3), at)
+    },
+    dust: () => {
+      if (body.grounded && mode === 'idle') {
+        askedPose = 'dust'
+        gestureLeft = 1.1
+      } else dustOnLanding = true
+    },
+    talk: (pitch) => {
+      babble = 0.5 + 0.15 * Math.random()
+      if (sound) playChirp(pitch)
+    },
+    headTop: () => ({
+      x: body.x,
+      y: window.innerHeight - GROUND_PX - body.y - headAbove,
+      feet: window.innerHeight - GROUND_PX - body.y,
+      flying: mode !== 'idle' || !body.grounded,
+    }),
 
     goHome: () => {
       if (mode === 'held') return
@@ -2224,16 +2823,44 @@ export function createPet(options: {
       goHome()
     },
 
+    reseat: () => {
+      // A monitor change arrives as two area changes a second apart (the
+      // scale is only known once the overlay is on the new screen): one fade.
+      if (mode === 'held' || performance.now() - reseatAt < 1600) return
+      reseatAt = performance.now()
+      canvas.style.transition = 'opacity 180ms ease-out'
+      canvas.style.opacity = '0'
+      window.setTimeout(() => {
+        perch = null
+        host.onPerch(null)
+        resize()
+        body.vx = 0
+        body.vy = 0
+        body.grounded = true
+        mode = 'idle'
+        if (pondFits()) {
+          padDx = 0
+          onPad = true
+          pad.setLoad(true)
+          body.x = pad.x
+          body.y = pad.surfaceY()
+        } else {
+          body.x = Math.max(96, window.innerWidth - 96)
+          body.y = 0
+        }
+        canvas.style.transition = 'opacity 260ms ease-in'
+        canvas.style.opacity = '1'
+      }, 200)
+    },
+
     dispose() {
       cancelAnimationFrame(frame)
       dent?.dispose()
       window.removeEventListener('resize', resize)
       document.removeEventListener('visibilitychange', visibility)
       hit.removeEventListener('pointerdown', onDown)
-      hit.removeEventListener('contextmenu', onContext)
-      closeMenu()
-      label.remove()
-      menu.dispose()
+      hit.removeEventListener('pointerenter', onEnter)
+      hit.removeEventListener('pointerleave', onLeave)
       padHit.removeEventListener('pointerdown', onPadDown)
       if (padHeld) endPadDrag()
       padHit.remove()
@@ -2248,6 +2875,16 @@ export function createPet(options: {
       host.onPerch(null)
       rig.dispose()
       puffs.dispose()
+      visit?.dispose()
+      garden.dispose()
+      blossom.dispose()
+      envelope.dispose()
+      beads.dispose()
+      paints.dispose()
+      for (const el of plantHits) el.remove()
+      guestHit.remove()
+      for (const name of sentRegions.keys()) host.onRegion?.(name, 0, 0, 0, 0)
+      host.onCaption?.(null)
       pad.dispose()
       fly.dispose()
       renderer.dispose()

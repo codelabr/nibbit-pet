@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "누르고 있으면 힘을 모으고, 떼면 뛰어요."
+  ],
+  "game.invite": [
+    "같이 강에서 연잎 점프할래요?"
+  ],
+  "game.record": [
+    "여기에 말뚝을 꽂을게요. {pads}장!"
+  ],
+  "game.tired": [
+    "다리가 지쳤어요. 다음 휴식 때 또 뛰어요!"
+  ],
+  "hello1": [
+    "개굴개굴! 여기서 같이 일해도 돼요?"
+  ],
+  "hello2": [
+    "뭘 치는지는 전혀 몰라요, 약속해요. 얼마나 오래 앉아 있었는지만 세고 있어요."
+  ],
+  "hover.bud": [
+    "이 꽃봉오리는 {when}에 올라왔어요. 몇 번만 더 쉬면 필 거예요."
+  ],
+  "hover.clump": [
+    "이 포기는 {month}에 모은 연씨 {seeds}개에서 자랐어요."
+  ],
+  "hover.clump.tet": [
+    "{year}년 설날 연꽃"
+  ],
+  "hover.guest.butterfly": [
+    "이 나비는 {week} 주에 왔어요. 자리를 {minutes}분이나 비웠던 주예요."
+  ],
+  "hover.guest.dragonfly": [
+    "이 잠자리는 {week} 주에 왔어요. 스스로 {count}번이나 일어났던 주예요."
+  ],
+  "hover.guest.firefly": [
+    "이 반딧불이는 {week} 주에 왔어요. 늦은 오후에도 잊지 않고 쉬었던 주예요."
+  ],
+  "hover.guest.fish": [
+    "이 물고기는 {week} 주에 왔어요. {days}일이나 잊지 않고 쉬었던 주예요."
+  ],
+  "hover.guest.heron": [
+    "백로는 우리가 만난 지 딱 1년 되는 날 왔어요."
+  ],
+  "hover.guest.heron.back": [
+    "백로가 돌아왔어요! 우리 만난 지 벌써 {years}년이에요."
+  ],
+  "hover.guest.kingfisher": [
+    "물총새는 딱 500번째 휴식 때 왔어요."
+  ],
+  "hover.guest.snail": [
+    "이 달팽이는 {week} 주에 왔어요. 오전에도 오후에도 쉬었던 주예요."
+  ],
+  "hover.guest.tadpole": [
+    "이 올챙이는 {week} 주에 왔어요. 같이 크는 걸 지켜봐요.",
+    "이 아기 개구리는 {week} 주엔 올챙이였어요. 많이 컸죠!"
+  ],
+  "hover.guest.turtle": [
+    "거북이는 딱 100번째 휴식 때 왔어요."
+  ],
+  "hover.idle": [
+    "별일 없어요. 그냥 옆에 있는 거예요."
+  ],
+  "hover.lotus": [
+    "이 꽃은 {when}에 폈어요. {minutes}분 쉬는 동안에요.",
+    "{When}, {minutes}분 자리를 비웠다가 돌아오니 이게 있었죠."
+  ],
+  "hover.pod": [
+    "이 꽃은 {when}에 씨를 맺었어요. 씨는 벌써 따 뒀어요."
+  ],
+  "hover.pole": [
+    "이 말뚝은 {when}에 꽂았어요. 출발점에서 {pads}장."
+  ],
+  "hover.sitting": [
+    "벌써 {minutes}분째 앉아 있어요. 자, 잠깐 일어날까요?"
+  ],
+  "hover.year": [
+    "{year}년의 우리 연못이에요."
+  ],
+  "move.long": [
+    "꽤 오래 앉아 있었어요. 일어나서 다리 좀 펴 볼까요?"
+  ],
+  "move.short": [
+    "또 오래 앉아 있었네요. 1분만 일어날까요?",
+    "기지개 한번 켤까요?",
+    "조금 걸어 봐요, 다리가 고마워할 거예요.",
+    "또 한참 됐죠?"
+  ],
+  "newyear.end": [
+    "정말 멋진 한 해였어요. 올해도 계속 심어요!"
+  ],
+  "newyear.greet": [
+    "새해 복 많이 받으세요! 우리 연못의 한 해를 같이 돌아볼까요?"
+  ],
+  "perch.long": [
+    "일어날 때까지 여기 앉아 있을게요, 알았죠?",
+    "안 움직이면 저도 안 움직여요.",
+    "바로 여기서 기다릴게요. 일어나면 집에 갈게요."
+  ],
+  "pond.close": [
+    "Esc로 돌아가기"
+  ],
+  "pond.guest": [
+    "우리 연못에 새 손님이 왔어요!"
+  ],
+  "pond.hint": [
+    "연못 전체를 보고 싶어요? 연잎을 더블클릭해 보세요."
+  ],
+  "pond.rewind": [
+    "돌아보기"
+  ],
+  "pond.seeds": [
+    "{month}에 모은 연씨예요. 어디에 심을까요?"
+  ],
+  "quiet.call": [
+    "누구랑 이야기 중이에요? 기다릴게요."
+  ],
+  "quiet.focus": [
+    "조용한 시간이 필요해요? 기다릴게요."
+  ],
+  "quiet.media": [
+    "뭐 보고 있어요? 같이 봐도 돼요?"
+  ],
+  "quiet.snoozed": [
+    "잠깐 눈 좀 붙일게요. {time}에 봐요!"
+  ],
+  "quiet.warmup": [
+    "하던 일 계속해요. 이따 알려 줄게요."
+  ],
+  "reward.harvest": [
+    "씨가 맺혔어요! 연씨 +{seeds}"
+  ],
+  "reward.prompted": [
+    "좀 나아졌어요? 휴식 +1",
+    "앗, 돌아왔네요! 휴식 +1",
+    "연못이 조금 더 자랐어요! 휴식 +1",
+    "휴식 +1"
+  ],
+  "reward.unprompted": [
+    "말 걸 틈도 없었어요! 휴식 +1",
+    "알아서 일어났네요! 휴식 +1",
+    "선수 쳤네요! 휴식 +1",
+    "대단해요, 알림도 필요 없었네요! 휴식 +1"
+  ],
+  "settings.hop": [
+    "연잎 점프 초대"
+  ],
+  "settings.hop.about": [
+    "휴식할 때마다 개구리가 강에서 2분 놀자고 해요."
+  ],
+  "settings.tet": [
+    "설날"
+  ],
+  "settings.tet.about": [
+    "설날에는 연못에 꽃가지와 세뱃돈이 나와요."
+  ],
+  "settings.tet.byLanguage": [
+    "켜짐 · 앱 언어: {language}"
+  ],
+  "settings.tet.byRegion": [
+    "켜짐 · 컴퓨터 지역: {region}",
+    "꺼짐 · 컴퓨터 지역: {region}"
+  ],
+  "settings.tet.modes": [
+    "자동 · 켜기 · 끄기"
+  ],
+  "settings.update": [
+    "자동 업데이트"
+  ],
+  "settings.update.move": [
+    "업데이트를 받으려면 앱을 {folder} 폴더로 옮겨 주세요."
+  ],
+  "settings.version": [
+    "버전 {version}"
+  ],
+  "snooze": [
+    "아야! 알았어요, 알았어요, 조금 더 기다릴게요.",
+    "네네, 그럼 이따가요.",
+    "좋아요, 몇 분만 더요."
+  ],
+  "tet.greet": [
+    "설날이에요! 세뱃돈을 준비했어요. 연못을 열어서 받아 가세요."
+  ],
+  "tet.seed": [
+    "세뱃돈 봉투 안에 설날 연씨가 한 알 있어요. 어디에 심을까요?"
+  ],
+  "tray.pond": [
+    "연못 보러 가기"
+  ],
+  "tray.quiet": [
+    "1시간 조용히"
+  ],
+  "tray.wake": [
+    "개구리 깨우기 ({minutes}분 남음)"
+  ],
+  "when": [
+    "오늘 {time}",
+    "어제 {time}",
+    "{weekday} {time}"
+  ]
+}

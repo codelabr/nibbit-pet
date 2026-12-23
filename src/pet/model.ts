@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { LiveArm, LiveLeg, LivePose, V3 } from './poses'
 
 /**
  * The frog, built out of spheres.
@@ -22,7 +23,7 @@ import * as THREE from 'three'
  * literally the outline's width on screen.
  */
 
-const OUTLINE_PX = 2.1
+export const OUTLINE_PX = 2.1
 
 /**
  * Where the mouth's pivot sits at rest.
@@ -64,10 +65,44 @@ const TORSO_B = 0.46 * 0.94
 const TORSO_C = 0.46 * 0.97
 const TORSO_Y = 0.44
 
-/** Where the torso's front surface is at (x, y), `out` pixels proud of it. */
+/**
+ * The snout: a flat block pushed forward out of the face.
+ *
+ * Seen from the front it lies inside the torso's outline, so the frog that faces
+ * you is the frog it always was. Turned side-on it is what makes a round body
+ * read as a frog's head rather than a ball with eyes — the one thing the old
+ * frog had no answer to, because it had never been seen from the side.
+ */
+const SNOUT_Y = 0.555
+const SNOUT_Z = 0.27
+const SNOUT_A = 0.2
+const SNOUT_B = 0.16
+const SNOUT_C = 0.29
+
+/**
+ * Where the face's front surface is at (x, y), `out` proud of it: the torso or
+ * the snout, whichever stands further forward. Everything on the face is placed
+ * against this, so the mouth sits on the snout where the snout is and on the
+ * torso beyond it, and nothing on the face is ever inside either.
+ */
 function faceZ(x: number, y: number, out = 0.014): number {
   const inside = 1 - (x / TORSO_A) ** 2 - ((y - TORSO_Y) / TORSO_B) ** 2
-  return TORSO_C * Math.sqrt(Math.max(0, inside)) + out
+  const torso = TORSO_C * Math.sqrt(Math.max(0, inside))
+  const inSnout = 1 - (x / SNOUT_A) ** 2 - ((y - SNOUT_Y) / SNOUT_B) ** 2
+  const snout = inSnout > 0 ? SNOUT_Z + SNOUT_C * Math.sqrt(inSnout) : -Infinity
+  return Math.max(torso, snout) + out
+}
+
+/** The torso's surface at (y, z) on the frog's left flank, `out` proud of it. */
+function flankX(y: number, z: number, out = 0): number {
+  const inside = 1 - ((y - TORSO_Y) / TORSO_B) ** 2 - (z / TORSO_C) ** 2
+  return TORSO_A * Math.sqrt(Math.max(0, inside)) + out
+}
+
+/** The same on the back, behind the frog. */
+function backZ(x: number, y: number, out = 0.014): number {
+  const inside = 1 - (x / TORSO_A) ** 2 - ((y - TORSO_Y) / TORSO_B) ** 2
+  return -(TORSO_C * Math.sqrt(Math.max(0, inside)) + out)
 }
 
 export interface PetColors {
@@ -84,13 +119,46 @@ export interface PetColors {
   pad: string
   padVein: string
   water: string
-  /** And the brush strokes of the right-click menu (`menu.ts`). */
-  stroke: string
 }
+
+/**
+ * A limb, as the meshes that draw it.
+ *
+ * Every piece is a direct child of `body` and is placed from the pose's points
+ * each frame — no bone hierarchy, so there is no chain of rotations to unpick:
+ * a sphere at each joint, a tapered tube between each pair, and the hand or
+ * foot as a group set on the end. The pieces overlap at the joints, and since
+ * each carries its own outline and the outlines lose to any skin in front of
+ * them, the whole limb draws as one silhouette with one line round it.
+ */
+interface Limb {
+  joints: THREE.Mesh[]
+  tubes: THREE.Mesh[]
+  end: THREE.Group
+  /** The toes or fingers, positioned inside `end`. */
+  digits: THREE.Object3D[]
+  web?: THREE.Object3D
+}
+
+/**
+ * How big a lid is while it is parked behind the eye, as a share of its full
+ * size: small enough to be inside the eye (0.195 against 0.205), so parked it
+ * is nowhere. Full size it would ring the back of the eye with skin, which
+ * from the side is a grey half-moon on a white eye. It has to be full size
+ * only on its way over the front, to clear the pupil, and grows to it in the
+ * first third of a blink.
+ */
+export const LID_PARKED = 0.78
 
 /** Everything the animator is allowed to move. */
 export interface FrogRig {
   root: THREE.Group
+  /**
+   * The whole frog turned about the vertical: 0 faces you, ±π/2 is side-on
+   * (positive faces right), π is its back. Turned here and not on `root`,
+   * because `root` also carries the shadow, which is round and does not turn.
+   */
+  turn: THREE.Group
   body: THREE.Group
   head: THREE.Group
   eyes: THREE.Object3D[]
@@ -137,9 +205,16 @@ export interface FrogRig {
   tongue: THREE.Object3D
   tongueShaft: THREE.Object3D
   tongueTip: THREE.Object3D
-  haunches: THREE.Object3D[]
-  feet: THREE.Object3D[]
   shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
+  /** Put the four limbs where a pose (or a pose spring, mid-way) says. */
+  applyPose: (pose: LivePose) => void
+  /**
+   * Tell the drawing which way it is turned, so parts that only make sense from
+   * one side can come and go: the eardrums and the mouth's run back along the
+   * cheek are side-view parts, and seen face-on they would be slivers at the
+   * edge of the body or a smile twice as wide.
+   */
+  setView: (yaw: number) => void
   setColors: (colors: PetColors) => void
   dispose: () => void
 }
@@ -228,8 +303,12 @@ export function buildFrog(colors: PetColors): FrogRig {
   }
 
   const root = new THREE.Group()
+  const turn = new THREE.Group()
+  // The turn first, then the lean in the picture plane (see pet.ts).
+  turn.rotation.order = 'ZYX'
   const body = new THREE.Group()
-  root.add(body)
+  root.add(turn)
+  turn.add(body)
 
   // The torso is the frog: head and body are one blob, the way they are in the
   // reference sticker. Everything else is a bump on it.
@@ -238,24 +317,13 @@ export function buildFrog(colors: PetColors): FrogRig {
   torso.position.y = 0.44
   body.add(torso)
 
-  // Haunches. Slightly proud of the torso so the outline draws a seam where
-  // they meet, which is the line the sticker has.
-  const haunches = [-1, 1].map((side) => {
-    const mesh = part(new THREE.SphereGeometry(0.235, 24, 18), skin)
-    mesh.scale.set(0.92, 0.86, 1.02)
-    mesh.position.set(side * 0.385, 0.215, 0.03)
-    body.add(mesh)
-    return mesh
-  })
+  /** Spots and ridges: drawn on the torso, so they go where the torso goes. */
+  const marks: THREE.Object3D[] = []
 
-  // Front feet, splayed forward.
-  const feet = [-1, 1].map((side) => {
-    const mesh = part(new THREE.SphereGeometry(0.135, 20, 14), skin)
-    mesh.scale.set(0.95, 0.52, 1.35)
-    mesh.position.set(side * 0.165, 0.068, 0.3)
-    body.add(mesh)
-    return mesh
-  })
+  const snout = part(new THREE.SphereGeometry(1, 32, 20), skin)
+  snout.scale.set(SNOUT_A, SNOUT_B, SNOUT_C)
+  snout.position.set(0, SNOUT_Y, SNOUT_Z)
+  body.add(snout)
 
   // The throat sac sits *inside* the torso at rest, so it costs nothing until
   // it inflates past the surface — at which point its outline comes with it.
@@ -266,6 +334,8 @@ export function buildFrog(colors: PetColors): FrogRig {
 
   // The face rides in its own group whose origin is the torso's centre, so a
   // yaw orbits the eyes around the blob instead of sliding them across it.
+  const sockets: THREE.Object3D[] = []
+  const gazes: THREE.Object3D[] = []
   const head = new THREE.Group()
   head.position.y = 0.44
   body.add(head)
@@ -284,10 +354,36 @@ export function buildFrog(colors: PetColors): FrogRig {
     //
     // Proud of the eyeball, and it has to be: sunk inside an opaque sphere it
     // is simply not there, which is what two blank white eyes looked like.
+    //
+    // It hangs in a pivot at the eye's centre, with the lid, so that a frog
+    // turned side-on can roll its eye towards you: a frog's eyes are on the
+    // sides of its head, and a profile with the pupil reduced to a sliver on
+    // the far edge of a white ball reads as a frog with no eyes at all.
+    const gaze = new THREE.Group()
+    gaze.position.set(side * 0.235, 0.42, 0.085)
+    head.add(gaze)
+    gazes.push(gaze)
     const dot = new THREE.Mesh(track(new THREE.SphereGeometry(0.093, 18, 14)), pupil)
-    dot.position.set(side * 0.235, 0.425, 0.235)
-    head.add(dot)
+    dot.position.set(0, 0.005, 0.15)
+    gaze.add(dot)
     pupils.push(dot)
+
+    // The back of the eye, in skin: what a frog's eye looks like from behind
+    // is a bump on its head, not a second eye looking the other way. Turned
+    // to the back and in towards the middle, so from the side it is behind the
+    // eye and the eye reads whole; from behind it covers nearly all of it.
+    // (Shown only from behind: see setView.)
+    const socket = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.212, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2)),
+      skin,
+    )
+    socket.position.set(side * 0.235, 0.42, 0.085)
+    socket.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0),
+      new THREE.Vector3(-side * 0.3, 0.15, -0.94).normalize(),
+    )
+    head.add(socket)
+    sockets.push(socket)
 
     // The lid: a cap on a sphere larger than the eye, hung in a pivot at the
     // eye's own centre.
@@ -301,14 +397,14 @@ export function buildFrog(colors: PetColors): FrogRig {
     // even wide open, and the eye already draws its own circle. The edge where
     // skin crosses eye-white is the lid line, and it needs no help.
     const hinge = new THREE.Group()
-    hinge.position.set(side * 0.235, 0.42, 0.085)
-    head.add(hinge)
+    gaze.add(hinge)
     const cap = new THREE.Mesh(
       track(new THREE.SphereGeometry(0.25, 24, 14, 0, Math.PI * 2, 0, Math.PI / 2)),
       skin,
     )
     hinge.add(cap)
     hinge.rotation.x = -Math.PI / 2
+    hinge.scale.setScalar(LID_PARKED)
     lids.push(hinge)
   }
 
@@ -329,6 +425,7 @@ export function buildFrog(colors: PetColors): FrogRig {
     const y = 0.6 + 0.075 * t * t
     smile.push(new THREE.Vector3(x, y - MOUTH_Y, faceZ(x, y, 0.004)))
   }
+  const nostrils: THREE.Object3D[] = []
   const mouth = new THREE.Group()
   mouth.position.set(0, MOUTH_Y, 0)
   mouth.add(
@@ -391,6 +488,7 @@ export function buildFrog(colors: PetColors): FrogRig {
     nostril.position.set(x, y, faceZ(x, y, -0.004))
     nostril.scale.set(1, 0.8, 0.6)
     body.add(nostril)
+    nostrils.push(nostril)
   }
 
   // The tongue. Points straight up at rest and is aimed by rotating the group,
@@ -422,6 +520,344 @@ export function buildFrog(colors: PetColors): FrogRig {
     spot.position.set(x, y, faceZ(x, y, -0.012))
     spot.scale.set(1, 1, 0.45)
     body.add(spot)
+    marks.push(spot)
+  }
+
+  // ── the side and the back
+  //
+  // Eardrums: a flat disc behind each eye, the frog's most recognisable mark
+  // from the side. A thin ring of ink rather than the 2.1px outline, which on
+  // something this small would be most of it.
+  const puffSkin = new THREE.MeshToonMaterial({ gradientMap: ramp })
+  const thinOutline = outlineMaterial(lineColor)
+  thinOutline.uniforms.uThickness.value = 1.1
+  const eardrums = [-1, 1].map((side) => {
+    const geometry = track(new THREE.SphereGeometry(1, 16, 12))
+    const disc = new THREE.Mesh(geometry, puffSkin)
+    disc.add(new THREE.Mesh(geometry, thinOutline))
+    const y = 0.64
+    const z = 0.1
+    disc.position.set(side * flankX(y, z, -0.012), y, z)
+    disc.scale.set(0.022, 0.068, 0.068)
+    disc.visible = false
+    body.add(disc)
+    return disc
+  })
+
+  // The mouth carried back along each cheek from the corner of the smile, so
+  // a frog in profile still has a mouth. Seen from the front it would be a
+  // smile twice as wide, so it only shows once the frog has turned.
+  const cheeks = [-1, 1].map((side) => {
+    const points: THREE.Vector3[] = []
+    for (let i = 0; i <= 8; i += 1) {
+      const t = i / 8
+      const y = 0.672 - 0.03 * t
+      // Round the corner from the face onto the flank.
+      const x = side * (0.2 + 0.2 * Math.sin((t * Math.PI) / 2))
+      const z = Math.max(faceZ(x, y, 0.004), 0.04)
+      points.push(new THREE.Vector3(x, y, z * (1 - 0.65 * t)))
+    }
+    for (const point of points) {
+      // Keep it on the skin all the way round: project onto the flank where
+      // the face formula no longer reaches.
+      if (Math.abs(point.x) > 0.3) point.x = side * flankX(point.y, point.z, 0.004)
+    }
+    const mesh = new THREE.Mesh(
+      track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 16, 0.019, 6, false)),
+      line,
+    )
+    mesh.visible = false
+    body.add(mesh)
+    return mesh
+  })
+
+  // The back: two ridges down it and more spots than the front shows. The
+  // backs of the eyes are already skin, since that is where the lids park.
+  for (const side of [-1, 1]) {
+    const points: THREE.Vector3[] = []
+    for (let i = 0; i <= 8; i += 1) {
+      const y = 0.76 - 0.5 * (i / 8)
+      const x = side * (0.18 + 0.06 * Math.sin((i / 8) * Math.PI))
+      points.push(new THREE.Vector3(x, y, backZ(x, y, 0.004)))
+    }
+    const ridge = new THREE.Mesh(
+      track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 16, 0.013, 6, false)),
+      spotSkin,
+    )
+    body.add(ridge)
+    marks.push(ridge)
+  }
+  const backSpots: [number, number, number][] = [
+    [-0.1, 0.6, 0.05],
+    [0.12, 0.48, 0.06],
+    [-0.06, 0.34, 0.042],
+    [0.26, 0.66, 0.036],
+    [-0.3, 0.52, 0.038],
+    [0.04, 0.74, 0.034],
+  ]
+  for (const [x, y, radius] of backSpots) {
+    const spot = new THREE.Mesh(track(new THREE.SphereGeometry(radius, 12, 10)), spotSkin)
+    spot.position.set(x, y, backZ(x, y, -0.012))
+    spot.scale.set(1, 1, 0.45)
+    body.add(spot)
+    marks.push(spot)
+  }
+
+  // ── limbs
+  //
+  // One unit sphere and one tapered tube per *ratio* are shared by every piece
+  // that uses them; each mesh is sized by its scale. Radii are cast.py's,
+  // divided by a hundred.
+  const sphere = track(new THREE.SphereGeometry(1, 18, 12))
+  const tubeCache = new Map<number, THREE.CylinderGeometry>()
+  /** A tube with base radius 1 and top radius `ratio`, base at y=0, top at y=1. */
+  const tubeOf = (ratio: number) => {
+    const key = Math.round(ratio * 100)
+    let geometry = tubeCache.get(key)
+    if (!geometry) {
+      geometry = track(new THREE.CylinderGeometry(key / 100, 1, 1, 16, 1, true))
+      geometry.translate(0, 0.5, 0)
+      tubeCache.set(key, geometry)
+    }
+    return geometry
+  }
+  const ball = (r: number) => {
+    const mesh = part(sphere, skin)
+    mesh.scale.setScalar(r)
+    body.add(mesh)
+    return mesh
+  }
+  const tube = (ratio: number, parent: THREE.Object3D = body) => {
+    const mesh = part(tubeOf(ratio), skin)
+    parent.add(mesh)
+    return mesh
+  }
+
+  const UP = new THREE.Vector3(0, 1, 0)
+  const from = new THREE.Vector3()
+  const span = new THREE.Vector3()
+  /** Run a tube from p to q, `r` thick at p. */
+  const lay = (mesh: THREE.Object3D, p: V3, q: V3, r: number) => {
+    from.set(p[0], p[1], p[2])
+    span.set(q[0] - p[0], q[1] - p[1], q[2] - p[2])
+    const length = span.length() || 1e-4
+    mesh.position.copy(from)
+    mesh.quaternion.setFromUnitVectors(UP, span.divideScalar(length))
+    mesh.scale.set(r, length, r)
+  }
+
+  const handFrame = new THREE.Matrix4()
+  const axisX = new THREE.Vector3()
+  const axisY = new THREE.Vector3()
+  const axisZ = new THREE.Vector3()
+  /** Point a hand or a foot: its +y along `dir`, its +z out of the palm or sole. */
+  const aim = (group: THREE.Group, at: V3, dir: V3, face: V3, side: number) => {
+    axisY.set(dir[0], dir[1], dir[2]).normalize()
+    axisZ.set(face[0], face[1], face[2])
+    axisZ.addScaledVector(axisY, -axisZ.dot(axisY))
+    if (axisZ.lengthSq() < 1e-6) axisZ.set(0, 0, 1)
+    axisZ.normalize()
+    // Mirrored for the right hand: the long toe and the thumb side stay on the
+    // same side of the frog rather than the same side of the screen.
+    axisX.crossVectors(axisY, axisZ).multiplyScalar(side)
+    if (side < 0) axisZ.negate()
+    handFrame.makeBasis(axisX, axisY, axisZ)
+    group.quaternion.setFromRotationMatrix(handFrame)
+    group.position.set(at[0], at[1], at[2])
+  }
+
+  /** A digit: a slender tube and a round tip, in skin with no ink of its own. */
+  const digit = (length: number, r: number) => {
+    const g = new THREE.Group()
+    const shaft = new THREE.Mesh(tubeOf(0.8), skin)
+    shaft.scale.set(r, length, r)
+    g.add(shaft)
+    const tip = new THREE.Mesh(sphere, skin)
+    tip.scale.setScalar(r * 1.25)
+    tip.position.y = length
+    g.add(tip)
+    return g
+  }
+
+  // A hand: a palm and four short fingers fanned from its far end. The palm
+  // *is* the old front foot, size for size, so a hand laid flat on the ground
+  // is the foot the frog always had; the fingers fold away under it.
+  //
+  // Fingers and toes carry no outline (the drawings' rule: small things carry
+  // no ink). At 72px a finger is three pixels, and a ring of ink round the end
+  // of one pointing at you is a button, not a finger.
+  const FINGERS: [number, number][] = [
+    [-52, 0.06],
+    [-17, 0.08],
+    [17, 0.078],
+    [52, 0.058],
+  ]
+  const makeHand = () => {
+    const end = new THREE.Group()
+    body.add(end)
+    const palm = part(sphere, skin)
+    palm.scale.set(0.122, 0.17, 0.068)
+    palm.position.set(0, 0.06, 0)
+    end.add(palm)
+    const digits: THREE.Object3D[] = []
+    for (const [angle, length] of FINGERS) {
+      const a = (angle * Math.PI) / 180
+      const finger = digit(length, 0.02)
+      finger.position.set(Math.sin(a) * 0.07, 0.06 + Math.cos(a) * 0.13, 0)
+      finger.rotation.z = -a
+      end.add(finger)
+      digits.push(finger)
+    }
+    return { end, digits }
+  }
+
+  // A foot: the long foot and five webbed toes, the fourth the longest, and the
+  // web between them a flat fill with no outline (small things carry no ink).
+  const TOES: [number, number][] = [
+    [-34, 0.07],
+    [-17, 0.1],
+    [0, 0.13],
+    [17, 0.17],
+    [34, 0.12],
+  ]
+  const webShape = new THREE.Shape()
+  webShape.moveTo(0, 0)
+  TOES.forEach(([angle, length], i) => {
+    const a = (angle * Math.PI) / 180
+    const x = Math.sin(a) * length * 0.72
+    const y = Math.cos(a) * length * 0.72
+    if (i === 0) webShape.lineTo(x, y)
+    else {
+      const [pa, pl] = TOES[i - 1]
+      const mid = (((pa + angle) / 2) * Math.PI) / 180
+      const ml = ((pl + length) / 2) * 0.72 * 0.62
+      webShape.quadraticCurveTo(Math.sin(mid) * ml, Math.cos(mid) * ml, x, y)
+    }
+  })
+  webShape.lineTo(0, 0)
+  const webGeometry = track(new THREE.ShapeGeometry(webShape))
+  const makeFoot = () => {
+    const end = new THREE.Group()
+    body.add(end)
+    const digits: THREE.Object3D[] = []
+    for (const [, length] of TOES) {
+      const toe = digit(length, 0.018)
+      end.add(toe)
+      digits.push(toe)
+    }
+    const web = new THREE.Mesh(webGeometry, puffSkin)
+    web.material.side = THREE.DoubleSide
+    end.add(web)
+    return { end, digits, web }
+  }
+
+  const arms: Limb[] = [0, 1].map(() => {
+    const joints = [ball(0.066), ball(0.054), ball(0.042)]
+    const tubes = [tube(0.82), tube(0.78)]
+    const { end, digits } = makeHand()
+    return { joints, tubes, end, digits }
+  })
+  const legs: Limb[] = [0, 1].map(() => {
+    // Hip, knee, ankle, ball of the foot.
+    const joints = [ball(0.2), ball(0.12), ball(0.048), ball(0.036)]
+    const tubes = [tube(0.62), tube(0.65), tube(0.78)]
+    const { end, digits, web } = makeFoot()
+    return { joints, tubes, end, digits, web }
+  })
+
+  const placeArm = (limb: Limb, a: LiveArm, side: number) => {
+    limb.joints[0].position.set(a.shoulder[0], a.shoulder[1], a.shoulder[2])
+    limb.joints[1].position.set(a.elbow[0], a.elbow[1], a.elbow[2])
+    limb.joints[2].position.set(a.wrist[0], a.wrist[1], a.wrist[2])
+    lay(limb.tubes[0], a.shoulder, a.elbow, 0.066)
+    lay(limb.tubes[1], a.elbow, a.wrist, 0.054)
+    aim(limb.end, a.wrist, a.hand, a.palm, side)
+    const out = Math.max(0, Math.min(1, a.fingers))
+    for (const finger of limb.digits) {
+      finger.visible = out > 0.05
+      finger.scale.setScalar(out)
+    }
+  }
+
+  const placeLeg = (limb: Limb, l: LiveLeg, side: number) => {
+    const thigh = l.thigh
+    const knee = thigh * 0.62
+    limb.joints[0].position.set(l.hip[0], l.hip[1], l.hip[2])
+    // A touch flatter than round, which is the haunch's shape: sat on, its
+    // bottom clears the ground by the same pixel the old haunch did.
+    limb.joints[0].scale.set(thigh, thigh * 0.94, thigh)
+    limb.joints[1].position.set(l.knee[0], l.knee[1], l.knee[2])
+    limb.joints[1].scale.setScalar(Math.max(knee, 0.074))
+    limb.joints[2].position.set(l.ankle[0], l.ankle[1], l.ankle[2])
+    limb.joints[3].position.set(l.ball[0], l.ball[1], l.ball[2])
+    lay(limb.tubes[0], l.hip, l.knee, thigh)
+    lay(limb.tubes[1], l.knee, l.ankle, 0.074)
+    lay(limb.tubes[2], l.ankle, l.ball, 0.046)
+    // The sole faces down unless the foot is pointing down, when it faces back.
+    const down: V3 = Math.abs(l.toe[1]) > 0.7 ? [0, 0, -1] : [0, -1, 0]
+    aim(limb.end, l.ball, l.toe, down, side)
+    // A resting foot draws its toes in as well as together.
+    const reach = 0.55 + 0.45 * l.spread
+    TOES.forEach(([angle], i) => {
+      limb.digits[i].rotation.z = -(angle * Math.PI * l.spread) / 180
+      limb.digits[i].scale.set(1, reach, 1)
+    })
+    if (limb.web) limb.web.scale.set(Math.max(0.2, l.spread), 1, 1)
+  }
+
+  const applyPose = (pose: LivePose) => {
+    placeArm(arms[0], pose.arms[0], 1)
+    placeArm(arms[1], pose.arms[1], -1)
+    placeLeg(legs[0], pose.legs[0], 1)
+    placeLeg(legs[1], pose.legs[1], -1)
+  }
+
+  // ── the turn
+  //
+  // The drawings are not one solid: from the front the frog is a tall round
+  // blob with its eyes on top, from the side a long low body with the head
+  // pushed forward. No single shape is both, and the frog that is drawn is the
+  // frog people will recognise, so the model leans towards whichever view it
+  // is closest to: the body goes long and low, and everything on the face
+  // goes forward with the head. Under an orthographic camera nobody can see a
+  // frog change shape as it turns; they see one that looks right at both ends.
+  const fore = new THREE.Group()
+  body.add(fore)
+  for (const o of [snout, head, mouth, ...nostrils, ...cheeks, ...eardrums]) fore.attach(o)
+  // The torso and what is drawn on it, scaled together about the torso's
+  // centre; scaling the torso alone left the spots and ridges floating off a
+  // surface that had moved out from under them.
+  const shell = new THREE.Group()
+  shell.position.y = TORSO_Y
+  body.add(shell)
+  for (const o of [torso, ...marks]) shell.attach(o)
+  const SIDE_FORWARD = 0.22
+  /** The drawing's body is tipped 16 degrees nose-up seen from the side. */
+  const SIDE_PITCH = 0.26
+  const EYE_ROLL = 0.95
+  const SIDE_DROP = 0.07
+  const SIDE_LOW = 0.16
+  const SIDE_LONG = 0.1
+
+  const setView = (yaw: number) => {
+    const side = Math.abs(Math.sin(yaw))
+    const away = Math.cos(yaw) < -0.2
+    for (const disc of eardrums) disc.visible = side > 0.35
+    for (const cheek of cheeks) cheek.visible = side > 0.35 && !away
+    fore.position.set(0, -SIDE_DROP * side, SIDE_FORWARD * side)
+    const low = 1 - SIDE_LOW * side
+    shell.scale.set(1, low, 1 + SIDE_LONG * side)
+    // Feet stay where they are: the torso shrinks towards its own bottom.
+    shell.position.y = TORSO_Y - TORSO_B * (1 - low)
+    // The skin over the back of each eye is only for a frog seen from behind.
+    // From the side it would be a grey crescent across an eye that should read
+    // whole, and no one angle of the cap serves both.
+    for (const socket of sockets) socket.visible = Math.cos(yaw) < -0.3
+    // Eyes rolled towards you, most of the way; the frog stays a frog looking
+    // where it is going, and you still see that it has pupils.
+    const toward = Math.cos(yaw) > -0.3 ? -Math.sin(yaw) * EYE_ROLL : 0
+    for (const gaze of gazes) gaze.rotation.y = toward
+    shell.rotation.x = -SIDE_PITCH * side
   }
 
   const shadowMap = shadowTexture()
@@ -444,6 +880,7 @@ export function buildFrog(colors: PetColors): FrogRig {
     belly.color.setStyle(next.belly)
     eyeWhite.color.setStyle(next.eye)
     spotSkin.color.setStyle(next.spot)
+    puffSkin.color.setStyle(next.puff)
     pupil.color.setStyle(next.pupil)
     line.color.setStyle(next.line)
     lineColor.setStyle(next.line)
@@ -453,6 +890,7 @@ export function buildFrog(colors: PetColors): FrogRig {
 
   return {
     root,
+    turn,
     body,
     head,
     eyes,
@@ -464,13 +902,13 @@ export function buildFrog(colors: PetColors): FrogRig {
     tongue,
     tongueShaft,
     tongueTip,
-    haunches,
-    feet,
     shadow,
+    applyPose,
+    setView,
     setColors,
     dispose() {
       for (const geometry of geometries) geometry.dispose()
-      for (const material of [skin, belly, eyeWhite, spotSkin, pupil, line, outline])
+      for (const material of [skin, belly, eyeWhite, spotSkin, puffSkin, pupil, line, outline, thinOutline])
         material.dispose()
       shadow.material.dispose()
       shadowMap.dispose()

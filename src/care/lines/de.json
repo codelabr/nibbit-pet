@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Halt gedrückt, dann hole ich Schwung – lass los, dann springe ich."
+  ],
+  "game.invite": [
+    "Hüpfen wir zusammen über den Fluss?"
+  ],
+  "game.record": [
+    "Hier kommt der Pflock hin: {pads, plural, one {# Blatt} other {# Blätter}}!"
+  ],
+  "game.tired": [
+    "Meine Beine sind müde. In der nächsten Pause hüpfen wir weiter?"
+  ],
+  "hello1": [
+    "Quak, quak! Darf ich hier mit dir arbeiten?"
+  ],
+  "hello2": [
+    "Ich hab keine Ahnung, was du tippst, versprochen. Ich zähle nur, wie lange du schon sitzt."
+  ],
+  "hover.bud": [
+    "Diese Knospe ist {when} aufgetaucht. Noch ein paar Pausen, dann blüht sie."
+  ],
+  "hover.clump": [
+    "Dieses Büschel wuchs aus {seeds, plural, one {# Samen, den} other {# Samen, die}} wir im {month} gesammelt haben."
+  ],
+  "hover.clump.tet": [
+    "Lotos zum Mondneujahr {year}"
+  ],
+  "hover.guest.butterfly": [
+    "Dieser Schmetterling kam in der Woche vom {week}, als du ganze {minutes} Minuten vom Schreibtisch weg warst."
+  ],
+  "hover.guest.dragonfly": [
+    "Diese Libelle kam in der Woche vom {week}, als du {count}-mal von selbst aufgestanden bist."
+  ],
+  "hover.guest.firefly": [
+    "Dieses Glühwürmchen kam in der Woche vom {week}, als du auch spät am Tag noch Pausen gemacht hast."
+  ],
+  "hover.guest.fish": [
+    "Dieser Fisch kam in der Woche vom {week}, als du an {days} Tagen an deine Pausen gedacht hast."
+  ],
+  "hover.guest.heron": [
+    "Der Reiher kam genau ein Jahr, nachdem wir uns kennengelernt haben."
+  ],
+  "hover.guest.heron.back": [
+    "Der Reiher ist wieder da! Wir kennen uns jetzt seit {years} Jahren."
+  ],
+  "hover.guest.kingfisher": [
+    "Der Eisvogel kam genau zu deiner 500. Pause."
+  ],
+  "hover.guest.snail": [
+    "Diese Schnecke kam in der Woche vom {week}, als du morgens und nachmittags Pausen gemacht hast."
+  ],
+  "hover.guest.tadpole": [
+    "Diese Kaulquappe kam in der Woche vom {week}. Schauen wir ihr beim Wachsen zu.",
+    "Dieser kleine Frosch war in der Woche vom {week} noch eine Kaulquappe. Schau mal, wie groß er geworden ist!"
+  ],
+  "hover.guest.turtle": [
+    "Die Schildkröte kam genau zu deiner 100. Pause."
+  ],
+  "hover.idle": [
+    "Nichts Besonderes. Ich häng nur mit dir ab."
+  ],
+  "hover.lotus": [
+    "Diese ist {when} aufgeblüht, in einer Pause von {minutes} Minuten.",
+    "{When} warst du {minutes} Minuten weg, und als du zurückkamst, war sie da."
+  ],
+  "hover.pod": [
+    "Die hier hat {when} Samen angesetzt. Die hab ich schon geerntet."
+  ],
+  "hover.pole": [
+    "Diesen Pflock haben wir {when} gesetzt, {pads, plural, one {# Blatt} other {# Blätter}} weit draußen."
+  ],
+  "hover.sitting": [
+    "Du sitzt schon {minutes} Minuten. Komm schon, kurz aufstehen?"
+  ],
+  "hover.year": [
+    "Das ist unser Teich von {year}."
+  ],
+  "move.long": [
+    "Du sitzt schon eine Weile. Wie wär’s, wenn du aufstehst und dir die Beine vertrittst?"
+  ],
+  "move.short": [
+    "Schon wieder lange gesessen. Kurz aufstehen?",
+    "Kurz strecken?",
+    "Lauf ein paar Schritte, deine Beine werden’s dir danken.",
+    "Schon wieder eine ganze Weile, was?"
+  ],
+  "newyear.end": [
+    "Was für ein schönes Jahr! Lass uns weiterpflanzen."
+  ],
+  "newyear.greet": [
+    "Frohes neues Jahr! Wollen wir zusammen auf das Jahr unseres Teichs zurückschauen?"
+  ],
+  "perch.long": [
+    "Ich bleib hier sitzen, bis du aufstehst, okay?",
+    "Ich rühr mich nicht, bis du dich rührst.",
+    "Ich warte genau hier. Sobald du stehst, geh ich heim."
+  ],
+  "pond.close": [
+    "Mit Esc zurück"
+  ],
+  "pond.guest": [
+    "Schau mal, wir haben neuen Besuch!"
+  ],
+  "pond.hint": [
+    "Willst du den ganzen Teich sehen? Doppelklick auf mein Seerosenblatt."
+  ],
+  "pond.rewind": [
+    "Rückblick"
+  ],
+  "pond.seeds": [
+    "Hier sind die Samen vom {month}. Wo soll ich sie einpflanzen?"
+  ],
+  "quiet.call": [
+    "Redest du gerade mit jemandem? Ich warte."
+  ],
+  "quiet.focus": [
+    "Brauchst du Ruhe? Ich warte."
+  ],
+  "quiet.media": [
+    "Schaust du was? Darf ich mitgucken?"
+  ],
+  "quiet.snoozed": [
+    "Ich mach ein kurzes Nickerchen. Bis {time}!"
+  ],
+  "quiet.warmup": [
+    "Mach ruhig. Ich sag dir nachher Bescheid."
+  ],
+  "reward.harvest": [
+    "Die Samen sind reif! +{seeds} Lotossamen"
+  ],
+  "reward.prompted": [
+    "Geht’s besser? +1 Pause",
+    "Ah, da bist du ja wieder! +1 Pause",
+    "Der Teich ist ein bisschen gewachsen! +1 Pause",
+    "+1 Pause"
+  ],
+  "reward.unprompted": [
+    "Ich kam gar nicht dazu, dich zu fragen! +1 Pause",
+    "Ganz von selbst aufgestanden! +1 Pause",
+    "Du warst schneller als ich! +1 Pause",
+    "Stark, ganz ohne Erinnerung! +1 Pause"
+  ],
+  "settings.hop": [
+    "Einladungen zu Blatthüpfen"
+  ],
+  "settings.hop.about": [
+    "Nach jeder Pause lädt dich der Frosch zu 2 Minuten auf dem Fluss ein."
+  ],
+  "settings.tet": [
+    "Mondneujahr"
+  ],
+  "settings.tet.about": [
+    "Blüten und ein roter Umschlag im Teich zum Mondneujahr."
+  ],
+  "settings.tet.byLanguage": [
+    "An, weil die App auf {language} ist."
+  ],
+  "settings.tet.byRegion": [
+    "An, weil dein Computer auf {region} eingestellt ist.",
+    "Aus, weil dein Computer auf {region} eingestellt ist."
+  ],
+  "settings.tet.modes": [
+    "Automatisch · An · Aus"
+  ],
+  "settings.update": [
+    "Automatisch aktualisieren"
+  ],
+  "settings.update.move": [
+    "Zieh die App in den Ordner {folder}, um Updates zu bekommen."
+  ],
+  "settings.version": [
+    "Version {version}"
+  ],
+  "snooze": [
+    "Uff! Na gut, na gut, ich warte noch ein bisschen.",
+    "Schon gut, schon gut, dann später.",
+    "Na schön, noch ein paar Minuten."
+  ],
+  "tet.greet": [
+    "Frohes Mondneujahr! Ich hab einen roten Umschlag für dich. Öffne den Teich, dann bekommst du ihn."
+  ],
+  "tet.seed": [
+    "Dein roter Umschlag: ein Lotossamen zum Mondneujahr. Wo soll ich ihn einpflanzen?"
+  ],
+  "tray.pond": [
+    "Zum Teich"
+  ],
+  "tray.quiet": [
+    "1 Stunde Ruhe"
+  ],
+  "tray.wake": [
+    "Frosch wecken (noch {minutes} Min.)"
+  ],
+  "when": [
+    "um {time}",
+    "gestern um {time}",
+    "am {weekday} um {time}"
+  ]
+}

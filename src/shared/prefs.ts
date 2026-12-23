@@ -26,6 +26,16 @@ export interface Prefs {
   hideFullscreen: boolean
   hotkey: string
   autostart: boolean
+  /** Remind me to get up and move. */
+  careMove: boolean
+  /** Due after 50, 45 or 40 minutes of sitting. */
+  careLevel: 'light' | 'medium' | 'diligent'
+  /** Fetch and put in new builds by itself; off means no network at all. */
+  autoUpdate: boolean
+  /** After each break, the frog invites you to two minutes of Leaf Hop. */
+  hopInvite: boolean
+  /** Keep the lunar new year: from the region and language, always, never. */
+  lunarNewYear: 'auto' | 'on' | 'off'
 }
 
 export const getPrefs = () => invoke<Prefs>('get_settings')

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { outlineMaterial, toonRamp } from './model'
+import { OUTLINE_PX, toonRamp } from './model'
 import { PERCH_INSET } from './physics'
 
 /**
@@ -49,6 +49,17 @@ const TILT = THREE.MathUtils.degToRad(62)
  * keeps its place from the right wall when the screen changes size.
  */
 export const PAD_INSET = 112
+/**
+ * A point on the water the leaf floats on, in the pad's own group: `u` across
+ * and `v` back from under the leaf's middle, in pixels on the water. The water
+ * is tilted like the leaf, so a point further back is higher on screen *and*
+ * further from the camera — which is what lets a plant behind the leaf stand
+ * behind it (the module comment's "meet the water where the water is").
+ */
+export function waterAt(u: number, v: number, out: THREE.Vector3): THREE.Vector3 {
+  return out.set(u, PAD_Y + v * Math.cos(TILT), -v * Math.sin(TILT))
+}
+
 /** The leaf's outline, half its height: a circle of `PAD_R` seen at `TILT`. */
 export const PAD_RY = Math.round(PAD_R * Math.cos(TILT))
 /**
@@ -124,6 +135,11 @@ export interface LilyPad {
   surfaceY: () => number
   /** How far the leaf is rolled, so whatever stands on it leans with it. */
   roll: () => number
+  /**
+   * A point on the leaf's own surface, in world coordinates: (u, v) across the
+   * leaf in pixels from its centre, `h` above it. What the dew on it is drawn at.
+   */
+  leafPoint: (u: number, v: number, h: number, out: THREE.Vector3) => THREE.Vector3
   /** Something landed: ripples, and the leaf ducks. */
   splash: (force: number) => void
   /** Is the frog sitting on it? A loaded leaf floats lower for as long as it is. */
@@ -162,6 +178,49 @@ function leafShape(): THREE.Shape {
   return shape
 }
 
+/**
+ * The leaf's outline, as a shape: the leaf grown by `OUTLINE_PX` *on screen*.
+ *
+ * The leaf is flat and tilted away by `TILT`, so a band of ink that is even on
+ * screen is not even on the leaf: it has to be 1/cos(TILT) times as wide
+ * front-to-back as it is side-to-side. So the outline is grown in screen space
+ * — squash the shape to how it is seen, offset every edge outward, unsquash —
+ * which gives the same 2.1px all the way round, including into the notch, where
+ * two edges meet at a sharp inside corner and the ink fills it the way a pen
+ * would.
+ *
+ * It used to be a slab, extruded and ringed with the inverted hull everything
+ * else wears. Seen at 62 degrees the slab's near edge was a band of its own,
+ * and the hull drew round both faces of it: a thick lip along the front of a
+ * leaf that is supposed to be a sheet.
+ */
+function grownLeaf(points: THREE.Vector2[], by: number): THREE.Shape {
+  const squash = Math.cos(TILT)
+  const seen = points.map((p) => new THREE.Vector2(p.x, p.y * squash))
+  // Drop a closing point that repeats the first.
+  if (seen.length > 2 && seen[0].distanceTo(seen[seen.length - 1]) < 1e-6) seen.pop()
+  // The shape winds counter-clockwise, so outward is to the right of each edge.
+  const n = seen.length
+  const out: THREE.Vector2[] = []
+  for (let i = 0; i < n; i += 1) {
+    const a = seen[(i - 1 + n) % n]
+    const b = seen[i]
+    const c = seen[(i + 1) % n]
+    const e1 = b.clone().sub(a).normalize()
+    const e2 = c.clone().sub(b).normalize()
+    const n1 = new THREE.Vector2(e1.y, -e1.x)
+    const n2 = new THREE.Vector2(e2.y, -e2.x)
+    // The two offset edges meet at b + m * (n1 + n2) / |n1 + n2|, with the
+    // miter length set so each edge is exactly `by` away from its offset.
+    const sum = n1.clone().add(n2)
+    const len = sum.length()
+    const cos = len / 2
+    const miter = len < 1e-6 ? by : by / Math.max(cos, 0.08)
+    out.push(b.clone().add(len < 1e-6 ? n1.multiplyScalar(by) : sum.multiplyScalar(miter / len)))
+  }
+  return new THREE.Shape(out.map((p) => new THREE.Vector2(p.x, p.y / squash)))
+}
+
 const RIPPLES = 6
 
 interface Ripple {
@@ -193,24 +252,29 @@ export function buildPad(colors: PadColors, calm: boolean): LilyPad {
   const skin = new THREE.MeshToonMaterial({ gradientMap: ramp })
   const veinPaint = new THREE.MeshBasicMaterial()
   const waterPaint = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })
-  const lineColor = new THREE.Color()
-  const outline = outlineMaterial(lineColor)
+  const ink = new THREE.MeshBasicMaterial()
 
   const geometries: THREE.BufferGeometry[] = []
   const track = <T extends THREE.BufferGeometry>(geometry: T): T => {
     geometries.push(geometry)
     return geometry
   }
-  const part = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
-    const mesh = new THREE.Mesh(track(geometry), material)
-    mesh.add(new THREE.Mesh(geometry, outline))
-    return mesh
-  }
-
-  const slab = new THREE.ExtrudeGeometry(leafShape(), { depth: 0.032, bevelEnabled: false })
-  slab.translate(0, 0, -0.016)
-  slab.scale(PAD_R, PAD_R, PAD_R)
-  leaf.add(part(slab, skin))
+  // A sheet: the leaf, and its outline as a slightly larger shape just behind.
+  const shape = leafShape()
+  const sheet = track(new THREE.ShapeGeometry(shape, 48))
+  sheet.scale(PAD_R, PAD_R, 1)
+  leaf.add(new THREE.Mesh(sheet, skin))
+  const rim = track(
+    new THREE.ShapeGeometry(
+      grownLeaf(
+        shape.getPoints(48).map((p) => p.multiplyScalar(PAD_R)),
+        OUTLINE_PX,
+      ),
+    ),
+  )
+  const rimMesh = new THREE.Mesh(rim, ink)
+  rimMesh.position.z = -0.6
+  leaf.add(rimMesh)
 
   // Veins. Flat fills with no outline of their own, the way the frog's spots
   // are: an outlined hairline at this size reads as a crack in the leaf. They
@@ -270,7 +334,7 @@ export function buildPad(colors: PadColors, calm: boolean): LilyPad {
   function setColors(next: PadColors) {
     skin.color.set(next.pad)
     veinPaint.color.set(next.vein)
-    lineColor.set(next.line)
+    ink.color.set(next.line)
     for (const r of ripples) r.mesh.material.color.set(next.water)
   }
   setColors(colors)
@@ -318,6 +382,10 @@ export function buildPad(colors: PadColors, calm: boolean): LilyPad {
     },
     surfaceY: () => baseY + PAD_Y + bob + sinkValue,
     roll: () => rollNow,
+    leafPoint(u, v, h, out) {
+      leaf.updateWorldMatrix(true, false)
+      return leaf.localToWorld(out.set(u, v, h))
+    },
 
     splash(force: number) {
       const strength = Math.min(1, Math.max(0, force))
@@ -407,11 +475,10 @@ export function buildPad(colors: PadColors, calm: boolean): LilyPad {
 
     dispose() {
       for (const geometry of geometries) geometry.dispose()
-      slab.dispose()
       skin.dispose()
       veinPaint.dispose()
       waterPaint.dispose()
-      outline.dispose()
+      ink.dispose()
       ramp.dispose()
       for (const r of ripples) r.mesh.material.dispose()
     },

@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Basılı tut, hız alayım; bırak, zıplayayım."
+  ],
+  "game.invite": [
+    "Benimle nehirde yaprak atlamaya gelir misin?"
+  ],
+  "game.record": [
+    "Kazığı buraya çakıyorum: {pads} yaprak!"
+  ],
+  "game.tired": [
+    "Bacaklarım yoruldu. Bir sonraki molada devam edelim mi?"
+  ],
+  "hello1": [
+    "Vrak vrak! Burada seninle çalışsam olur mu?"
+  ],
+  "hello2": [
+    "Ne yazdığından haberim yok, söz. Sadece ne kadar süredir oturduğunu sayıyorum."
+  ],
+  "hover.bud": [
+    "Bu tomurcuk filizlendi ({when}). Birkaç mola daha, sonra açacak."
+  ],
+  "hover.clump": [
+    "Bu öbek, {month} ayında topladığımız {seeds} tohumdan büyüdü."
+  ],
+  "hover.clump.tet": [
+    "Ay Yeni Yılı nilüferi, {year}"
+  ],
+  "hover.guest.butterfly": [
+    "Bu kelebek {week} haftasında geldi; o hafta bir keresinde tam {minutes} dakika masadan uzak kalmıştın."
+  ],
+  "hover.guest.dragonfly": [
+    "Bu yusufçuk {week} haftasında geldi; o hafta {count} kez kendi kendine kalkmıştın."
+  ],
+  "hover.guest.firefly": [
+    "Bu ateş böceği {week} haftasında geldi; o hafta günün geç saatlerinde bile mola vermeyi unutmamıştın."
+  ],
+  "hover.guest.fish": [
+    "Bu balık {week} haftasında geldi; o hafta {days} gün mola vermeyi unutmamıştın."
+  ],
+  "hover.guest.heron": [
+    "Balıkçıl, tanışmamızın tam birinci yılında geldi."
+  ],
+  "hover.guest.heron.back": [
+    "Balıkçıl geri döndü! Tanışalı {years} yıl oldu."
+  ],
+  "hover.guest.kingfisher": [
+    "Yalıçapkını tam 500. molanda geldi."
+  ],
+  "hover.guest.snail": [
+    "Bu salyangoz {week} haftasında geldi; o hafta hem sabah hem öğleden sonra mola vermiştin."
+  ],
+  "hover.guest.tadpole": [
+    "Bu iribaş {week} haftasında geldi. Büyüyüşünü birlikte izleyelim.",
+    "Bu küçük kurbağa {week} haftasında bir iribaştı. Ne çabuk büyüdü!"
+  ],
+  "hover.guest.turtle": [
+    "Kaplumbağa tam 100. molanda geldi."
+  ],
+  "hover.idle": [
+    "Bir şey yok. Sadece seninle takılıyorum."
+  ],
+  "hover.lotus": [
+    "Bu çiçek {minutes} dakikalık molanda açtı ({when}).",
+    "{minutes} dakikalığına uzaklaştın, döndüğünde bu seni bekliyordu ({when})."
+  ],
+  "hover.pod": [
+    "Bu çiçek tohum verdi ({when}). Tohumlarını ben çoktan topladım."
+  ],
+  "hover.pole": [
+    "Bu kazık çakıldı ({when}): {pads} yaprak ötede."
+  ],
+  "hover.sitting": [
+    "{minutes} dakikadır oturuyorsun. Hadi ama, biraz kalksan?"
+  ],
+  "hover.year": [
+    "Bu, {year} yılındaki göletimiz."
+  ],
+  "move.long": [
+    "Epeydir oturuyorsun. Kalkıp biraz dolaşmaya ne dersin?"
+  ],
+  "move.short": [
+    "Yine uzun süre oturdun. Bir dakikalığına kalkar mısın?",
+    "Kısa bir esneme?",
+    "Biraz yürü, bacakların teşekkür edecek.",
+    "Yine epey oldu, ha?"
+  ],
+  "newyear.end": [
+    "Ne güzel bir yıldı! Ekmeye devam edelim."
+  ],
+  "newyear.greet": [
+    "Mutlu yıllar! Göletimizin bir yılına birlikte göz atalım mı?"
+  ],
+  "perch.long": [
+    "Sen kalkana kadar burada oturuyorum, tamam mı?",
+    "Sen kıpırdamadan ben de kıpırdamam.",
+    "Tam burada bekliyorum. Kalktığın an eve dönerim."
+  ],
+  "pond.close": [
+    "Geri dönmek için Esc"
+  ],
+  "pond.guest": [
+    "Bak, yeni bir misafirimiz var!"
+  ],
+  "pond.hint": [
+    "Bütün göleti görmek ister misin? Nilüfer yaprağıma çift tıkla."
+  ],
+  "pond.rewind": [
+    "Geriye bak"
+  ],
+  "pond.seeds": [
+    "{month} ayının tohumları burada. Nereye ekeyim?"
+  ],
+  "quiet.call": [
+    "Biriyle mi konuşuyorsun? Beklerim."
+  ],
+  "quiet.focus": [
+    "Biraz sessizlik mi lazım? Beklerim."
+  ],
+  "quiet.media": [
+    "Bir şey mi izliyorsun? Ben de izleyebilir miyim?"
+  ],
+  "quiet.snoozed": [
+    "Biraz kestireceğim. Saat {time} olunca uyanırım!"
+  ],
+  "quiet.warmup": [
+    "Sen devam et. Birazdan hatırlatırım."
+  ],
+  "reward.harvest": [
+    "Tohum verdi! +{seeds} nilüfer tohumu"
+  ],
+  "reward.prompted": [
+    "Daha iyi misin? +1 mola",
+    "Aa, döndün! +1 mola",
+    "Gölet biraz büyüdü! +1 mola",
+    "+1 mola"
+  ],
+  "reward.unprompted": [
+    "Sormaya fırsat bile bulamadım! +1 mola",
+    "Kendi kendine kalktın! +1 mola",
+    "Benden önce davrandın! +1 mola",
+    "Helal, hatırlatmaya gerek kalmadı! +1 mola"
+  ],
+  "settings.hop": [
+    "Yaprak Atlama davetleri"
+  ],
+  "settings.hop.about": [
+    "Her moladan sonra kurbağa seni nehirde 2 dakika oynamaya çağırır."
+  ],
+  "settings.tet": [
+    "Ay Yeni Yılı"
+  ],
+  "settings.tet.about": [
+    "Ay Yeni Yılı’nda gölette çiçekler ve kırmızı bir zarf."
+  ],
+  "settings.tet.byLanguage": [
+    "Açık, çünkü uygulamanın dili: {language}."
+  ],
+  "settings.tet.byRegion": [
+    "Açık, çünkü bilgisayarın bölgesi: {region}.",
+    "Kapalı, çünkü bilgisayarın bölgesi: {region}."
+  ],
+  "settings.tet.modes": [
+    "Otomatik · Açık · Kapalı"
+  ],
+  "settings.update": [
+    "Otomatik güncelle"
+  ],
+  "settings.update.move": [
+    "Güncelleme almak için uygulamayı {folder} klasörüne taşı."
+  ],
+  "settings.version": [
+    "Sürüm {version}"
+  ],
+  "snooze": [
+    "Ay! Peki peki, biraz daha beklerim.",
+    "Tamam tamam, sonra o zaman.",
+    "İyi, birkaç dakika daha."
+  ],
+  "tet.greet": [
+    "Ay Yeni Yılın kutlu olsun! Sana kırmızı bir zarfım var. Almak için göleti aç."
+  ],
+  "tet.seed": [
+    "Kırmızı zarfın: bir Ay Yeni Yılı nilüfer tohumu. Nereye ekeyim?"
+  ],
+  "tray.pond": [
+    "Gölete göz at"
+  ],
+  "tray.quiet": [
+    "1 saat sessizlik"
+  ],
+  "tray.wake": [
+    "Kurbağayı uyandır ({minutes} dk kaldı)"
+  ],
+  "when": [
+    "bugün {time}",
+    "dün {time}",
+    "{weekday} {time}"
+  ]
+}

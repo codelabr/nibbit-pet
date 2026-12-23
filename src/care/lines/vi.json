@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Giữ để lấy đà, thả ra là mình nhảy."
+  ],
+  "game.invite": [
+    "Ra sông nhảy lá với mình không?"
+  ],
+  "game.record": [
+    "Cắm cọc ở đây nha: {pads} lá!"
+  ],
+  "game.tired": [
+    "Mỏi chân rồi. Lần nghỉ sau mình nhảy tiếp nha."
+  ],
+  "hello1": [
+    "Ộp ộp! Mình ngồi đây làm việc cùng bạn nha."
+  ],
+  "hello2": [
+    "Bạn gõ gì mình không biết đâu nha. Mình chỉ canh xem bạn ngồi lâu chưa thôi."
+  ],
+  "hover.bud": [
+    "Nụ này nhú lên {when}. Vài lần nghỉ nữa là nở nha."
+  ],
+  "hover.clump": [
+    "Khóm này mọc từ {seeds} hạt sen gom được hồi tháng {month}."
+  ],
+  "hover.clump.tet": [
+    "Khóm sen Tết {year}"
+  ],
+  "hover.guest.butterfly": [
+    "Bướm này đến hồi tuần {week}, tuần bạn có lần rời bàn tận {minutes} phút."
+  ],
+  "hover.guest.dragonfly": [
+    "Chuồn chuồn này đến hồi tuần {week}, tuần bạn tự đứng dậy {count} lần."
+  ],
+  "hover.guest.firefly": [
+    "Đom đóm này đến hồi tuần {week}, tuần bạn vẫn nhớ nghỉ cả lúc chiều muộn."
+  ],
+  "hover.guest.fish": [
+    "Con cá này đến hồi tuần {week}, tuần bạn có {days} ngày đều nhớ đứng dậy nghỉ."
+  ],
+  "hover.guest.heron": [
+    "Cò đến đúng ngày tròn một năm bạn với mình quen nhau."
+  ],
+  "hover.guest.heron.back": [
+    "Cò quay lại rồi nè, tròn {years} năm mình quen nhau đó."
+  ],
+  "hover.guest.kingfisher": [
+    "Bói cá đến đúng lần nghỉ thứ 500 của bạn đó."
+  ],
+  "hover.guest.snail": [
+    "Ốc này đến hồi tuần {week}, tuần bạn nhớ nghỉ cả buổi sáng lẫn buổi chiều."
+  ],
+  "hover.guest.tadpole": [
+    "Nòng nọc này đến hồi tuần {week}. Mình với bạn cùng chờ nó lớn nha.",
+    "Ếch con này là nòng nọc hồi tuần {week} đó. Lớn nhanh ghê!"
+  ],
+  "hover.guest.turtle": [
+    "Rùa đến đúng lần nghỉ thứ 100 của bạn đó."
+  ],
+  "hover.idle": [
+    "Không có gì đâu, mình ngồi đây với bạn thôi."
+  ],
+  "hover.lotus": [
+    "Bông này nở {when}, khi bạn nghỉ {minutes} phút.",
+    "{When} bạn đi đâu đó {minutes} phút, về là có bông này."
+  ],
+  "hover.pod": [
+    "Bông này kết hạt {when}. Mình hái hạt cất rồi đó."
+  ],
+  "hover.pole": [
+    "Cọc này cắm {when}, xa {pads} lá."
+  ],
+  "hover.sitting": [
+    "Bạn ngồi {minutes} phút rồi đó. Đứng dậy chút đi mà."
+  ],
+  "hover.year": [
+    "Ao năm {year} đó."
+  ],
+  "move.long": [
+    "Bạn ngồi lâu rồi đó. Đứng dậy đi lại chút cho đỡ mỏi nha."
+  ],
+  "move.short": [
+    "Bạn lại ngồi lâu rồi đó, đứng dậy chút nha.",
+    "Đứng dậy chút nha?",
+    "Đi lại chút cho đỡ mỏi nha.",
+    "Lại ngồi lâu rồi nè."
+  ],
+  "newyear.end": [
+    "Năm cũ đẹp vậy đó. Năm mới mình trồng tiếp nha!"
+  ],
+  "newyear.greet": [
+    "Chúc mừng năm mới! Mình cùng xem lại một năm của ao nha?"
+  ],
+  "perch.long": [
+    "Mình ngồi đây chờ bạn đứng dậy đó nha.",
+    "Mình ngồi đây đến khi bạn chịu đứng dậy nha.",
+    "Mình ngồi đây canh, bao giờ bạn đứng dậy mình mới về."
+  ],
+  "pond.close": [
+    "Esc để quay lại"
+  ],
+  "pond.guest": [
+    "Ao mình có khách mới nè!"
+  ],
+  "pond.hint": [
+    "Muốn xem cả ao thì bạn nhấp đúp vào lá sen nha."
+  ],
+  "pond.rewind": [
+    "Xem lại"
+  ],
+  "pond.seeds": [
+    "Hạt sen tháng {month} đây nè. Mình gieo ở đâu đây bạn?"
+  ],
+  "quiet.call": [
+    "Bạn đang nói chuyện với ai à? Mình chờ nhé."
+  ],
+  "quiet.focus": [
+    "Bạn đang cần yên tĩnh à? Mình chờ nhé."
+  ],
+  "quiet.media": [
+    "Bạn đang xem gì à? Mình xem ké với."
+  ],
+  "quiet.snoozed": [
+    "Mình đi ngủ chút, {time} dậy nhé."
+  ],
+  "quiet.warmup": [
+    "Bạn cứ làm đi, lát mình nhắc."
+  ],
+  "reward.harvest": [
+    "Kết hạt rồi nè! +{seeds} hạt sen"
+  ],
+  "reward.prompted": [
+    "Bạn đỡ mỏi chưa? +1 lần nghỉ",
+    "Bạn về rồi à? +1 lần nghỉ",
+    "Ao sen lớn thêm rồi nè! +1 lần nghỉ",
+    "+1 lần nghỉ"
+  ],
+  "reward.unprompted": [
+    "Mình chưa kịp rủ luôn đó! +1 lần nghỉ",
+    "Bạn tự đứng dậy luôn! +1 lần nghỉ",
+    "Chưa cần nhắc mà bạn đã nghỉ rồi! +1 lần nghỉ",
+    "Giỏi ghê, tự giác luôn! +1 lần nghỉ"
+  ],
+  "settings.hop": [
+    "Mời chơi Nhảy lá"
+  ],
+  "settings.hop.about": [
+    "Sau mỗi lần nghỉ, ếch rủ bạn chơi 2 phút trên sông."
+  ],
+  "settings.tet": [
+    "Tết âm lịch"
+  ],
+  "settings.tet.about": [
+    "Cành hoa và lì xì trong ao dịp Tết."
+  ],
+  "settings.tet.byLanguage": [
+    "Đang bật, theo ngôn ngữ {language} của app."
+  ],
+  "settings.tet.byRegion": [
+    "Đang bật, theo vùng {region} của máy.",
+    "Đang tắt, theo vùng {region} của máy."
+  ],
+  "settings.tet.modes": [
+    "Tự nhận · Bật · Tắt"
+  ],
+  "settings.update": [
+    "Tự cập nhật"
+  ],
+  "settings.update.move": [
+    "Kéo app vào {folder} để tự cập nhật."
+  ],
+  "settings.version": [
+    "Phiên bản {version}"
+  ],
+  "snooze": [
+    "Úi da! Thôi được, mình chờ thêm vậy.",
+    "Rồi rồi, để lát nữa nha.",
+    "Ok, cho bạn thêm chút nữa."
+  ],
+  "tet.greet": [
+    "Chúc mừng năm mới! Mình có lì xì cho bạn nè, mở ao nhận nha."
+  ],
+  "tet.seed": [
+    "Lì xì năm mới nè: một hạt sen Tết. Mình gieo ở đâu đây bạn?"
+  ],
+  "tray.pond": [
+    "Xem ao"
+  ],
+  "tray.quiet": [
+    "Yên lặng 1 tiếng"
+  ],
+  "tray.wake": [
+    "Đánh thức ếch (còn {minutes} phút)"
+  ],
+  "when": [
+    "lúc {time}",
+    "hôm qua, {time}",
+    "{weekday}, {time}"
+  ]
+}

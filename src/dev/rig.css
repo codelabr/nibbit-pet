@@ -1,0 +1,75 @@
+/* Dev only. Colours are tokens, like everywhere else (rule 13). */
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+.bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--rule);
+}
+.bar button {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 2px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+#note {
+  color: var(--text-3);
+}
+#grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(500px, 1fr));
+  gap: 16px;
+  padding: 16px;
+}
+.cell {
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 8px;
+}
+.cell h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.cell h3 span {
+  color: var(--text-3);
+  font-weight: 400;
+}
+.pair {
+  display: flex;
+  gap: 8px;
+}
+.frame {
+  position: relative;
+  width: 240px;
+  height: 240px;
+  background: var(--surface);
+}
+.frame svg,
+.frame canvas {
+  position: absolute;
+  inset: 0;
+  width: 240px;
+  height: 240px;
+}
+.overlaid .frame.three svg {
+  opacity: 0.45;
+}
+.frame.three svg {
+  opacity: 0;
+}
+#corner {
+  margin: 0 16px 16px;
+}
+#corner h3 {
+  margin: 10px 0 4px;
+}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Corner — dev</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px system-ui; }
+      .bar { position: fixed; left: 8px; top: 8px; display: flex; gap: 6px; flex-wrap: wrap; z-index: 5; max-width: 70vw; }
+      .bar button { font: inherit; padding: 3px 8px; }
+      #log { position: fixed; left: 8px; top: 72px; white-space: pre; font: 11px ui-monospace, monospace; opacity: .7; }
+      .plant-hit, .pad-hit, .pet-hit { outline: 1px dashed transparent; }
+      body.boxes .plant-hit, body.boxes .pad-hit { outline-color: var(--text-3); }
+    </style>
+  </head>
+  <body>
+    <div class="bar">
+      <b>Corner</b>
+      <button id="theme" type="button">Night</button>
+      <button id="boxes" type="button">Boxes</button>
+      <button data-corner="empty" type="button">Empty</button>
+      <button data-corner="day" type="button">A day in</button>
+      <button data-corner="full" type="button">Full</button>
+      <button id="break" type="button">Break</button>
+      <button id="free" type="button">Unprompted</button>
+      <button id="tet" type="button">Tết</button>
+      <span id="guests"></span>
+    </div>
+    <div id="log"></div>
+    <canvas class="pet-canvas"></canvas>
+    <div class="pet-hit"></div>
+    <script type="module" src="./corner.ts"></script>
+  </body>
+</html>

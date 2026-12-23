@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Houd ingedrukt voor een aanloop, laat los en ik spring."
+  ],
+  "game.invite": [
+    "Zin om met mij over de rivier te huppen?"
+  ],
+  "game.record": [
+    "Hier komt de paal: {pads, plural, one {# blad} other {# bladeren}}!"
+  ],
+  "game.tired": [
+    "Mijn pootjes zijn moe. Volgende pauze huppen we verder?"
+  ],
+  "hello1": [
+    "Kwaak kwaak! Vind je het goed als ik hier met je meewerk?"
+  ],
+  "hello2": [
+    "Ik heb geen idee wat je typt, beloofd. Ik hou alleen bij hoe lang je al zit."
+  ],
+  "hover.bud": [
+    "Deze knop kwam {when} op. Nog een paar pauzes en hij gaat bloeien."
+  ],
+  "hover.clump": [
+    "Dit polletje groeide uit {seeds, plural, one {# zaadje dat} other {# zaadjes die}} we in {month} verzamelden."
+  ],
+  "hover.clump.tet": [
+    "Lotus van maannieuwjaar {year}"
+  ],
+  "hover.guest.butterfly": [
+    "Deze vlinder kwam in de week van {week}, toen je maar liefst {minutes} minuten van je bureau weg was."
+  ],
+  "hover.guest.dragonfly": [
+    "Deze libel kwam in de week van {week}, toen je {count} keer uit jezelf opstond."
+  ],
+  "hover.guest.firefly": [
+    "Dit vuurvliegje kwam in de week van {week}, toen je ook laat op de dag nog pauze nam."
+  ],
+  "hover.guest.fish": [
+    "Deze vis kwam in de week van {week}, toen je op {days} dagen aan je pauzes dacht."
+  ],
+  "hover.guest.heron": [
+    "De reiger kwam precies een jaar nadat we elkaar leerden kennen."
+  ],
+  "hover.guest.heron.back": [
+    "De reiger is terug! We kennen elkaar nu {years} jaar."
+  ],
+  "hover.guest.kingfisher": [
+    "De ijsvogel kwam precies bij je 500e pauze."
+  ],
+  "hover.guest.snail": [
+    "Deze slak kwam in de week van {week}, toen je zowel ’s ochtends als ’s middags pauze nam."
+  ],
+  "hover.guest.tadpole": [
+    "Dit kikkervisje kwam in de week van {week}. Laten we het samen zien groeien.",
+    "Dit kikkertje was in de week van {week} nog een kikkervisje. Kijk eens hoe groot het is!"
+  ],
+  "hover.guest.turtle": [
+    "De schildpad kwam precies bij je 100e pauze."
+  ],
+  "hover.idle": [
+    "Niks aan de hand. Ik hang gewoon wat bij je rond."
+  ],
+  "hover.lotus": [
+    "Deze bloeide {when}, tijdens een pauze van {minutes} minuten.",
+    "{When} was je {minutes} minuten weg, en toen je terugkwam, stond deze er."
+  ],
+  "hover.pod": [
+    "Deze heeft {when} zaad gezet. De zaadjes heb ik al geplukt."
+  ],
+  "hover.pole": [
+    "Deze paal hebben we {when} geslagen, {pads, plural, one {# blad} other {# bladeren}} ver."
+  ],
+  "hover.sitting": [
+    "Je zit al {minutes} minuten. Kom op, even opstaan?"
+  ],
+  "hover.year": [
+    "Dat is onze vijver van {year}."
+  ],
+  "move.long": [
+    "Je zit al een tijdje. Even opstaan om je benen te strekken?"
+  ],
+  "move.short": [
+    "Alweer lang gezeten. Even een minuutje op?",
+    "Snel even rekken?",
+    "Loop een stukje, je benen zullen je dankbaar zijn.",
+    "Alweer een hele tijd, hè?"
+  ],
+  "newyear.end": [
+    "Wat een mooi jaar! Laten we verder planten."
+  ],
+  "newyear.greet": [
+    "Gelukkig nieuwjaar! Zullen we samen terugkijken op het jaar van onze vijver?"
+  ],
+  "perch.long": [
+    "Ik blijf hier zitten tot je opstaat, oké?",
+    "Ik verroer me niet tot jij je verroert.",
+    "Ik wacht hier gewoon. Zodra je staat, ga ik naar huis."
+  ],
+  "pond.close": [
+    "Esc om terug te gaan"
+  ],
+  "pond.guest": [
+    "Kijk, we hebben een nieuwe gast!"
+  ],
+  "pond.hint": [
+    "Wil je de hele vijver zien? Dubbelklik op mijn waterlelieblad."
+  ],
+  "pond.rewind": [
+    "Terugkijken"
+  ],
+  "pond.seeds": [
+    "Hier zijn de zaadjes van {month}. Waar zal ik ze planten?"
+  ],
+  "quiet.call": [
+    "Ben je met iemand in gesprek? Ik wacht."
+  ],
+  "quiet.focus": [
+    "Even rust nodig? Ik wacht."
+  ],
+  "quiet.media": [
+    "Kijk je iets? Mag ik meekijken?"
+  ],
+  "quiet.snoozed": [
+    "Ik doe even een dutje. Tot {time}!"
+  ],
+  "quiet.warmup": [
+    "Ga je gang. Ik herinner je er straks aan."
+  ],
+  "reward.harvest": [
+    "Hij heeft zaad gezet! +{seeds, plural, one {# lotuszaadje} other {# lotuszaadjes}}"
+  ],
+  "reward.prompted": [
+    "Voelt dat beter? +1 pauze",
+    "Hé, je bent terug! +1 pauze",
+    "De vijver is een beetje gegroeid! +1 pauze",
+    "+1 pauze"
+  ],
+  "reward.unprompted": [
+    "Ik kon het niet eens vragen! +1 pauze",
+    "Helemaal uit jezelf opgestaan! +1 pauze",
+    "Je was me voor! +1 pauze",
+    "Goed bezig, zonder herinnering! +1 pauze"
+  ],
+  "settings.hop": [
+    "Uitnodigingen voor Bladhuppen"
+  ],
+  "settings.hop.about": [
+    "Na elke pauze vraagt de kikker of je 2 minuten op de rivier komt spelen."
+  ],
+  "settings.tet": [
+    "Maannieuwjaar"
+  ],
+  "settings.tet.about": [
+    "Bloesem en een rode envelop in de vijver met maannieuwjaar."
+  ],
+  "settings.tet.byLanguage": [
+    "Aan, omdat de app in het {language} is."
+  ],
+  "settings.tet.byRegion": [
+    "Aan, omdat je computer op {region} staat ingesteld.",
+    "Uit, omdat je computer op {region} staat ingesteld."
+  ],
+  "settings.tet.modes": [
+    "Automatisch · Aan · Uit"
+  ],
+  "settings.update": [
+    "Automatisch bijwerken"
+  ],
+  "settings.update.move": [
+    "Zet de app in {folder} om updates te krijgen."
+  ],
+  "settings.version": [
+    "Versie {version}"
+  ],
+  "snooze": [
+    "Oef! Oké, oké, ik wacht nog even.",
+    "Goed, goed, straks dan.",
+    "Vooruit, nog een paar minuten."
+  ],
+  "tet.greet": [
+    "Gelukkig maannieuwjaar! Ik heb een rode envelop voor je. Open de vijver om hem te krijgen."
+  ],
+  "tet.seed": [
+    "Je rode envelop: één lotuszaadje voor het maannieuwjaar. Waar zal ik het planten?"
+  ],
+  "tray.pond": [
+    "Naar de vijver"
+  ],
+  "tray.quiet": [
+    "1 uur stil"
+  ],
+  "tray.wake": [
+    "Kikker wakker maken (nog {minutes} min)"
+  ],
+  "when": [
+    "om {time}",
+    "gisteren om {time}",
+    "{weekday} om {time}"
+  ]
+}

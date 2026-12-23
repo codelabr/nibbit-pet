@@ -4,7 +4,10 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import type { PetSize } from './pet/geometry'
 import { HABITS, type Habit } from './pet/settings'
 import { isRtl, LANGS, langOf, stringsFor, type Lang, type Strings } from './shared/i18n'
+import { getVersion } from '@tauri-apps/api/app'
 import { getPrefs, onPrefs, onSystemTheme, resolveTheme, setPrefs, type Prefs } from './shared/prefs'
+import { linesFor } from './care/lines'
+import { format } from './care/text'
 
 /**
  * The settings window: a form over the preferences the Rust side keeps.
@@ -36,6 +39,86 @@ let hotkeyError = ''
 /** The language list is open, and which entry the keyboard is on. */
 let langOpen = false
 let langActive = 0
+
+/** This week's breaks, unprompted breaks and reminders, from `care_week`. */
+interface Week {
+  breaks: number
+  unprompted: number
+  nudges: number
+}
+let week: Week | null = null
+let version = ''
+/** The care lines in the page's language: the version line lives there. */
+let lines: Record<string, string[]> = {}
+
+/** Rust's `care::Lunar`: whether the lunar new year is kept, and why. */
+interface Lunar {
+  on: boolean
+  by: 'region' | 'language' | 'setting'
+  code?: string
+  region: string | null
+}
+let lunar: Lunar | null = null
+
+async function refreshLunar() {
+  try {
+    lunar = await invoke<Lunar>('care_lunar')
+    render()
+  } catch {
+    // Not fatal: the row says what the setting is for instead.
+  }
+}
+
+/** A region or language code as the reader would say it. */
+function named(type: 'region' | 'language', code: string, lang: string): string {
+  try {
+    return new Intl.DisplayNames([lang], { type }).of(code) ?? code
+  } catch {
+    return code
+  }
+}
+
+/** Under "Lunar New Year": on Auto, what decided it; otherwise what it is. */
+function tetHint(prefs: Prefs): string {
+  const about = lines['settings.tet.about']?.[0] ?? ''
+  if (!lunar || prefs.lunarNewYear !== 'auto') return about
+  const say = (key: string, i: number, params: Record<string, string>) => {
+    const raw = lines[key]?.[i]
+    return raw ? format(raw, params, prefs.lang) : about
+  }
+  if (lunar.by === 'region' && lunar.code)
+    return say('settings.tet.byRegion', 0, { region: named('region', lunar.code, prefs.lang) })
+  if (lunar.by === 'language' && lunar.code)
+    return say('settings.tet.byLanguage', 0, { language: named('language', lunar.code, prefs.lang) })
+  if (!lunar.on && lunar.region)
+    return say('settings.tet.byRegion', 1, { region: named('region', lunar.region, prefs.lang) })
+  return about
+}
+
+function tetRow(prefs: Prefs): string {
+  const label = lines['settings.tet']?.[0] ?? 'Lunar New Year'
+  const modes = lines['settings.tet.modes']?.[0]?.split(' · ') ?? []
+  const [auto, on, off] = modes.length === 3 ? modes : ['Auto', 'On', 'Off']
+  return `<div class="row stacked">
+      <span class="text"><span class="label">${esc(label)}</span><span class="hint">${esc(tetHint(prefs))}</span></span>
+      ${steps(
+        'lunarNewYear',
+        prefs.lunarNewYear,
+        [
+          ['auto', auto],
+          ['on', on],
+          ['off', off],
+        ],
+        label,
+      )}
+    </div>`
+}
+/** "Reset" was just pressed: the button says it worked, for a moment. */
+let resetDone = false
+/** The Store build: the Store updates it, so there is no switch for it. */
+let packaged = true
+/** macOS, run from the dmg: the Applications folder's name, to say "move it there". */
+let moveTo: string | null = null
 
 // ── Drawings ────────────────────────────────────────────────────────────────
 
@@ -91,6 +174,11 @@ const ICON = {
   minimize: '<path d="M6 12h12"/>',
   close: '<path d="M7 7l10 10M17 7 7 17"/>',
   power: '<path d="M12 3v8"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/>',
+  /** A figure stretching, arms up: what the reminder asks for. */
+  stretch:
+    '<circle cx="12" cy="4.5" r="2"/><path d="M5 6.5 9.5 10h5L19 6.5"/><path d="M12 10v5"/><path d="m8.5 21 3.5-6 3.5 6"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01"/>',
+  undo: '<path d="M4 9h11a5 5 0 0 1 0 10H8"/><path d="m8 5-4 4 4 4"/>',
 }
 
 const icon = (name: keyof typeof ICON, cls = 'icon') =>
@@ -140,6 +228,38 @@ function steps<T extends string>(
             data-focus="${name}:${key}">${art ?? ''}<span>${esc(text)}</span></button>`
         })
         .join('')}
+    </div>`
+}
+
+/** A row for what is coming, drawn faint: the layout's final shape, not a control. */
+function soon(label: string, hint: string) {
+  return `
+    <div class="row soon" aria-disabled="true">
+      <span class="text"><span class="label">${esc(label)}</span><span class="hint">${esc(hint)}</span></span>
+    </div>`
+}
+
+/** "This week": three plain counts, never compared with last week (UX 12). */
+function weekRow(t: Strings, lang: Lang) {
+  const w = week ?? { breaks: 0, unprompted: 0, nudges: 0 }
+  const figure = (text: string, n: number) => {
+    const said = format(text, { n }, lang)
+    const shown = new Intl.NumberFormat(lang).format(n)
+    // The number set large, the words after it small, whatever order the
+    // language puts them in: split the sentence round the number.
+    const at = said.indexOf(shown)
+    if (at < 0) return `<li><span class="fig-words">${esc(said)}</span></li>`
+    return `<li>${esc(said.slice(0, at))}<span class="fig">${esc(shown)}</span>${esc(said.slice(at + shown.length))}</li>`
+  }
+  return `
+    <div class="row stacked week">
+      <span class="text"><span class="label">${esc(t.care.week)}</span></span>
+      <ul class="figures" aria-live="polite">
+        ${figure(t.care.breaks, w.breaks)}
+        ${figure(t.care.unprompted, w.unprompted)}
+        ${figure(t.care.nudges, w.nudges)}
+      </ul>
+      <p class="privacy">${esc(t.care.privacy)}</p>
     </div>`
 }
 
@@ -249,6 +369,34 @@ function render() {
     </div>
 
     ${section(
+      icon('stretch'),
+      t.care.section,
+      `
+      ${toggle('careMove', t.care.move, t.care.moveHint, prefs.careMove)}
+      ${
+        prefs.careMove
+          ? `<div class="row stacked">
+              <span class="text"><span class="label">${esc(t.care.level)}</span><span class="hint">${esc(t.care.levelHint)}</span></span>
+              ${steps(
+                'careLevel',
+                prefs.careLevel,
+                [
+                  ['light', t.care.levels.light],
+                  ['medium', t.care.levels.medium],
+                  ['diligent', t.care.levels.diligent],
+                ],
+                t.care.level,
+              )}
+            </div>`
+          : ''
+      }
+      ${toggle('hopInvite', t.care.hop, t.care.hopHint, prefs.hopInvite)}
+      ${soon(t.care.eyes, t.care.soon)}
+      ${soon(t.care.mischief, t.care.mischiefHint)}
+      ${weekRow(t, prefs.lang)}`,
+    )}
+
+    ${section(
       frog('filled badge-frog'),
       t.sectionPet,
       `
@@ -258,6 +406,7 @@ function render() {
         ${steps('size', prefs.size, sizes, t.size)}
       </div>
       ${toggle('pond', t.pond, t.pondHint, prefs.pond)}
+      ${prefs.pond ? tetRow(prefs) : ''}
       ${toggle('blocks', t.blocks, t.blocksHint, prefs.blocks)}
       <div class="row actions">${button('home', t.home, icon('home'))}</div>`,
     )}
@@ -328,6 +477,50 @@ function render() {
       <div class="row">
         <span class="text"><span class="label">${esc(t.lang)}</span></span>
         ${langPicker(t, prefs.lang)}
+      </div>`,
+    )}
+
+    ${section(
+      icon('info'),
+      t.app.section,
+      `
+      ${
+        packaged
+          ? ''
+          : `<label class="row">
+              <span class="text"><span class="label">${esc(lines['settings.update']?.[0] ?? 'Update by itself')}</span>${
+                moveTo
+                  ? `<span class="hint" dir="auto">${esc(
+                      format(
+                        lines['settings.update.move']?.[0] ?? 'Move the app to {folder} to get updates.',
+                        { folder: moveTo },
+                        prefs.lang,
+                      ),
+                    )}</span>`
+                  : ''
+              }</span>
+              <input class="sr" type="checkbox" role="switch" data-pref="autoUpdate" data-focus="autoUpdate"
+                ${prefs.autoUpdate ? 'checked' : ''} />
+              <span class="switch" aria-hidden="true"><span class="eye"><span class="pupil"></span><span class="lid"></span></span></span>
+            </label>`
+      }
+      ${
+        version
+          ? `<div class="row"><span class="hint version" dir="auto">${esc(
+              format(
+                lines['settings.version']?.[0] ?? 'Version {version}',
+                { version },
+                prefs.lang,
+              ),
+            )}</span></div>`
+          : ''
+      }
+      <div class="row">
+        <span class="text">
+          <span class="label">${esc(t.app.reset)}</span>
+          <span class="hint">${esc(t.app.resetHint)}</span>
+        </span>
+        ${button('reset-teaching', resetDone ? t.app.resetDone : t.app.resetButton, resetDone ? icon('check') : icon('undo'), 'small')}
       </div>`,
     )}
 
@@ -448,6 +641,16 @@ app.addEventListener('click', (event) => {
     case 'hotkey-clear':
       hotkeyError = ''
       void setPrefs({ hotkey: '' })
+      break
+    case 'reset-teaching':
+      void invoke('care_reset_teaching').then(() => {
+        resetDone = true
+        render()
+        setTimeout(() => {
+          resetDone = false
+          render()
+        }, 1600)
+      })
       break
     case 'quit':
       void invoke('quit')
@@ -605,14 +808,50 @@ document.addEventListener('keydown', (event) => {
 
 // ── Start ───────────────────────────────────────────────────────────────────
 
+/** The week's counts, again: on opening, on coming back to the window, and
+ *  once a minute while it is open, since a break can land while it is. */
+async function refreshWeek() {
+  try {
+    week = await invoke<Week>('care_week')
+    render()
+  } catch {
+    // Not fatal: the row shows zeros until the next try.
+  }
+}
+
+/** The lines for `lang`, for the version line; once per language. */
+let linesLang = ''
+async function loadLines(lang: string) {
+  if (lang === linesLang) return
+  linesLang = lang
+  lines = await linesFor(lang)
+  if (prefs?.lang === lang) render()
+}
+
 async function start() {
   await onPrefs((next) => {
     prefs = next
     render()
+    void loadLines(next.lang)
+    void refreshLunar()
   })
   onSystemTheme(render)
   prefs = await getPrefs()
   render()
+  void loadLines(prefs.lang)
+  void getVersion().then((v) => {
+    version = v
+    render()
+  })
+  void invoke<{ packaged: boolean; moveTo: string | null }>('app_info').then((info) => {
+    packaged = info.packaged
+    moveTo = info.moveTo
+    render()
+  })
+  void refreshWeek()
+  void refreshLunar()
+  window.addEventListener('focus', () => void refreshWeek())
+  setInterval(() => void refreshWeek(), 60_000)
 }
 
 void start()

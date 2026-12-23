@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Tahan biar aku ambil ancang-ancang, lepas biar aku lompat."
+  ],
+  "game.invite": [
+    "Mau lompat-lompat di sungai bareng aku?"
+  ],
+  "game.record": [
+    "Patoknya kutancap di sini: {pads} daun!"
+  ],
+  "game.tired": [
+    "Kakiku capek. Lanjut lompat di jeda berikutnya, ya?"
+  ],
+  "hello1": [
+    "Kuak kuak! Boleh aku kerja di sini bareng kamu?"
+  ],
+  "hello2": [
+    "Aku nggak tahu apa yang kamu ketik, janji. Aku cuma menghitung sudah berapa lama kamu duduk."
+  ],
+  "hover.bud": [
+    "Kuncup ini muncul {when}. Beberapa kali istirahat lagi, nanti mekar."
+  ],
+  "hover.clump": [
+    "Rumpun ini tumbuh dari {seeds} biji yang kita kumpulkan bulan {month}."
+  ],
+  "hover.clump.tet": [
+    "Teratai Imlek {year}"
+  ],
+  "hover.guest.butterfly": [
+    "Kupu-kupu ini datang minggu tanggal {week}, waktu kamu pergi dari meja sampai {minutes} menit penuh."
+  ],
+  "hover.guest.dragonfly": [
+    "Capung ini datang minggu tanggal {week}, waktu kamu {count} kali berdiri sendiri tanpa disuruh."
+  ],
+  "hover.guest.firefly": [
+    "Kunang-kunang ini datang minggu tanggal {week}, waktu kamu tetap ingat istirahat sampai sore hari."
+  ],
+  "hover.guest.fish": [
+    "Ikan ini datang minggu tanggal {week}, waktu ada {days} hari kamu ingat istirahat."
+  ],
+  "hover.guest.heron": [
+    "Bangau datang tepat setahun sejak kita kenalan."
+  ],
+  "hover.guest.heron.back": [
+    "Bangaunya balik lagi! Sudah {years} tahun kita kenalan."
+  ],
+  "hover.guest.kingfisher": [
+    "Burung raja udang datang pas istirahatmu yang ke-500."
+  ],
+  "hover.guest.snail": [
+    "Siput ini datang minggu tanggal {week}, waktu kamu istirahat pagi maupun sore."
+  ],
+  "hover.guest.tadpole": [
+    "Berudu ini datang minggu tanggal {week}. Yuk, kita tunggu dia besar bareng.",
+    "Katak kecil ini dulunya berudu, minggu tanggal {week}. Cepat banget besarnya!"
+  ],
+  "hover.guest.turtle": [
+    "Kura-kura datang pas istirahatmu yang ke-100."
+  ],
+  "hover.idle": [
+    "Nggak ada apa-apa. Cuma nemenin kamu di sini."
+  ],
+  "hover.lotus": [
+    "Yang ini mekar {when}, waktu kamu istirahat {minutes} menit.",
+    "{When} kamu pergi sebentar {minutes} menit, dan pas kembali ada ini."
+  ],
+  "hover.pod": [
+    "Bunga ini berbiji {when}. Bijinya sudah aku petik, kok."
+  ],
+  "hover.pole": [
+    "Patok ini kita tancap {when}, {pads} daun jauhnya."
+  ],
+  "hover.sitting": [
+    "Kamu sudah duduk {minutes} menit. Ayo dong, berdiri sebentar?"
+  ],
+  "hover.year": [
+    "Itu kolam kita tahun {year}."
+  ],
+  "move.long": [
+    "Kamu sudah lumayan lama duduk. Gimana kalau berdiri dan meluruskan kaki sebentar?"
+  ],
+  "move.short": [
+    "Lama duduk lagi nih. Berdiri semenit, yuk?",
+    "Peregangan sebentar?",
+    "Jalan-jalan sedikit, kakimu bakal berterima kasih.",
+    "Sudah lama lagi, ya?"
+  ],
+  "newyear.end": [
+    "Tahun yang indah, ya! Yuk, tanam lagi."
+  ],
+  "newyear.greet": [
+    "Selamat Tahun Baru! Yuk, kita lihat lagi setahun kolam kita?"
+  ],
+  "perch.long": [
+    "Aku duduk di sini sampai kamu berdiri, ya?",
+    "Aku nggak gerak sebelum kamu gerak.",
+    "Aku tunggu di sini. Begitu kamu berdiri, aku pulang."
+  ],
+  "pond.close": [
+    "Esc untuk kembali"
+  ],
+  "pond.guest": [
+    "Lihat, ada tamu baru di kolam kita!"
+  ],
+  "pond.hint": [
+    "Mau lihat seluruh kolam? Klik dua kali daun terataiku, ya."
+  ],
+  "pond.rewind": [
+    "Kilas balik"
+  ],
+  "pond.seeds": [
+    "Ini biji teratai bulan {month}. Enaknya ditanam di mana?"
+  ],
+  "quiet.call": [
+    "Lagi ngobrol sama seseorang? Aku tunggu."
+  ],
+  "quiet.focus": [
+    "Lagi butuh tenang? Aku tunggu."
+  ],
+  "quiet.media": [
+    "Lagi nonton sesuatu? Aku ikut nonton, ya?"
+  ],
+  "quiet.snoozed": [
+    "Aku tidur sebentar. Sampai jam {time}!"
+  ],
+  "quiet.warmup": [
+    "Lanjut saja dulu. Nanti aku ingatkan."
+  ],
+  "reward.harvest": [
+    "Sudah jadi biji! +{seeds} biji teratai"
+  ],
+  "reward.prompted": [
+    "Sudah enakan? +1 istirahat",
+    "Eh, sudah balik! +1 istirahat",
+    "Kolamnya tambah besar sedikit! +1 istirahat",
+    "+1 istirahat"
+  ],
+  "reward.unprompted": [
+    "Aku belum sempat ngajak, lho! +1 istirahat",
+    "Berdiri sendiri tanpa disuruh! +1 istirahat",
+    "Keduluan deh aku! +1 istirahat",
+    "Mantap, nggak perlu diingatkan! +1 istirahat"
+  ],
+  "settings.hop": [
+    "Ajakan Lompat Daun"
+  ],
+  "settings.hop.about": [
+    "Setiap habis jeda, katak mengajakmu main 2 menit di sungai."
+  ],
+  "settings.tet": [
+    "Imlek"
+  ],
+  "settings.tet.about": [
+    "Bunga dan angpau di kolam saat Imlek."
+  ],
+  "settings.tet.byLanguage": [
+    "Aktif, karena bahasa aplikasinya {language}."
+  ],
+  "settings.tet.byRegion": [
+    "Aktif, karena wilayah komputer ini {region}.",
+    "Nonaktif, karena wilayah komputer ini {region}."
+  ],
+  "settings.tet.modes": [
+    "Otomatis · Aktif · Nonaktif"
+  ],
+  "settings.update": [
+    "Perbarui otomatis"
+  ],
+  "settings.update.move": [
+    "Pindahkan aplikasi ke {folder} agar dapat pembaruan."
+  ],
+  "settings.version": [
+    "Versi {version}"
+  ],
+  "snooze": [
+    "Aduh! Iya, iya, aku tunggu sebentar lagi.",
+    "Oke oke, nanti saja.",
+    "Ya sudah, beberapa menit lagi."
+  ],
+  "tet.greet": [
+    "Selamat Tahun Baru Imlek! Aku punya angpau buat kamu. Buka kolamnya untuk mengambil, ya."
+  ],
+  "tet.seed": [
+    "Angpaumu: satu biji teratai Imlek. Enaknya ditanam di mana?"
+  ],
+  "tray.pond": [
+    "Lihat kolam"
+  ],
+  "tray.quiet": [
+    "Diam selama 1 jam"
+  ],
+  "tray.wake": [
+    "Bangunkan katak (sisa {minutes} mnt)"
+  ],
+  "when": [
+    "jam {time}",
+    "kemarin jam {time}",
+    "hari {weekday} jam {time}"
+  ]
+}

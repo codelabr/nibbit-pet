@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Hold to wind me up, let go to jump."
+  ],
+  "game.invite": [
+    "Wanna hop the river with me?"
+  ],
+  "game.record": [
+    "Pole goes here: {pads, plural, one {# leaf} other {# leaves}}!"
+  ],
+  "game.tired": [
+    "My legs are tired. More hopping next break?"
+  ],
+  "hello1": [
+    "Ribbit ribbit! Mind if I work here with you?"
+  ],
+  "hello2": [
+    "I have no idea what you're typing, promise. I just keep track of how long you've been sitting."
+  ],
+  "hover.bud": [
+    "This bud came up {when}. A few more breaks and it’ll bloom."
+  ],
+  "hover.clump": [
+    "This clump grew from {seeds, plural, one {# seed} other {# seeds}} we gathered in {month}."
+  ],
+  "hover.clump.tet": [
+    "Lunar New Year lotus, {year}"
+  ],
+  "hover.guest.butterfly": [
+    "This butterfly showed up the week of {week}, when you stepped away for a whole {minutes} minutes."
+  ],
+  "hover.guest.dragonfly": [
+    "This dragonfly showed up the week of {week}, when you got up on your own {count} times."
+  ],
+  "hover.guest.firefly": [
+    "This firefly showed up the week of {week}, when you still took breaks late in the day."
+  ],
+  "hover.guest.fish": [
+    "This fish showed up the week of {week}, when you remembered to take breaks on {days} days."
+  ],
+  "hover.guest.heron": [
+    "The heron showed up exactly a year after we met."
+  ],
+  "hover.guest.heron.back": [
+    "The heron’s back. We’ve known each other {years} years now."
+  ],
+  "hover.guest.kingfisher": [
+    "The kingfisher showed up on your 500th break."
+  ],
+  "hover.guest.snail": [
+    "This snail showed up the week of {week}, when you took breaks both morning and afternoon."
+  ],
+  "hover.guest.tadpole": [
+    "This tadpole showed up the week of {week}. Let’s watch it grow.",
+    "This little frog was a tadpole back in the week of {week}. Look how big it got!"
+  ],
+  "hover.guest.turtle": [
+    "The turtle showed up on your 100th break."
+  ],
+  "hover.idle": [
+    "Nothing going on. Just hanging out with you."
+  ],
+  "hover.lotus": [
+    "This one bloomed {when}, during a {minutes}-minute break.",
+    "{When} you stepped away for {minutes} minutes and came back to this."
+  ],
+  "hover.pod": [
+    "This one went to seed {when}. I’ve already picked its seeds."
+  ],
+  "hover.pole": [
+    "We planted this pole {when}, {pads, plural, one {# leaf} other {# leaves}} out."
+  ],
+  "hover.sitting": [
+    "You’ve been sitting for {minutes} minutes. Come on, up for a bit?"
+  ],
+  "hover.year": [
+    "That’s our pond from {year}."
+  ],
+  "move.long": [
+    "You've been sitting a while. How about getting up to stretch your legs?"
+  ],
+  "move.short": [
+    "Sitting a long time again. Up for a minute?",
+    "Quick stretch?",
+    "Walk around a bit, your legs will thank you.",
+    "Been sitting a while again, huh?"
+  ],
+  "newyear.end": [
+    "What a year. Let’s grow some more!"
+  ],
+  "newyear.greet": [
+    "Happy New Year! Want to look back on our pond’s year?"
+  ],
+  "perch.long": [
+    "I’ll just sit here until you get up, okay?",
+    "Not moving until you do.",
+    "I’ll wait right here. Once you’re up, I’ll head home."
+  ],
+  "pond.close": [
+    "Esc to go back"
+  ],
+  "pond.guest": [
+    "Look, we’ve got a new visitor!"
+  ],
+  "pond.hint": [
+    "Want to see the whole pond? Double-click my lily pad."
+  ],
+  "pond.rewind": [
+    "Look back"
+  ],
+  "pond.seeds": [
+    "Here are the seeds from {month}. Where should I plant them?"
+  ],
+  "quiet.call": [
+    "Talking to someone? I’ll wait."
+  ],
+  "quiet.focus": [
+    "Need some quiet? I’ll wait."
+  ],
+  "quiet.media": [
+    "Watching something? Mind if I watch too?"
+  ],
+  "quiet.snoozed": [
+    "Taking a quick nap. See you at {time}!"
+  ],
+  "quiet.warmup": [
+    "You go ahead. I’ll remind you in a bit."
+  ],
+  "reward.harvest": [
+    "It went to seed! +{seeds, plural, one {# lotus seed} other {# lotus seeds}}"
+  ],
+  "reward.prompted": [
+    "Feeling better? +1 break",
+    "Oh, you’re back! +1 break",
+    "The pond grew a little! +1 break",
+    "+1 break"
+  ],
+  "reward.unprompted": [
+    "I didn’t even get to ask! +1 break",
+    "You got up on your own! +1 break",
+    "Beat me to it! +1 break",
+    "Nice one, no reminder needed! +1 break"
+  ],
+  "settings.hop": [
+    "Leaf Hop invites"
+  ],
+  "settings.hop.about": [
+    "After each break, the frog asks you to play for 2 minutes on the river."
+  ],
+  "settings.tet": [
+    "Lunar New Year"
+  ],
+  "settings.tet.about": [
+    "Blossoms and a red envelope in the pond at Lunar New Year."
+  ],
+  "settings.tet.byLanguage": [
+    "On, because the app is in {language}."
+  ],
+  "settings.tet.byRegion": [
+    "On, because this computer is set to {region}.",
+    "Off, because this computer is set to {region}."
+  ],
+  "settings.tet.modes": [
+    "Auto · On · Off"
+  ],
+  "settings.update": [
+    "Update automatically"
+  ],
+  "settings.update.move": [
+    "Move the app to {folder} to get updates."
+  ],
+  "settings.version": [
+    "Version {version}"
+  ],
+  "snooze": [
+    "Oof! Okay, okay, I’ll wait a bit longer.",
+    "Alright, alright, later then.",
+    "Fine, a few more minutes."
+  ],
+  "tet.greet": [
+    "Happy Lunar New Year! I’ve got a red envelope for you. Open the pond to get it."
+  ],
+  "tet.seed": [
+    "Your red envelope: one Lunar New Year lotus seed. Where should I plant it?"
+  ],
+  "tray.pond": [
+    "Visit the pond"
+  ],
+  "tray.quiet": [
+    "Quiet for 1 hour"
+  ],
+  "tray.wake": [
+    "Wake the frog ({minutes} min left)"
+  ],
+  "when": [
+    "at {time}",
+    "yesterday at {time}",
+    "on {weekday} at {time}"
+  ]
+}

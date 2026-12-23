@@ -1,0 +1,200 @@
+{
+  "game.howto": [
+    "Przytrzymaj, a nabiorę rozpędu; puść, a skoczę."
+  ],
+  "game.invite": [
+    "Poskaczesz ze mną po liściach na rzece?"
+  ],
+  "game.record": [
+    "Tu wbijam palik: {pads, plural, one {# liść} few {# liście} many {# liści} other {# liścia}}!"
+  ],
+  "game.tired": [
+    "Łapki mam już zmęczone. W następnej przerwie poskaczemy dalej?"
+  ],
+  "hello1": [
+    "Kum kum! Mogę tu popracować razem z tobą?"
+  ],
+  "hello2": [
+    "Nie mam pojęcia, co piszesz, słowo. Liczę tylko, jak długo już siedzisz."
+  ],
+  "hover.bud": [
+    "Ten pąk wyrósł {when}. Jeszcze kilka przerw i zakwitnie."
+  ],
+  "hover.clump": [
+    "Ta kępka wyrosła z {seeds, plural, one {# nasiona zebranego} few {# nasion zebranych} many {# nasion zebranych} other {# nasion zebranych}} w ciągu {month}."
+  ],
+  "hover.clump.tet": [
+    "Lotos Księżycowego Nowego Roku, {year}"
+  ],
+  "hover.guest.butterfly": [
+    "Ten motyl przyleciał w tygodniu od {week}, kiedy była aż {minutes}-minutowa przerwa od biurka."
+  ],
+  "hover.guest.dragonfly": [
+    "Ta ważka przyleciała w tygodniu od {week}, kiedy {count, plural, few {były # przerwy} many {było # przerw} other {było # przerwy}} z własnej inicjatywy."
+  ],
+  "hover.guest.firefly": [
+    "Ten świetlik przyleciał w tygodniu od {week}, kiedy przerwy były nawet pod koniec dnia."
+  ],
+  "hover.guest.fish": [
+    "Ta ryba przypłynęła w tygodniu od {week}, kiedy przez {days} dni nie zabrakło przerw."
+  ],
+  "hover.guest.heron": [
+    "Czapla przyleciała równo w rok od naszego pierwszego spotkania."
+  ],
+  "hover.guest.heron.back": [
+    "Czapla wróciła! Znamy się już {years, plural, one {# rok} few {# lata} many {# lat} other {# roku}}."
+  ],
+  "hover.guest.kingfisher": [
+    "Zimorodek przyleciał dokładnie przy twojej pięćsetnej przerwie."
+  ],
+  "hover.guest.snail": [
+    "Ten ślimak przypełzł w tygodniu od {week}, kiedy przerwy były i rano, i po południu."
+  ],
+  "hover.guest.tadpole": [
+    "Ta kijanka pojawiła się w tygodniu od {week}. Popatrzmy razem, jak rośnie.",
+    "Ta żabka była kijanką w tygodniu od {week}. Ale urosła!"
+  ],
+  "hover.guest.turtle": [
+    "Żółw przyszedł dokładnie przy twojej setnej przerwie."
+  ],
+  "hover.idle": [
+    "Nic się nie dzieje. Po prostu dotrzymuję ci towarzystwa."
+  ],
+  "hover.lotus": [
+    "Ten zakwitł {when}, podczas {minutes}-minutowej przerwy.",
+    "{When}: {minutes}-minutowa przerwa od biurka, a po powrocie czekał ten kwiatek."
+  ],
+  "hover.pod": [
+    "Ten kwiat zawiązał nasiona {when}. Już je zebrałam."
+  ],
+  "hover.pole": [
+    "Ten palik stanął tu {when}: {pads, plural, one {# liść} few {# liście} many {# liści} other {# liścia}} od startu."
+  ],
+  "hover.sitting": [
+    "Siedzisz już od {minutes} minut. No weź, wstań na chwilę?"
+  ],
+  "hover.year": [
+    "To nasz staw z {year} roku."
+  ],
+  "move.long": [
+    "Siedzisz już dłuższą chwilę. Może wstaniesz rozprostować nogi?"
+  ],
+  "move.short": [
+    "Znowu długo siedzisz. Wstaniesz na minutkę?",
+    "Szybkie przeciąganie?",
+    "Przejdź się trochę, nogi ci podziękują.",
+    "Znowu się zasiedziało, co?"
+  ],
+  "newyear.end": [
+    "To był piękny rok! Sadźmy dalej."
+  ],
+  "newyear.greet": [
+    "Szczęśliwego Nowego Roku! Zobaczymy razem, jaki był rok naszego stawu?"
+  ],
+  "perch.long": [
+    "Posiedzę tu, aż wstaniesz, dobrze?",
+    "Nie ruszę się, dopóki ty się nie ruszysz.",
+    "Poczekam tutaj. Jak tylko wstaniesz, wracam do domu."
+  ],
+  "pond.close": [
+    "Esc, aby wrócić"
+  ],
+  "pond.guest": [
+    "Patrz, mamy nowego gościa!"
+  ],
+  "pond.hint": [
+    "Chcesz zobaczyć cały staw? Kliknij dwukrotnie mój liść lilii."
+  ],
+  "pond.rewind": [
+    "Spójrz wstecz"
+  ],
+  "pond.seeds": [
+    "Oto nasiona z {month}. Gdzie mam je posadzić?"
+  ],
+  "quiet.call": [
+    "Rozmawiasz z kimś? Poczekam."
+  ],
+  "quiet.focus": [
+    "Potrzebujesz ciszy? Poczekam."
+  ],
+  "quiet.media": [
+    "Oglądasz coś? Mogę popatrzeć z tobą?"
+  ],
+  "quiet.snoozed": [
+    "Utnę sobie drzemkę. Do zobaczenia o {time}!"
+  ],
+  "quiet.warmup": [
+    "Działaj śmiało. Za chwilę ci przypomnę."
+  ],
+  "reward.harvest": [
+    "Są nasiona! +{seeds, plural, one {# nasiono lotosu} few {# nasiona lotosu} many {# nasion lotosu} other {# nasiona lotosu}}"
+  ],
+  "reward.prompted": [
+    "Lepiej? +1 przerwa",
+    "O, jesteś z powrotem! +1 przerwa",
+    "Staw trochę urósł! +1 przerwa",
+    "+1 przerwa"
+  ],
+  "reward.unprompted": [
+    "Nawet nie zdążyłam zapytać! +1 przerwa",
+    "Bez proszenia! +1 przerwa",
+    "Szybciej ode mnie! +1 przerwa",
+    "Brawo, bez żadnego przypominania! +1 przerwa"
+  ],
+  "settings.hop": [
+    "Zaproszenia do Skoków po liściach"
+  ],
+  "settings.hop.about": [
+    "Po każdej przerwie żaba zaprasza cię na 2 minuty zabawy na rzece."
+  ],
+  "settings.tet": [
+    "Księżycowy Nowy Rok"
+  ],
+  "settings.tet.about": [
+    "Kwiaty i czerwona koperta w stawie na Księżycowy Nowy Rok."
+  ],
+  "settings.tet.byLanguage": [
+    "Włączone, bo język aplikacji to {language}."
+  ],
+  "settings.tet.byRegion": [
+    "Włączone, bo region komputera to {region}.",
+    "Wyłączone, bo region komputera to {region}."
+  ],
+  "settings.tet.modes": [
+    "Automatycznie · Wł. · Wył."
+  ],
+  "settings.update": [
+    "Aktualizuj automatycznie"
+  ],
+  "settings.update.move": [
+    "Przenieś aplikację do folderu {folder}, aby dostawać aktualizacje."
+  ],
+  "settings.version": [
+    "Wersja {version}"
+  ],
+  "snooze": [
+    "Uff! No dobra, dobra, poczekam jeszcze trochę.",
+    "Dobrze, dobrze, to później.",
+    "Niech będzie, jeszcze kilka minut."
+  ],
+  "tet.greet": [
+    "Szczęśliwego Księżycowego Nowego Roku! Mam dla ciebie czerwoną kopertę. Otwórz staw, żeby ją dostać."
+  ],
+  "tet.seed": [
+    "Twoja czerwona koperta: jedno nasiono lotosu na Księżycowy Nowy Rok. Gdzie mam je posadzić?"
+  ],
+  "tray.pond": [
+    "Zajrzyj do stawu"
+  ],
+  "tray.quiet": [
+    "Cisza na 1 godzinę"
+  ],
+  "tray.wake": [
+    "Obudź żabę (jeszcze {minutes} min)"
+  ],
+  "when": [
+    "o {time}",
+    "wczoraj o {time}",
+    "{weekday}, o {time}"
+  ]
+}
