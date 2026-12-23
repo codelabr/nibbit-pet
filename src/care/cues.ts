@@ -17,6 +17,7 @@ import type { GuestKind } from '../pet/guestArt'
 import type { PetHandle, Seat } from '../pet/pet'
 import { captionFor, type Captioned } from './caption.ts'
 import type { Edge } from '../pet/platforms'
+import { YAWN_AFTER, YAWN_LENGTH } from '../pet/yawn'
 import type { Bubble } from './bubble.ts'
 import { linesFor } from './lines.ts'
 import { clockTime, format, pick, type Params, type Table } from './text.ts'
@@ -62,11 +63,10 @@ type Cue =
       pond?: PondPart
     }
   /**
-   * Said in a gap. `river`: Leaf Hop's invitation, and a click opens the pond
-   * at the river; `gesture`: past the first three, no words, only the frog
-   * turning to the edge and bobbing.
+   * Said in a gap. `river`: Leaf Hop's invitation, the frog turning to the
+   * edge and bobbing as it asks, and a click opens the pond at the river.
    */
-  | { cue: 'invite'; key: string; river?: boolean; gesture?: boolean }
+  | { cue: 'invite'; key: string; river?: boolean }
   | ({ cue: 'festive' } & Festive)
   | { cue: 'say'; line: LineRef }
   | {
@@ -146,6 +146,7 @@ export function startCare(options: {
   let hovering = false
   let festive: Festive = { blossom: false, envelope: false }
   let inviteTimer = 0
+  let yawned = 0
   const pondListeners = new Set<(news: PondNews) => void>()
   const tellPond = (news: PondNews) => pondListeners.forEach((l) => l(news))
 
@@ -239,6 +240,11 @@ export function startCare(options: {
     return { id: out.edge.id, x, top: out.edge.top, scale }
   }
 
+  /** One mouth: if it yawns, it yawns first, and then it talks. */
+  function sayAfter(yawning: boolean, line: LineRef | null) {
+    yawned = window.setTimeout(() => void speak(line), yawning ? (YAWN_AFTER + YAWN_LENGTH) * 1000 : 0)
+  }
+
   function perch(out: SeatOut | null | undefined) {
     seat = toSeat(out)
     const p = pet()
@@ -248,16 +254,19 @@ export function startCare(options: {
 
   function onCue(c: Cue) {
     const p = pet()
+    // Whatever comes next, a line still waiting for the yawn is out of date.
+    // (`status` is only news of the day's count and of quiet, which `speak` asks about.)
+    if (c.cue !== 'status' && c.cue !== 'festive') window.clearTimeout(yawned)
     switch (c.cue) {
       case 'stretch':
         rung = 1
         p?.stretch({ yawn: !c.quiet, small: c.quiet })
-        void speak(c.line)
+        sayAfter(!c.quiet, c.line)
         break
       case 'perch':
         rung = 2
         perch(c.edge ? { edge: c.edge, x: c.x ?? c.edge.right - 278, shrink: c.shrink ?? 1 } : null)
-        void speak(c.line)
+        sayAfter(!seat, c.line)
         break
       case 'doze':
         rung = 3
@@ -281,7 +290,7 @@ export function startCare(options: {
       case 'invite':
         // Rust waited for a gap; the bubble's own `care_said` marks it said.
         if (c.river) p?.beckon()
-        if (!c.gesture) void invite(c.key, !!c.river)
+        void invite(c.key, !!c.river)
         break
       case 'festive':
         festive = { blossom: c.blossom, envelope: c.envelope }

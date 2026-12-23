@@ -5,6 +5,7 @@ import { buildFrog, LID_PARKED, MOUTH_REST, type FrogRig, type PetColors } from 
 import { startBuzz, type Buzz } from './buzz'
 import { buildFly, type Fly } from './fly'
 import { LAUGH_LENGTH, laughMouth, playLaugh, primeLaugh } from './laugh'
+import { playYawn, YAWN_AFTER, YAWN_LENGTH as YAWN } from './yawn'
 import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_RY, PAD_Y } from './pad'
 import { buildBeads } from './beads'
 import { type Corner, type PondStep } from './corner'
@@ -183,7 +184,7 @@ export interface PetHandle {
   /** Dust itself off when it next lands (thrown away mid-reminder). */
   dust: () => void
   /**
-   * Leaf Hop's invitation without words (UX "Nhảy lá"): it turns to the edge
+   * What goes with Leaf Hop's invitation (UX "Nhảy lá"): it turns to the edge
    * of the screen and bobs, three times, like a frog about to jump.
    */
   beckon: () => void
@@ -715,10 +716,9 @@ export function createPet(options: {
   let askedPose: PoseName | null = null
   /** How much longer a care gesture holds its pose. */
   let gestureLeft = 0
-  /** The yawn, counting down from YAWN; it starts `yawnIn` into the stretch. */
+  /** The yawn, counting down from YAWN; it starts `yawnIn` (YAWN_AFTER) into the stretch. */
   let yawnIn = 0
   let yawnLeft = 0
-  const YAWN = 1.3
   /** Rung 2–3: the window in use it was sent up onto. */
   let seat: Seat | null = null
   let seatTries = 0
@@ -1714,7 +1714,10 @@ export function createPet(options: {
     }
     if (yawnIn > 0) {
       yawnIn -= dt
-      if (yawnIn <= 0) yawnLeft = YAWN
+      if (yawnIn <= 0) {
+        yawnLeft = YAWN
+        if (sound && !reading()) playYawn()
+      }
     } else if (yawnLeft > 0) yawnLeft = Math.max(0, yawnLeft - dt)
     babble = Math.max(0, babble - dt * 4.5)
     if (spinLeft > 0) spinLeft = Math.max(0, spinLeft - dt)
@@ -2760,7 +2763,7 @@ export function createPet(options: {
       askedPose = small ? 'stretchSmall' : 'stretch'
       gestureLeft = small ? 1.8 : 2.6
       poseLeft = 0
-      yawnIn = yawn && !small ? 0.5 : 0
+      yawnIn = yawn && !small ? YAWN_AFTER : 0
       if (!yawn || small) yawnLeft = 0
       lastStir = performance.now()
     },

@@ -11,6 +11,3 @@ src-tauri/gen/
 
 # Design docs stay on this machine, out of the public repo
 docs/
-
-# Licence not checked yet (see src/pet/laugh.ts); without it the frog laughs silently
-public/laugh.mp3

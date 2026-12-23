@@ -28,9 +28,11 @@ import { context } from './audio'
  * few percent each time**. On a laugh that shifts pitch and pace together,
  * which is what actually differs between two real ones, and it costs a line.
  *
- * Source: `freesound_community-cartoon-laugh-6457.mp3`, from the Freesound
- * community pack. If this app is ever published, check what that pack asks for
- * — most of it is CC0, but "most" is not a licence.
+ * Source: "Cartoon Laugh" by JohnsonBrandEditing, Freesound 173933, released
+ * under Creative Commons 0 — free to copy, change and ship, no credit needed
+ * (https://freesound.org/people/JohnsonBrandEditing/sounds/173933/). The file
+ * came by way of Pixabay's "freesound_community" copy of it. Licence read on
+ * the Freesound page on 2026-12-23.
  */
 
 const CLIP = '/laugh.mp3'
