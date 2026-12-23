@@ -23,6 +23,9 @@
   "hover.clump": [
     "यह झुरमुट {month} में जमा किए गए {seeds, plural, one {# बीज} other {# बीजों}} से उगा है।"
   ],
+  "hover.clump.growing": [
+    "यह {month} का झुरमुट है, अभी बढ़ रहा है।"
+  ],
   "hover.clump.tet": [
     "चंद्र नव वर्ष का कमल, {year}"
   ],

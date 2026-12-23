@@ -23,6 +23,9 @@
   "hover.clump": [
     "이 포기는 {month}에 모은 연씨 {seeds}개에서 자랐어요."
   ],
+  "hover.clump.growing": [
+    "이건 {month} 포기예요. 아직 자라고 있어요."
+  ],
   "hover.clump.tet": [
     "{year}년 설날 연꽃"
   ],

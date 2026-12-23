@@ -21,7 +21,10 @@
     "Ten pąk wyrósł {when}. Jeszcze kilka przerw i zakwitnie."
   ],
   "hover.clump": [
-    "Ta kępka wyrosła z {seeds, plural, one {# nasiona zebranego} few {# nasion zebranych} many {# nasion zebranych} other {# nasion zebranych}} w ciągu {month}."
+    "Ta kępka wyrosła z {seeds, plural, one {# nasiona zebranego} few {# nasion zebranych} many {# nasion zebranych} other {# nasion zebranych}} przez cały {month}."
+  ],
+  "hover.clump.growing": [
+    "Kępka na {month} jeszcze rośnie."
   ],
   "hover.clump.tet": [
     "Lotos Księżycowego Nowego Roku, {year}"

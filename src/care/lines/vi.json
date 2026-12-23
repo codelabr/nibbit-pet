@@ -23,6 +23,9 @@
   "hover.clump": [
     "Khóm này mọc từ {seeds} hạt sen gom được hồi tháng {month}."
   ],
+  "hover.clump.growing": [
+    "Khóm tháng {month} đang lớn nè."
+  ],
   "hover.clump.tet": [
     "Khóm sen Tết {year}"
   ],

@@ -23,6 +23,9 @@
   "hover.clump": [
     "這一叢是用{month}存下來的{seeds}顆蓮子種出來的。"
   ],
+  "hover.clump.growing": [
+    "這一叢是{month}的，還在長呢。"
+  ],
   "hover.clump.tet": [
     "{year}年新春的蓮花"
   ],

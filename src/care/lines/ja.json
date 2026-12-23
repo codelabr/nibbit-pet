@@ -23,6 +23,9 @@
   "hover.clump": [
     "この株は{month}に集めたハスの種{seeds}粒から育ったんだよ。"
   ],
+  "hover.clump.growing": [
+    "これは{month}の株。まだ育ってるところだよ。"
+  ],
   "hover.clump.tet": [
     "{year}年 旧正月のハス"
   ],

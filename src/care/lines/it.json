@@ -23,6 +23,9 @@
   "hover.clump": [
     "Questo cespo è nato da {seeds, plural, one {# seme raccolto} other {# semi raccolti}} insieme a {month}."
   ],
+  "hover.clump.growing": [
+    "Questo è il cespo di {month}: sta ancora crescendo."
+  ],
   "hover.clump.tet": [
     "Loto del Capodanno lunare, {year}"
   ],

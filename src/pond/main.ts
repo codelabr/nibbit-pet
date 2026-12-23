@@ -629,9 +629,10 @@ async function main() {
 
   function clumpCaption(c: Clump): string | null {
     if (c.tet !== undefined) return say('hover.clump.tet', { year: c.tet })
-    // One still coming up, or from a month too short to gather a seed, has no
-    // number of seeds to speak of.
-    if (!c.month || c.grown !== undefined || !c.seeds) return null
+    if (!c.month) return null
+    if (c.grown !== undefined) return say('hover.clump.growing', { month: monthName(c.month, lang) })
+    // A month too short to gather a seed has no number of seeds to speak of.
+    if (!c.seeds) return null
     return say('hover.clump', { seeds: c.seeds, month: monthName(c.month, lang) })
   }
 

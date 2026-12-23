@@ -23,6 +23,9 @@
   "hover.clump": [
     "Dit polletje groeide uit {seeds, plural, one {# zaadje dat} other {# zaadjes die}} we in {month} verzamelden."
   ],
+  "hover.clump.growing": [
+    "Dit is het polletje van {month}. Het groeit nog."
+  ],
   "hover.clump.tet": [
     "Lotus van maannieuwjaar {year}"
   ],

@@ -23,6 +23,9 @@
   "hover.clump": [
     "Cette touffe est née de {seeds, plural, one {# graine qu’on a ramassée} other {# graines qu’on a ramassées}} en {month}."
   ],
+  "hover.clump.growing": [
+    "En {month}, c’est cette touffe qui pousse."
+  ],
   "hover.clump.tet": [
     "Lotus du Nouvel An lunaire, {year}"
   ],

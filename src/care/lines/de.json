@@ -23,6 +23,9 @@
   "hover.clump": [
     "Dieses Büschel wuchs aus {seeds, plural, one {# Samen, den} other {# Samen, die}} wir im {month} gesammelt haben."
   ],
+  "hover.clump.growing": [
+    "Das Büschel vom {month} wächst noch."
+  ],
   "hover.clump.tet": [
     "Lotos zum Mondneujahr {year}"
   ],

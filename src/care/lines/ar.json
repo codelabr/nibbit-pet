@@ -23,6 +23,9 @@
   "hover.clump": [
     "نبتت مجموعة اللوتس هذه من {seeds, plural, one {بذرة واحدة} two {بذرتين} few {# بذور} other {# بذرة}} جمعناها في شهر {month}."
   ],
+  "hover.clump.growing": [
+    "هذه مجموعة لوتس شهر {month}، وما زالت تنمو."
+  ],
   "hover.clump.tet": [
     "لوتس رأس السنة القمرية، {year}"
   ],

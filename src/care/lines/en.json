@@ -23,6 +23,9 @@
   "hover.clump": [
     "This clump grew from {seeds, plural, one {# seed} other {# seeds}} we gathered in {month}."
   ],
+  "hover.clump.growing": [
+    "This is {month}’s clump, still growing."
+  ],
   "hover.clump.tet": [
     "Lunar New Year lotus, {year}"
   ],

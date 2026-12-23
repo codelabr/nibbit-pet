@@ -23,6 +23,9 @@
   "hover.clump": [
     "Esta mata nació de {seeds, plural, one {# semilla} other {# semillas}} que juntamos en {month}."
   ],
+  "hover.clump.growing": [
+    "Esta es la mata de {month}, y sigue creciendo."
+  ],
   "hover.clump.tet": [
     "Loto del Año Nuevo Lunar, {year}"
   ],

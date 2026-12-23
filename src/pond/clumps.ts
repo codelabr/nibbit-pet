@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { GROUND_PX } from '../pet/geometry'
+import { bounds } from '../pet/ink'
 import { buildLotus, type LotusMesh, lotusPaints, type LotusPaints, type Pieces, piecesOf } from '../pet/lotus'
 import type { PetColors } from '../pet/model'
 import { step as swayStep, type Sway, swayOf } from '../pet/sway'
@@ -40,6 +41,8 @@ interface Live {
   /** Some leaf is off its place. */
   adrift: boolean
   plants: { mesh: LotusMesh; sway: Sway; holder: THREE.Group; tilt: number }[]
+  /** What of it is there to point at, px at full size from where it stands: a clump coming up may be one leaf off to a side. */
+  box: { x0: number; x1: number; top: number }
   from: { x: number; y: number; s: number }
   to: { x: number; y: number; s: number }
   /** 0..1 of the way from `from` to `to`. */
@@ -144,6 +147,13 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
     floats.root.position.z = 1
     root.add(group)
     const leaves = parts.flatMap((p) => (p.leaf ? [{ x: p.x * CLUMP_PX, y: -p.dy * FORE * CLUMP_PX, r: p.leaf.rx * CLUMP_PX, at: tether() }] : []))
+    const box = { x0: Infinity, x1: -Infinity, top: 16 }
+    for (const p of parts) {
+      const b = bounds(p.drawing.marks)
+      box.x0 = Math.min(box.x0, (p.x + b.x0 * p.scale) * CLUMP_PX)
+      box.x1 = Math.max(box.x1, (p.x + b.x1 * p.scale) * CLUMP_PX)
+      box.top = Math.max(box.top, (-b.y0 * p.scale - p.dy * FORE) * CLUMP_PX)
+    }
     return {
       key: clumpKey(c),
       clump: c,
@@ -154,6 +164,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
       pieces: piecesOf(floats, FLOAT_MARKS),
       adrift: false,
       plants,
+      box,
       from: { x: 0, y: 0, s: 1 },
       to: { x: 0, y: 0, s: 1 },
       move: 1,
@@ -380,13 +391,15 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
         const s = l.group.scale.x
         const gx = l.group.position.x
         const gy = l.group.position.y
-        if (Math.abs(x - gx) < 62 * s && y > gy - 22 * s && y < gy + 105 * s) {
+        if (x > gx + l.box.x0 * s && x < gx + l.box.x1 * s && y > gy - 22 * s && y < gy + (l.box.top + 6) * s) {
           if (!best || l.group.position.z > best.z) best = { l, z: l.group.position.z }
         }
       }
       if (best) {
         const { l } = best
-        return { kind: 'clump', clump: l.clump, year: l.year, x: l.group.position.x, y: l.group.position.y + 96 * l.group.scale.x }
+        const s = l.group.scale.x
+        const mid = (l.box.x0 + l.box.x1) / 2
+        return { kind: 'clump', clump: l.clump, year: l.year, x: l.group.position.x + mid * s, y: l.group.position.y + l.box.top * s }
       }
       const depth = horizon - y
       const band = bands.find((b) => b.tier === 'far' && depth >= b.top && depth < b.bottom)
