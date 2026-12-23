@@ -6,6 +6,7 @@ import { type PoseName, PoseSpring } from '../pet/poses'
 import { drawBank } from './bankArt'
 import { aim, airtime, distance, height, HOLD_MAX, landOn, streak, strength, type Verdict } from './hop'
 import { HopCam } from './hopcam'
+import { CARRIED, drawPole, POLE } from './poleArt'
 import { type Leaf, leafAt, LOG_LONG, river } from './river'
 import { project, type View } from './tiers'
 
@@ -88,6 +89,13 @@ interface Prop {
   kind: string
 }
 
+/** Puts the pole over the frog's shoulder: it hangs on the rig's body, in the frog's own units. */
+export function holdPole(pole: LotusMesh) {
+  // Drawn as seen from behind, and the frog is turned round: so is the pole.
+  pole.root.position.set(-CARRIED.foot[0] / 100, -CARRIED.foot[1] / 100, 0.3)
+  pole.root.rotation.set(0, Math.PI, CARRIED.lean, 'YXZ')
+}
+
 export function createGame(d: GameDeps): Game {
   const root = new THREE.Group()
   root.visible = false
@@ -147,10 +155,22 @@ export function createGame(d: GameDeps): Game {
   const shadowMat = new THREE.MeshBasicMaterial({ color: d.colors.line, transparent: true, opacity: 0.22, depthWrite: false })
   const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), shadowMat)
   root.add(shadow)
-  // The record: a bamboo pole.
-  const poleMat = new THREE.MeshBasicMaterial({ color: d.colors.line })
-  const pole = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), poleMat)
-  root.add(pole)
+  // The record: a bamboo pole, standing on its leaf or over the frog's shoulder.
+  const pole = buildLotus(drawPole(), d.paints, 1)
+  root.add(pole.root)
+  const carried = buildLotus(drawPole(), d.paints, 0.01)
+  holdPole(carried)
+  rig.body.add(carried.root)
+  // The water over a frog that is in it: drawn into the depth buffer only,
+  // after the pond and before the frog, so what is under the line is not drawn
+  // and what is there instead is the water that was there already.
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ colorWrite: false }))
+  under.renderOrder = 1
+  under.visible = false
+  root.add(under)
+  rig.root.traverse((o) => {
+    o.renderOrder = 2
+  })
 
   // The words on screen: the score, and the result after a miss.
   const hud = document.createElement('div')
@@ -394,10 +414,20 @@ export function createGame(d: GameDeps): Game {
     const sink = state === 'sunk' ? Math.max(0, 1 - sunkAt * 3) * size * 0.9 + size * 0.25 : 0
     rig.root.position.set(p.x, p.y + lift - sink, 0)
     rig.root.scale.setScalar(size)
-    rig.turn.rotation.y += (face - rig.turn.rotation.y) * Math.min(1, dt * 10)
+    // Up again, it shakes the water off its head, laughing.
+    const shake = state === 'sunk' && !d.calm ? Math.sin(sunkAt * 17) * 0.4 * Math.exp(-((sunkAt - 0.75) ** 2) / 0.07) : 0
+    rig.turn.rotation.y += (face + shake - rig.turn.rotation.y) * Math.min(1, dt * (shake ? 18 : 10))
+    const laugh = state === 'sunk' ? 0.8 * Math.min(1, Math.max(0, (sunkAt - 0.35) * 5)) : 0
+    rig.maw.visible = laugh > 0.02
+    rig.maw.scale.y = laugh
+    // From behind it is the backs of its eyes that show.
+    rig.setView(rig.turn.rotation.y)
+    under.visible = state === 'sunk'
+    under.position.set(p.x, p.y - size, size * 2)
+    under.scale.set(size * 3, size * 2, 1)
     // Winding up: lower and wider, the throat swelling.
     const wind = state === 'hold' ? strength(held) : 0
-    rig.body.scale.set(1 + wind * 0.12, 1 - wind * 0.22, 1 + wind * 0.12)
+    rig.body.scale.set(1 + wind * 0.1, 1 - wind * 0.18, 1 + wind * 0.1)
     rig.throat.scale.setScalar(1 + wind * 0.5)
     for (const hinge of rig.lids) hinge.scale.setScalar(LID_PARKED)
     rig.shadow.visible = false
@@ -407,19 +437,15 @@ export function createGame(d: GameDeps): Game {
     shadow.scale.set(size * 0.42 * spread, size * 0.12 * spread, 1)
     shadowMat.opacity = 0.22 * spread
     // The pole: carried over the shoulder, or standing where the record is.
-    pole.visible = best > 0
-    if (carrying) {
-      pole.position.set(p.x - size * 0.2, p.y + lift + size * 0.9, 1)
-      pole.rotation.z = 0.5
-      pole.scale.set(Math.max(3, size * 0.06), size * 1.5, 1)
-    } else if (best > 0 && leaves[best]) {
+    carried.root.visible = carrying
+    pole.root.visible = false
+    if (!carrying && best > 0 && leaves[best]) {
       const at = leafAt(leaves[best], t)
       const q = toScreen(at.x, at.z)
-      pole.position.set(q.x, q.y + d.size * 0.75 * q.scale, -399 - (leaves[best].z - cam.z) * 4)
-      pole.rotation.z = 0
-      // Never thinner than a stroke of ink: far off, it is the one thing to aim for.
-      pole.scale.set(Math.max(3, d.size * 0.07 * q.scale), Math.max(16, d.size * 1.5 * q.scale), 1)
-      pole.visible = leaves[best].z < cam.z + AHEAD
+      pole.root.position.set(q.x, q.y, -399 - (leaves[best].z - cam.z) * 4)
+      // Never too small to make out: far off, it is the one thing to aim for.
+      pole.root.scale.setScalar(Math.max(24 / POLE, (d.size * q.scale) / 100))
+      pole.root.visible = leaves[best].z < cam.z + AHEAD
     }
   }
 
@@ -534,7 +560,6 @@ export function createGame(d: GameDeps): Game {
       rig.setColors(c)
       for (const p of pads) p.setColors(padColors(c))
       shadowMat.color.set(c.line)
-      poleMat.color.set(c.line)
     },
     dispose() {
       bloom.dispose()
@@ -544,8 +569,10 @@ export function createGame(d: GameDeps): Game {
       for (const m of sides) m.dispose()
       shadow.geometry.dispose()
       shadowMat.dispose()
-      pole.geometry.dispose()
-      poleMat.dispose()
+      pole.dispose()
+      carried.dispose()
+      under.geometry.dispose()
+      under.material.dispose()
       hud.remove()
     },
   }

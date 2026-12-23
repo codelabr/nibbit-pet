@@ -15,6 +15,9 @@ import './rig.css'
 import { buildFrog, type PetColors } from '../pet/model'
 import { POSES, PoseSpring, type PoseName } from '../pet/poses'
 import { buildPad, type LilyPad } from '../pet/pad'
+import { buildLotus, type LotusMesh, lotusPaints } from '../pet/lotus'
+import { holdPole } from '../pond/hopview'
+import { drawPole } from '../pond/poleArt'
 
 const PX = 120 // the frog's size in this page
 const BOX = 240 // a cell, in CSS pixels
@@ -30,6 +33,12 @@ interface Cell {
   dx?: number
   sx?: number
   sy?: number
+  /** Carrying the record pole. */
+  pole?: boolean
+  /** The mouth open this far, 0..1. */
+  gape?: number
+  /** Everything lower than this is under water, units up from the feet. */
+  water?: number
 }
 
 const SIDE = Math.PI / 2
@@ -51,6 +60,12 @@ const CELLS: Cell[] = [
   { key: 'tongue', label: 'sit · side (tongue)', pose: 'sit', yaw: SIDE, dx: -30 },
   { key: 'swim', label: 'kick · side', pose: 'kick', yaw: SIDE, rot: 12 },
   { key: 'watch', label: 'sit · back (watch)', pose: 'sit', yaw: Math.PI },
+  // Leaf Hop, the frog seen from behind (plan M3-04).
+  { key: 'back-sit', label: 'backSit', pose: 'backSit', yaw: Math.PI },
+  { key: 'back-crouch', label: 'backCrouch', pose: 'backCrouch', yaw: Math.PI, sx: 1.1, sy: 0.82 },
+  { key: 'back-leap', label: 'backLeap', pose: 'backLeap', yaw: Math.PI, lift: 34 },
+  { key: 'surface', label: 'surface', pose: 'surface', yaw: 0, water: 24, gape: 0.8 },
+  { key: 'carry-pole', label: 'carryPole', pose: 'carryPole', yaw: Math.PI, pole: true },
 ]
 
 function readColors(): PetColors {
@@ -88,6 +103,10 @@ const rig = buildFrog(readColors())
 rig.root.scale.setScalar(PX)
 scene.add(rig.root)
 const springs = new PoseSpring('sit')
+const paints = lotusPaints(readColors())
+const pole: LotusMesh = buildLotus(drawPole(), paints, 0.01)
+holdPole(pole)
+rig.body.add(pole.root)
 
 // The home leaf, in a scene of its own: it is drawn at its real size (PAD_R
 // pixels), and framed with a camera on it rather than scaled to the frog.
@@ -105,6 +124,7 @@ const canvases = new Map<string, HTMLCanvasElement>()
 function draw() {
   if (padCanvas) drawPad(padCanvas)
   rig.setColors(readColors())
+  paints.setColors(readColors())
   for (const cell of CELLS) {
     springs.set(cell.pose, POSES[cell.pose])
     springs.snap()
@@ -115,12 +135,19 @@ function draw() {
     rig.body.scale.set(cell.sx ?? 1, cell.sy ?? 1, 1)
     rig.root.position.set(((cell.dx ?? 0) / 100) * PX, ((cell.lift ?? 0) / 100) * PX, 0)
     rig.shadow.visible = false
+    pole.root.visible = !!cell.pole
+    rig.maw.visible = !!cell.gape
+    rig.maw.scale.y = cell.gape ?? 0
     rig.tongue.visible = false
     renderer.render(scene, camera)
     const out = canvases.get(cell.key)!
     const g = out.getContext('2d')!
     g.clearRect(0, 0, out.width, out.height)
     g.drawImage(renderer.domElement, 0, 0, out.width, out.height)
+    if (cell.water !== undefined) {
+      const y = ((170 - cell.water) / 200) * out.height
+      g.clearRect(0, y, out.width, out.height)
+    }
   }
 }
 

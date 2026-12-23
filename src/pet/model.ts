@@ -793,9 +793,7 @@ export function buildFrog(colors: PetColors): FrogRig {
     lay(limb.tubes[0], l.hip, l.knee, thigh)
     lay(limb.tubes[1], l.knee, l.ankle, 0.074)
     lay(limb.tubes[2], l.ankle, l.ball, 0.046)
-    // The sole faces down unless the foot is pointing down, when it faces back.
-    const down: V3 = Math.abs(l.toe[1]) > 0.7 ? [0, 0, -1] : [0, -1, 0]
-    aim(limb.end, l.ball, l.toe, down, side)
+    aim(limb.end, l.ball, l.toe, l.sole, side)
     // A resting foot draws its toes in as well as together.
     const reach = 0.55 + 0.45 * l.spread
     TOES.forEach(([angle], i) => {
@@ -839,12 +837,19 @@ export function buildFrog(colors: PetColors): FrogRig {
   const SIDE_LOW = 0.16
   const SIDE_LONG = 0.1
 
+  /** From behind, the eyes are two low bumps half sunk behind the head, not a pair of ears. */
+  const BACK_SMALL = 0.13
+  const BACK_LIFT = 0.04
+  const BACK_FORWARD = 0.14
+
   const setView = (yaw: number) => {
     const side = Math.abs(Math.sin(yaw))
     const away = Math.cos(yaw) < -0.2
     for (const disc of eardrums) disc.visible = side > 0.35
     for (const cheek of cheeks) cheek.visible = side > 0.35 && !away
-    fore.position.set(0, -SIDE_DROP * side, SIDE_FORWARD * side)
+    const back = Math.max(0, -Math.cos(yaw)) ** 2
+    fore.position.set(0, -SIDE_DROP * side + BACK_LIFT * back, SIDE_FORWARD * side + BACK_FORWARD * back)
+    fore.scale.setScalar(1 - BACK_SMALL * back)
     const low = 1 - SIDE_LOW * side
     shell.scale.set(1, low, 1 + SIDE_LONG * side)
     // Feet stay where they are: the torso shrinks towards its own bottom.

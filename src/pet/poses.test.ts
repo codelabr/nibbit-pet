@@ -87,3 +87,17 @@ test('the springs arrive, and do not overshoot into nonsense', () => {
   }
   assert.ok(peak < 2, 'stays near the frog')
 })
+
+test('seen from behind, the haunches stand out of the back and the feet show past them', () => {
+  for (const name of ['backSit', 'backCrouch', 'carryPole'] as const) {
+    for (const l of POSES[name].legs) {
+      // Nearer the viewer than the torso is there, so its ring of ink is whole.
+      assert.ok(l.hip[2] < -0.35, `${name}: haunch at ${l.hip[2]}`)
+      assert.ok(Math.abs(l.ball[0]) > Math.abs(l.hip[0]) + 0.15, `${name}: foot tucked away`)
+    }
+  }
+  for (const l of POSES.backLeap.legs) {
+    assert.ok(l.ball[1] < -0.3, 'the feet hang below the body')
+    assert.ok(l.sole && l.sole[2] < -0.9, 'soles towards you')
+  }
+})

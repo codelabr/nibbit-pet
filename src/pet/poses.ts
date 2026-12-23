@@ -51,6 +51,8 @@ export interface LegPose {
   ball: V3
   /** Which way the middle toe points. */
   toe: V3
+  /** Which way the sole faces. Left out: down, or back if the toes point down. */
+  sole?: V3
   /** 1 is a foot pushing off, toes wide; 0.35 a foot resting. */
   spread: number
   /** The thigh's radius at the hip. Folded under a sitting frog it is the haunch. */
@@ -107,6 +109,7 @@ export function mirrorArm(a: ArmPose): ArmPose {
 export function mirrorLeg(l: LegPose): LegPose {
   return {
     ...l,
+    sole: l.sole && mirrorV(l.sole),
     hip: mirrorV(l.hip),
     knee: mirrorV(l.knee),
     ankle: mirrorV(l.ankle),
@@ -245,6 +248,41 @@ const TUCK_ARM: ArmPose = {
   fingers: 0.6,
 }
 
+// ── seen from behind (Leaf Hop) ─────────────────────────────────────────────
+//
+// frog_back in cast.py, which is symmetrical, so its x needs no turning over;
+// where a pose is not (the pole), the picture's left is the frog's own left.
+// A viewer behind the frog is at -z: what the drawing puts in front has less z.
+
+/** From behind, a sitting frog's feet show, out to either side past the haunches. */
+const BACK_SIT_LEG: LegPose = {
+  ...SIT_LEG,
+  // The haunches stand out from its back as whole rounds, a ring of ink each.
+  hip: [0.385, 0.215, -0.42],
+  knee: [0.405, 0.185, -0.35],
+  ankle: F(46, -6, -0.08),
+  ball: F(58, -4, -0.06),
+  toe: dir2(0),
+  // Tipped up towards you: flat on the leaf, a webbed foot is a line.
+  sole: [0, -0.6, -0.8],
+  spread: 0.5,
+}
+/** Mid-leap: the legs stretched out towards you, below the body, toes out. */
+const BACK_LEAP_LEG: LegPose = {
+  hip: F(38, -21, -0.42),
+  knee: F(46, 6, -0.5),
+  ankle: F(50, 30, -0.52),
+  ball: F(62, 40, -0.52),
+  toe: dir2(0),
+  sole: [0, -0.2, -1],
+  spread: 0.6,
+  thigh: 0.165,
+}
+/** Up out of the water: both arms lying out on the surface. */
+const FLOAT_ARM = frontArm([36, -46], [54, -40], [70, -32], 4, [0.06, 0.1, 0.12], [0, -1, 0])
+/** Round the pole on its shoulder. */
+const CARRY_ARM = frontArm([36, -50], [64, -56], [54, -86], -105, [0.06, 0.08, 0.1])
+
 // ── the table ───────────────────────────────────────────────────────────────
 
 const UP = frontArm([34, -58], [50, -94], [54, -128], -88)
@@ -291,14 +329,14 @@ export const POSES: Record<PoseName, Pose> = {
   kick: { arms: both(TUCK_ARM), legs: pair(KICK_LEG) },
   /** Landing: the sit, which the body's squash turns into a landing. */
   land: { arms: both(SIT_ARM), legs: pair(SIT_LEG) },
-  backSit: { arms: both(SIT_ARM), legs: pair(SIT_LEG) },
+  backSit: { arms: both(SIT_ARM), legs: pair(BACK_SIT_LEG) },
   /** Winding up: hands tucked in, the body squashed down by the rig. */
-  backCrouch: { arms: both(TUCK_ARM), legs: pair(SIT_LEG) },
-  backLeap: { arms: both(FORWARD_ARM), legs: pair(LEAP_LEG) },
+  backCrouch: { arms: both(TUCK_ARM), legs: pair(BACK_SIT_LEG) },
+  backLeap: { arms: both(FORWARD_ARM), legs: pair(BACK_LEAP_LEG) },
   /** Up out of the water, facing you again, arms out. */
-  surface: { arms: both(FORWARD_ARM), legs: pair(SIT_LEG) },
-  /** The record pole over one shoulder. */
-  carryPole: { arms: [HOLD_UP, mirrorArm(SIT_ARM)], legs: pair(SIT_LEG) },
+  surface: { arms: both(FLOAT_ARM), legs: pair(SIT_LEG) },
+  /** The record pole over its left shoulder. */
+  carryPole: { arms: [CARRY_ARM, mirrorArm(SIT_ARM)], legs: pair(BACK_SIT_LEG) },
 }
 
 // ── geometry the tests and the rig both need ────────────────────────────────
@@ -321,9 +359,9 @@ export const LIMITS = { elbow: 165, wrist: 120, knee: 172, ankle: 175 }
 // ── the springs ─────────────────────────────────────────────────────────────
 
 const ARM_KEYS = ['shoulder', 'elbow', 'wrist', 'hand', 'palm'] as const
-const LEG_KEYS = ['hip', 'knee', 'ankle', 'ball', 'toe'] as const
+const LEG_KEYS = ['hip', 'knee', 'ankle', 'ball', 'toe', 'sole'] as const
 
-type Mutable<T> = { -readonly [K in keyof T]: T[K] extends V3 ? [number, number, number] : T[K] }
+type Mutable<T> = { -readonly [K in keyof T]-?: Required<T>[K] extends V3 ? [number, number, number] : Required<T>[K] }
 export type LiveArm = Mutable<ArmPose>
 export type LiveLeg = Mutable<LegPose>
 export interface LivePose {
@@ -332,6 +370,8 @@ export interface LivePose {
 }
 
 const copy = (v: V3): [number, number, number] => [v[0], v[1], v[2]]
+
+const soleOf = (l: LegPose): V3 => l.sole ?? (Math.abs(l.toe[1]) > 0.7 ? [0, 0, -1] : [0, -1, 0])
 
 export function livePose(p: Pose): LivePose {
   const arm = (a: ArmPose): LiveArm => ({
@@ -348,6 +388,7 @@ export function livePose(p: Pose): LivePose {
     ankle: copy(l.ankle),
     ball: copy(l.ball),
     toe: copy(l.toe),
+    sole: copy(soleOf(l)),
     spread: l.spread,
     thigh: l.thigh,
   })
@@ -364,12 +405,14 @@ export function livePose(p: Pose): LivePose {
 export class PoseSpring {
   readonly now: LivePose
   private vel: LivePose
-  private target: Pose
+  private target: LivePose
+  private asked: Pose
   name: PoseName
 
   constructor(name: PoseName = 'sit') {
     this.name = name
-    this.target = POSES[name]
+    this.asked = POSES[name]
+    this.target = livePose(this.asked)
     this.now = livePose(this.target)
     const zero = livePose(this.target)
     const clear = (o: Record<string, unknown>) => {
@@ -386,12 +429,14 @@ export class PoseSpring {
 
   set(name: PoseName, pose: Pose = POSES[name]) {
     this.name = name
-    this.target = pose
+    if (pose === this.asked) return
+    this.asked = pose
+    this.target = livePose(pose)
   }
 
   /** Jump there at once: for a frog that has just been built. */
   snap() {
-    const t = livePose(this.target)
+    const t = livePose(this.asked)
     for (let i = 0; i < 2; i += 1) {
       Object.assign(this.now.arms[i], t.arms[i])
       Object.assign(this.now.legs[i], t.legs[i])
