@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "This is {month}’s clump, still growing."
   ],
+  "hover.clump.plain": [
+    "This is {month}’s clump."
+  ],
   "hover.clump.tet": [
     "Lunar New Year lotus, {year}"
   ],

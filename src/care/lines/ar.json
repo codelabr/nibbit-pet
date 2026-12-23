@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "هذه مجموعة لوتس شهر {month}، وما زالت تنمو."
   ],
+  "hover.clump.plain": [
+    "هذه مجموعة لوتس شهر {month}."
+  ],
   "hover.clump.tet": [
     "لوتس رأس السنة القمرية، {year}"
   ],

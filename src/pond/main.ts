@@ -632,7 +632,7 @@ async function main() {
     if (!c.month) return null
     if (c.grown !== undefined) return say('hover.clump.growing', { month: monthName(c.month, lang) })
     // A month too short to gather a seed has no number of seeds to speak of.
-    if (!c.seeds) return null
+    if (!c.seeds) return say('hover.clump.plain', { month: monthName(c.month, lang) })
     return say('hover.clump', { seeds: c.seeds, month: monthName(c.month, lang) })
   }
 

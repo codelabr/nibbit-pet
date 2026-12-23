@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "Ini rumpun bulan {month}, masih tumbuh."
   ],
+  "hover.clump.plain": [
+    "Ini rumpun bulan {month}."
+  ],
   "hover.clump.tet": [
     "Teratai Imlek {year}"
   ],

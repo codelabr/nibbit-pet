@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "这一丛是{month}的，还在长呢。"
   ],
+  "hover.clump.plain": [
+    "这一丛是{month}的。"
+  ],
   "hover.clump.tet": [
     "{year}年春节的莲花"
   ],

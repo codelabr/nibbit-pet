@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "Dit is het polletje van {month}. Het groeit nog."
   ],
+  "hover.clump.plain": [
+    "Dit is het polletje van {month}."
+  ],
   "hover.clump.tet": [
     "Lotus van maannieuwjaar {year}"
   ],

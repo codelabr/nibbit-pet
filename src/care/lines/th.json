@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "กอนี้ของเดือน{month} กำลังโตอยู่น้า"
   ],
+  "hover.clump.plain": [
+    "กอนี้ของเดือน{month}น้า"
+  ],
   "hover.clump.tet": [
     "กอบัวตรุษจีน {year}"
   ],

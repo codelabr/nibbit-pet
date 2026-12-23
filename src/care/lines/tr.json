@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "Bu, {month} ayının öbeği. Hâlâ büyüyor."
   ],
+  "hover.clump.plain": [
+    "Bu, {month} ayının öbeği."
+  ],
   "hover.clump.tet": [
     "Ay Yeni Yılı nilüferi, {year}"
   ],

@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "Das Büschel vom {month} wächst noch."
   ],
+  "hover.clump.plain": [
+    "Das ist das Büschel vom {month}."
+  ],
   "hover.clump.tet": [
     "Lotos zum Mondneujahr {year}"
   ],

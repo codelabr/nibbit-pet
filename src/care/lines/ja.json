@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "これは{month}の株。まだ育ってるところだよ。"
   ],
+  "hover.clump.plain": [
+    "これは{month}の株だよ。"
+  ],
   "hover.clump.tet": [
     "{year}年 旧正月のハス"
   ],

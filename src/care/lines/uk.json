@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "Це кущик за {month}, він ще росте."
   ],
+  "hover.clump.plain": [
+    "Це кущик за {month}."
+  ],
   "hover.clump.tet": [
     "Лотос Місячного Нового року, {year}"
   ],

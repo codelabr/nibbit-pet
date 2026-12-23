@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "En {month}, c’est cette touffe qui pousse."
   ],
+  "hover.clump.plain": [
+    "C’est la touffe qui a poussé en {month}."
+  ],
   "hover.clump.tet": [
     "Lotus du Nouvel An lunaire, {year}"
   ],

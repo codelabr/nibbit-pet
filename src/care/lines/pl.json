@@ -26,6 +26,9 @@
   "hover.clump.growing": [
     "Kępka na {month} jeszcze rośnie."
   ],
+  "hover.clump.plain": [
+    "To kępka za {month}."
+  ],
   "hover.clump.tet": [
     "Lotos Księżycowego Nowego Roku, {year}"
   ],
