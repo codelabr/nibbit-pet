@@ -32,7 +32,8 @@ import {
 import type { Platform, World } from './platforms'
 import { buildPuffs, type PuffCloud } from './puff'
 import { GROUND_PX, hitSize } from './geometry'
-import { PoseSpring, type PoseName } from './poses'
+import { plant, PoseSpring, type PoseName } from './poses'
+import { AIM, BACK, OUT, PAD, STICK, tongueAt } from './tongue'
 import {
   offLookAsked,
   offPresentAsked,
@@ -280,6 +281,21 @@ function savePadSpot(at: { x: number; y: number }) {
   }
 }
 
+/**
+ * The frog from the inside, for the dev page that lays its movements out frame
+ * by frame (`src/dev/motion.ts`). Never asked for by the app.
+ */
+export interface PetProbe {
+  body: Body
+  pose: () => PoseName
+  striking: () => boolean
+  hop: (vx: number, vy: number) => void
+  /** Let go of in the air at (x, y), moving. */
+  drop: (x: number, y: number, vx: number, vy: number, kind?: 'hop' | 'fling' | 'fall') => void
+  /** A fly, hanging still at (x, y) and ready to be eaten. */
+  fly: (x: number, y: number) => void
+}
+
 export function createPet(options: {
   canvas: HTMLCanvasElement
   hit: HTMLElement
@@ -294,6 +310,7 @@ export function createPet(options: {
   host: PetHost
   /** With reduced motion asked for, the frog sits still unless you move it. */
   calm: boolean
+  probe?: (inside: PetProbe) => void
 }): PetHandle {
   const { canvas, hit, calm, world, host } = options
   // The give under a landing on a window or a block (`dent.ts`). Not with
@@ -711,6 +728,18 @@ export function createPet(options: {
   let turnTarget = 0
   /** How it left the ground: a hop it chose, a throw, or a fall. */
   let airKind: 'hop' | 'fling' | 'fall' = 'fall'
+  /** Seconds before the ground at which it gets its feet under it. */
+  const GATHER = 0.19
+  /** And how long after that it stays down on them, before turning to face you. */
+  const LANDED = 0.15
+  /** About to land: feet down, `touchdown`. */
+  let gathered = false
+  let touched = false
+  let landLeft = 0
+  /** What it could come down on this frame: see where `integrate` is called. */
+  let landable: Platform[] = []
+  /** How far round a strike turns it: short of side-on, π/2. */
+  const STRIKE_TURN = 1.46
   const limbs = new PoseSpring('sit')
   /** A pose somebody asked for (a care cue, a reward), held until cleared. */
   let askedPose: PoseName | null = null
@@ -941,11 +970,17 @@ export function createPet(options: {
     buzz?.stop(bitten)
     buzz = null
   }
-  /** 0 to 1, out and back. `null` means the tongue is in its mouth. */
-  let tongueOut = 0
-  let tonguePhase: 'out' | 'back' | null = null
-  let tongueLen = 0
-  let tongueAim = 0
+  /**
+   * A strike: turning to the fly and opening its mouth, the tongue on its way
+   * out, stuck to what it hit, and coming home. `null` is a shut mouth. How far
+   * out and how slack at any moment is `tongueAt`'s to say.
+   */
+  let tonguePhase: 'aim' | 'out' | 'stick' | 'back' | null = null
+  /** Seconds since the strike began. */
+  let tongueT = 0
+  /** Where the tip is going, in the room, and which way the frog faces for it. */
+  let tongueTo = { x: 0, y: 0 }
+  let tongueSide: 1 | -1 = 1
   let caught = false
 
   /** Still chewing, in seconds. */
@@ -965,7 +1000,7 @@ export function createPet(options: {
     const laughing = sly * (said > 0 ? 0.42 + 0.58 * said : 0.85 + 0.15 * Math.sin(now * 0.025))
     // Striking: a tongue comes out of an open mouth. It is already wide as the
     // tongue leaves and shuts as it comes back in — with something on it.
-    const striking = tonguePhase !== null ? 0.45 + 0.5 * tongueOut : 0
+    const striking = tonguePhase !== null ? tongueAt(tongueT).gape : 0
     // Chewing: a few fast pulses afterwards, because something that swallows a
     // fly whole and goes straight back to sitting there did not eat anything.
     const chewing = chewLeft > 0 ? 0.3 + 0.18 * Math.sin(now * 0.045) : 0
@@ -978,16 +1013,23 @@ export function createPet(options: {
   const REACH = 165
   const MOUTH_UP = PET_PX * 0.6
 
+  /** Is a fly at (x, y) one the tongue can get to without passing through the frog? */
+  function strikable(x: number, y: number, side: number): boolean {
+    // Where the mouth will be once it has turned that way.
+    const ahead = (x - body.x) * side - PET_PX * 0.5
+    const up = y - (body.y + PET_PX * 0.52)
+    return Math.hypot(ahead, up) < REACH && (ahead > 6 || up > PET_PX * 0.75) && ahead > -PET_PX * 0.4
+  }
+
   /**
-   * Fire. The aim is taken once, at the start, and not tracked on the way out —
-   * a tongue that curves to follow its target is a homing missile, and the miss
-   * is half the charm.
+   * See it, turn to it, and open up. The tongue leaves at the end of this and
+   * not at the start: fired on the spot it came out of a frog still facing you,
+   * from the middle of its forehead, and was home before the head was round.
    */
-  function strike(dx: number, dy: number) {
-    tongueAim = Math.atan2(-dx, dy)
-    tongueLen = Math.min(REACH, Math.hypot(dx, dy))
-    tonguePhase = 'out'
-    tongueOut = 0
+  function strike(side: 1 | -1) {
+    tonguePhase = 'aim'
+    tongueT = 0
+    tongueSide = side
     caught = false
     hunt = 2.6
     // Eyes wide: whatever the blink was doing, it stops.
@@ -995,6 +1037,66 @@ export function createPet(options: {
     blinksQueued = 0
     lid.value = 0
     lid.velocity = 0
+  }
+
+  /** The strike, one frame on. */
+  function stepTongue(dt: number) {
+    if (tonguePhase === null) return
+    tongueT += dt
+    if (tonguePhase === 'aim') {
+      squashTarget = Math.min(squashTarget, 0.9)
+      // Nose up at it, or down: a little, since the feet lean with the rest.
+      const up = fly.y - (body.y + PET_PX * 0.52)
+      tiltTarget = tongueSide * clamp(up * 0.0011, -0.06, 0.13)
+      poseLeft = Math.max(poseLeft, 0.5)
+      if (mode !== 'idle' || !body.grounded) {
+        tonguePhase = null
+        return
+      }
+      if (tongueT < AIM) return
+      // The aim is taken here, once, and not corrected on the way out — a
+      // tongue that follows its target is a homing missile, and the miss is
+      // half the charm. A fly that has gone while the frog was turning is let
+      // go of: the mouth shuts, and it will try again.
+      if (!fly.active || !fly.hovering || !strikable(fly.x, fly.y, tongueSide)) {
+        tonguePhase = null
+        hunt = 0.5
+        return
+      }
+      // Past it by half the pad on the end, so the pad lands on the fly.
+      const mouthX = body.x + tongueSide * PET_PX * 0.5
+      const mouthY = body.y + PET_PX * 0.52
+      const away = Math.hypot(fly.x - mouthX, fly.y - mouthY) || 1
+      const past = 1 + (PAD * PET_PX) / away
+      tongueTo = { x: mouthX + (fly.x - mouthX) * past, y: mouthY + (fly.y - mouthY) * past }
+      tonguePhase = 'out'
+      squash.velocity += 2.6
+    }
+    if (tonguePhase === 'out' && tongueT >= AIM + OUT) {
+      tonguePhase = 'stick'
+      caught = fly.active && Math.hypot(fly.x - tongueTo.x, fly.y - tongueTo.y) < 30
+      if (caught) hush(true)
+    }
+    if (tonguePhase === 'stick' && tongueT >= AIM + OUT + STICK) tonguePhase = 'back'
+    if (tonguePhase === 'back' && tongueT >= AIM + OUT + STICK + BACK) {
+      tonguePhase = null
+      if (caught) {
+        fly.eaten()
+        // The swallow: the throat bulges once and goes down, then a pleased
+        // little nod. The sac is already rigged for the croak — this is the
+        // same muscle doing the other thing it does.
+        chewLeft = 0.55
+        throat.velocity += 9
+        squash.velocity -= 2.4
+        blink(2)
+        nodTarget = -0.22
+        poseLeft = 0.9
+      } else {
+        // Missed. Blinks, and looks where it went.
+        blink(1)
+        look(rand(0.25, 0.45) * (fly.x < body.x ? -1 : 1), 1.2)
+      }
+    }
   }
 
   /**
@@ -1086,9 +1188,9 @@ export function createPet(options: {
    * shadow left behind on the page reads as a cut-out, and the shadow is most
    * of what says it is a solid object at all.
    */
-  function floorUnder(x: number, y: number): number {
+  function floorUnder(x: number, y: number, among: Platform[] = platforms): number {
     let best = 0
-    for (const p of platforms) {
+    for (const p of among) {
       if (x < p.left + PERCH_INSET || x > p.right - PERCH_INSET) continue
       if (p.y <= y + 1 && p.y > best) best = p.y
     }
@@ -2077,21 +2179,24 @@ export function createPet(options: {
       // A leaf in somebody's hand is not somewhere to land: the frog that has
       // just jumped off it would otherwise come down on it again as it is
       // carried under the arc.
-      const landable = homeward
-        ? platforms.filter((p) => p === padPlatform && !padHeld)
-        : padHeld
-          ? platforms.filter((p) => p !== padPlatform)
-          : platforms
+      if (spot !== null) landable = ledge
+      else if (homeward) landable = platforms.filter((p) => p === padPlatform && !padHeld)
+      else landable = padHeld ? platforms.filter((p) => p !== padPlatform) : platforms
       const landed = integrate(
         body,
         seat ? { ...bounds, top: ceiling() } : bounds,
-        calm ? 0 : GROUND_BOUNCE,
+        // A hop ends on its feet: the legs take it, and the bounce of a thing
+        // that was dropped is not theirs. Thrown or let go of, it still bounces.
+        calm || airKind === 'hop' ? 0 : GROUND_BOUNCE,
         dt,
-        spot === null ? landable : ledge,
+        landable,
       )
       if (landed.impact > 0) {
         homeward = false
-        squash.velocity -= Math.min(9, landed.impact * 0.011)
+        // Out of a hop the legs do most of the giving; dropped, the frog does.
+        // At the full squash a frog home from a high window lay flat on its leaf.
+        squash.velocity -= airKind === 'hop' ? Math.min(5, landed.impact * 0.008) : Math.min(9, landed.impact * 0.011)
+        landLeft = LANDED
         if (dustOnLanding) {
           dustOnLanding = false
           askedPose = 'dust'
@@ -2146,8 +2251,10 @@ export function createPet(options: {
         squashTarget = 1 + Math.min(0.26, Math.abs(body.vy) * 0.00017)
         // Side-on in a hop, a lean into the velocity is a *pitch*: nose up on
         // the way up, down on the way down, which is the arc read off the body.
-        tiltTarget =
-          airKind === 'hop' && Math.abs(body.vx) > 40
+        // And level again for the last of it, so all four feet arrive together.
+        tiltTarget = gathered
+          ? 0
+          : airKind === 'hop' && Math.abs(body.vx) > 40
             ? clamp(Math.sign(body.vx) * Math.atan2(body.vy, Math.abs(body.vx)) * 0.55, -0.5, 0.5)
             : clamp(-body.vx * 0.00042, -0.36, 0.36)
       }
@@ -2162,13 +2269,13 @@ export function createPet(options: {
           fly.enter(bounds, { x: body.x, y: body.y })
         }
       } else if (fly.active) {
-        fly.step(dt, now)
+        if (!caught) fly.step(dt, now)
         // Started here rather than on arrival, so that it also *stops* the
         // moment the app starts reading and comes back when it finishes — a
         // fly that goes quiet for a sentence and picks up again afterwards is
         // the behaviour; one that is silent for the whole visit because a
         // sentence happened to be playing when it arrived is a bug.
-        const allowed = sound && !reading()
+        const allowed = sound && !reading() && !caught
         if (allowed && !buzz) buzz = startBuzz()
         else if (!allowed && buzz) hush(false)
         buzz?.set(fly.dash)
@@ -2177,6 +2284,7 @@ export function createPet(options: {
       }
     }
     if (hunt > 0) hunt -= dt
+    if (landLeft > 0) landLeft -= dt
     if (chewLeft > 0) chewLeft -= dt
 
     if (fly.active && tonguePhase === null && mode === 'idle' && body.grounded) {
@@ -2196,7 +2304,8 @@ export function createPet(options: {
       // was never a fly, it was a countdown — it has to buzz around the room
       // first, and the frog has to sit there following it with its head, which
       // is the part worth watching.
-      if (hunt <= 0 && fly.settled && away < REACH && fly.hovering) strike(dx, dy)
+      const side = dx < 0 ? -1 : 1
+      if (hunt <= 0 && fly.settled && fly.hovering && strikable(fly.x, fly.y, side)) strike(side)
     } else if (
       (padHeld || homeIn > 0) && !onPad && !calm &&
       mode === 'idle' && body.grounded && tonguePhase === null
@@ -2241,42 +2350,7 @@ export function createPet(options: {
       }
     }
 
-    if (tonguePhase === 'out') {
-      tongueOut += dt / 0.07
-      if (tongueOut >= 1) {
-        tongueOut = 1
-        const tipX = body.x + Math.sin(-tongueAim) * tongueLen
-        const tipY = body.y + MOUTH_UP + Math.cos(tongueAim) * tongueLen
-        caught = fly.active && Math.hypot(fly.x - tipX, fly.y - tipY) < 30
-        if (caught) {
-          fly.eaten()
-          hush(true)
-        }
-        tonguePhase = 'back'
-      }
-    } else if (tonguePhase === 'back') {
-      // Back slower than out. Out is a reflex; back is carrying something.
-      tongueOut -= dt / 0.13
-      if (tongueOut <= 0) {
-        tongueOut = 0
-        tonguePhase = null
-        if (caught) {
-          // The swallow: the throat bulges once and goes down, then a pleased
-          // little nod. The sac is already rigged for the croak — this is the
-          // same muscle doing the other thing it does.
-          chewLeft = 0.55
-          throat.velocity += 9
-          squash.velocity -= 2.4
-          blink(2)
-          nodTarget = -0.22
-          poseLeft = 0.9
-        } else {
-          // Missed. Blinks, and looks where it went.
-          blink(1)
-          look(rand(0.25, 0.45) * (fly.x < body.x ? -1 : 1), 1.2)
-        }
-      }
-    }
+    stepTongue(dt)
 
     // ── the indignity
     if (fartIn > 0) {
@@ -2305,6 +2379,7 @@ export function createPet(options: {
           leavePad(210)
           body.grounded = false
           mode = 'air'
+          airKind = 'fall'
           body.vy = 210
           body.vx += -side * 30
         }
@@ -2445,18 +2520,7 @@ export function createPet(options: {
     // top edge. Nothing is hidden and nothing fades — the opening stands in
     // front of the line and covers it, so a shut mouth is a line, an open one
     // is a shape, and there is never a frame with both.
-    rig.maw.visible = gape > 0.02
-    rig.maw.scale.y = gape
-
-
-    // ── the tongue
-    rig.tongue.visible = tonguePhase !== null
-    if (tonguePhase !== null) {
-      const reach = (tongueLen * tongueOut) / PET_PX
-      rig.tongue.rotation.z = tongueAim
-      rig.tongueShaft.scale.set(1, Math.max(0.04, reach), 1)
-      rig.tongueTip.position.y = reach
-    }
+    // (`setGape`, below, once the frog has been turned: from the side it is a jaw.)
 
     const sac = clamp(throat.value, 0, 1.1)
     rig.throat.scale.set(1 + 0.62 * sac, 0.78 + 0.7 * sac, 0.62 + 0.8 * sac)
@@ -2472,8 +2536,21 @@ export function createPet(options: {
     // frog hopping about with it, or reaching for a plant through it, has
     // forgotten what it was waiting for.
     envelope.root.visible = holdEnvelope && onPad && mode === 'idle' && !chore && askedPose === null
+    // How long until it is down, at the speed it is going. Anything about to
+    // land gets its feet under it, however it came to be in the air: a hop
+    // that kept its legs out behind until the ground arrived came down on its
+    // belly, spread like a rug.
+    gathered = false
+    if (mode === 'air') {
+      const drop = Math.max(0, body.y - floorUnder(body.x, body.y, landable))
+      const left = (body.vy + Math.sqrt(body.vy * body.vy + 2 * GRAVITY * drop)) / GRAVITY
+      // Once it has touched, the little bounces after that are the same landing.
+      if (landLeft > 0) touched = true
+      gathered = touched || left < GATHER
+    } else touched = false
     let poseName: PoseName = askedPose ?? (envelope.root.visible ? 'hold' : 'sit')
     if (mode === 'held') poseName = 'dangle'
+    else if (gathered) poseName = 'touchdown'
     else if (mode === 'air') poseName = airKind === 'hop' ? 'leap' : airKind === 'fling' ? 'spread' : 'dangle'
     if (limbs.name !== poseName) limbs.set(poseName)
 
@@ -2483,8 +2560,9 @@ export function createPet(options: {
     if (mode === 'air' && airKind === 'hop' && Math.abs(body.vx) > 40) {
       turnTarget = (Math.sign(body.vx) * Math.PI) / 2
     } else if (tonguePhase !== null) {
-      turnTarget = (Math.sign(-Math.sin(tongueAim)) || 1) * (Math.PI / 2)
-    } else if (mode !== 'air') {
+      // Not quite the whole way round, so both eyes stay on the fly.
+      turnTarget = tongueSide * STRIKE_TURN
+    } else if (mode !== 'air' && landLeft <= 0) {
       // Reaching for a plant: three-quarters round to it, so the reaching arm
       // is the one on its side.
       turnTarget = choreFace === null ? 0 : choreFace * 0.9
@@ -2495,8 +2573,13 @@ export function createPet(options: {
       limbs.set(poseName)
       limbs.snap()
     } else {
-      advance(turn, turnTarget, 140, 20, dt)
-      limbs.step(dt)
+      // A head turning to look is one speed; a frog that has seen dinner, another.
+      if (tonguePhase !== null) advance(turn, turnTarget, 430, 36, dt)
+      else advance(turn, turnTarget, 140, 20, dt)
+      // Legs come in faster than they go out: there is a fifth of a second of
+      // falling left, and the feet have to be there before the ground is.
+      if (limbs.name === 'touchdown') limbs.step(dt, 560, 40)
+      else limbs.step(dt)
     }
     // A cheer for a break nobody asked for: once round, through side and back.
     const spin = spinLeft > 0 ? 2 * Math.PI * smoothstep(1 - spinLeft / SPIN) : 0
@@ -2506,7 +2589,7 @@ export function createPet(options: {
     // it tips it, and either way it is the lean you see.
     rig.turn.rotation.z = tilt.value
     rig.setView(turn.value + spin)
-    rig.applyPose(limbs.now)
+    rig.setGape(gape)
 
     advance(size, seat ? seat.scale : 1, 90, 19, dt)
     rig.root.scale.setScalar(PET_PX * size.value)
@@ -2514,6 +2597,29 @@ export function createPet(options: {
     puffs.step(dt)
 
     const floor = perch && body.grounded ? perch.y : floorUnder(body.x, body.y)
+    if (gathered || landLeft > 0) {
+      // Feet on the ground, wherever the ground is from where the frog is. It
+      // is level and the frog may not be, so it slopes, seen from the frog.
+      const under = (floor - body.y) / (PET_PX * size.value) / Math.cos(tilt.value) / scale
+      const slope = (Math.tan(tilt.value) * wide) / scale
+      const across = Math.cos(turn.value) * slope
+      const along = Math.sin(turn.value) * slope
+      plant(limbs.now, (x, z) => under - x * across - z * along)
+    }
+    rig.applyPose(limbs.now)
+
+    // ── the tongue: last, from the mouth as it has just been placed
+    if (tonguePhase === null) rig.setTongue(null)
+    else {
+      const state = tongueAt(tongueT)
+      rig.setTongue(tongueTo, tongueSide, state, tongueT * 26)
+      if (caught) {
+        // Dinner comes in on the end of it.
+        const tip = rig.tongueTip()
+        fly.carry(tip.x, tip.y)
+      }
+    }
+
     const above = Math.max(0, body.y - floor)
     const lift = clamp(1 - above / 430, 0.22, 1)
     rig.shadow.position.y = (floor - body.y) / PET_PX + 0.004
@@ -2683,6 +2789,22 @@ export function createPet(options: {
   }
   document.addEventListener('visibilitychange', visibility)
   frame = requestAnimationFrame(step)
+
+  options.probe?.({
+    body,
+    pose: () => limbs.name,
+    striking: () => tonguePhase !== null,
+    hop,
+    drop: (x, y, vx, vy, kind) => {
+      Object.assign(body, { x, y, vx, vy, grounded: false })
+      airKind = kind ?? (Math.hypot(vx, vy) > 500 ? 'fling' : 'fall')
+      mode = 'air'
+    },
+    fly: (x, y) => {
+      hunt = 0
+      fly.hang(x, y)
+    },
+  })
 
   return {
     setColors: (colors) => {

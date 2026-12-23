@@ -37,6 +37,8 @@ interface Cell {
   pole?: boolean
   /** The mouth open this far, 0..1. */
   gape?: number
+  /** Where the tip of the tongue is, in cast.py's units. */
+  tongue?: [number, number]
   /** Everything lower than this is under water, units up from the feet. */
   water?: number
 }
@@ -55,9 +57,11 @@ const CELLS: Cell[] = [
   { key: 'drag', label: 'dangle', pose: 'dangle', yaw: 0, lift: 34 },
   { key: 'thrown', label: 'spread', pose: 'spread', yaw: 0, rot: 38, lift: 44 },
   { key: 'land', label: 'land', pose: 'land', yaw: 0, sx: 1.16, sy: 0.84 },
+  { key: 'touchdown', label: 'touchdown · side', pose: 'touchdown', yaw: SIDE, lift: 14 },
+  { key: 'touchdown-front', label: 'touchdown · front', pose: 'touchdown', yaw: 0, lift: 14 },
   { key: 'dust', label: 'dust', pose: 'dust', yaw: 0 },
   { key: 'hop', label: 'leap · side', pose: 'leap', yaw: SIDE, rot: -22, lift: 36, dx: 24 },
-  { key: 'tongue', label: 'sit · side (tongue)', pose: 'sit', yaw: SIDE, dx: -30 },
+  { key: 'tongue', label: 'sit · side (tongue)', pose: 'sit', yaw: 1.46, dx: -30, gape: 0.9, tongue: [24, -112] },
   { key: 'swim', label: 'kick · side', pose: 'kick', yaw: SIDE, rot: 12 },
   { key: 'watch', label: 'sit · back (watch)', pose: 'sit', yaw: Math.PI },
   // Leaf Hop, the frog seen from behind (plan M3-04).
@@ -136,9 +140,9 @@ function draw() {
     rig.root.position.set(((cell.dx ?? 0) / 100) * PX, ((cell.lift ?? 0) / 100) * PX, 0)
     rig.shadow.visible = false
     pole.root.visible = !!cell.pole
-    rig.maw.visible = !!cell.gape
-    rig.maw.scale.y = cell.gape ?? 0
-    rig.tongue.visible = false
+    rig.setGape(cell.gape ?? 0)
+    const at = cell.tongue
+    rig.setTongue(at ? { x: (at[0] / 100) * PX, y: (-at[1] / 100) * PX } : null, 1, { out: 1, slack: 0, gape: 1 })
     renderer.render(scene, camera)
     const out = canvases.get(cell.key)!
     const g = out.getContext('2d')!

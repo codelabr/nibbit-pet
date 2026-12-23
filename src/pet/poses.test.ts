@@ -1,7 +1,7 @@
 // node --test src/pet/poses.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { bend, len, LIMITS, POSE_NAMES, POSES, PoseSpring, sub, type V3 } from './poses.ts'
+import { bend, len, LIMITS, livePose, plant, POSE_NAMES, POSES, PoseSpring, sub, type V3 } from './poses.ts'
 
 const finite = (v: V3) => v.every(Number.isFinite)
 
@@ -100,4 +100,36 @@ test('seen from behind, the haunches stand out of the back and the feet show pas
     assert.ok(l.ball[1] < -0.3, 'the feet hang below the body')
     assert.ok(l.sole && l.sole[2] < -0.9, 'soles towards you')
   }
+})
+
+test('coming down, the feet are under the frog and get to the ground first', () => {
+  for (const l of POSES.touchdown.legs) {
+    assert.ok(l.ball[1] < -0.08, 'below the belly')
+    assert.ok(Math.abs(l.ball[2]) < 0.2 && l.ankle[2] > -0.3, 'under it, not stretched out behind')
+    assert.ok(l.knee[1] > l.ankle[1], 'knees up')
+  }
+  for (const a of POSES.touchdown.arms) assert.ok(a.wrist[1] < 0 && a.wrist[2] > 0.3, 'hands ahead, reaching down')
+})
+
+test('planted feet stay on the ground while the body goes down onto them', () => {
+  let before = 180
+  for (const ground of [-0.1, -0.05, 0]) {
+    const p = livePose(POSES.touchdown)
+    plant(p, () => ground)
+    for (const l of p.legs) {
+      assert.ok(l.ball[1] >= ground && l.ball[1] < ground + 0.06, `foot on it at ${ground}`)
+      assert.ok(l.ankle[1] >= ground, 'ankle')
+      assert.ok(l.sole[1] < -0.9 && Math.abs(l.toe[1]) < 0.05, 'and flat')
+    }
+    for (const a of p.arms) assert.ok(a.wrist[1] >= ground, 'hands')
+    const open = 180 - bend(p.legs[0].hip, p.legs[0].knee, p.legs[0].ankle)
+    assert.ok(open < before, 'the knee folds')
+    before = open
+  }
+})
+
+test('planting leaves a frog that is clear of the ground alone', () => {
+  const p = livePose(POSES.leap)
+  plant(p, () => -2)
+  assert.deepEqual(p, livePose(POSES.leap))
 })

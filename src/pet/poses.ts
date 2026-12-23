@@ -79,6 +79,7 @@ export const POSE_NAMES = [
   'leap',
   'kick',
   'land',
+  'touchdown',
   // Leaf Hop: the frog seen from behind (architecture §9). The view turns the
   // whole frog round, so these are the front poses that read right from the
   // back — a leap's legs, stretched out behind it, then point at you.
@@ -237,6 +238,14 @@ function sideArm(sh: [number, number], el: [number, number], wr: [number, number
 const LEAP_LEG = sideLeg([-22, -36], [-54, -26], [-90, -40], [-106, -44], 192, 1, 0.13)
 const KICK_LEG = sideLeg([-22, -34], [-50, -46], [-84, -34], [-98, -28], 168, 0.7, 0.13)
 const FORWARD_ARM = sideArm([24, -40], [44, -46], [62, -56], -26)
+/**
+ * Coming down: the hind legs drawn back in under the body with the knees up and
+ * the feet below the belly, the arms reaching for the ground ahead. The feet
+ * are lower than the ground a sitting frog sits on, so they get there first,
+ * and `plant` folds the legs up as the body comes down onto them.
+ */
+const LANDING_LEG = sideLeg([-20, -27], [12, -13], [-15, 6], [6, 13], 12, 0.9, 0.165)
+const LANDING_ARM = sideArm([28, -35], [42, -17], [50, 5], 28)
 const REACH_ARM = sideArm([26, -40], [44, -44], [60, -50], -28)
 /** Arms folded back along the body, for swimming. */
 const TUCK_ARM: ArmPose = {
@@ -329,6 +338,8 @@ export const POSES: Record<PoseName, Pose> = {
   kick: { arms: both(TUCK_ARM), legs: pair(KICK_LEG) },
   /** Landing: the sit, which the body's squash turns into a landing. */
   land: { arms: both(SIT_ARM), legs: pair(SIT_LEG) },
+  /** The last moment of any fall: feet down, reaching for the ground. */
+  touchdown: { arms: both(LANDING_ARM), legs: pair(LANDING_LEG) },
   backSit: { arms: both(SIT_ARM), legs: pair(BACK_SIT_LEG) },
   /** Winding up: hands tucked in, the body squashed down by the rig. */
   backCrouch: { arms: both(TUCK_ARM), legs: pair(BACK_SIT_LEG) },
@@ -355,6 +366,45 @@ export function bend(a: V3, joint: V3, b: V3): number {
 
 /** How far a joint may bend. A frog's knee folds nearly flat; an elbow less. */
 export const LIMITS = { elbow: 165, wrist: 120, knee: 172, ankle: 175 }
+
+// ── feet on the ground ──────────────────────────────────────────────────────
+
+/** Half the thickness of a palm, a foot and the joints above them. */
+const CLEAR = { wrist: 0.068, elbow: 0.09, ball: 0.045, ankle: 0.055, knee: 0.1 }
+
+/**
+ * Keep hands and feet out of the ground, bending the limb to do it.
+ *
+ * `floor` is the height of the ground in the frog's own units at a point (x, z)
+ * of it — a number for a level frog, and not for one that is leaning. Whatever
+ * would be under it is lifted onto it, joint by joint, so a frog coming down
+ * onto outstretched legs folds them as it sinks: the feet stay where they
+ * touched and the body goes on down, which is what a landing *is*.
+ */
+export function plant(pose: LivePose, floor: (x: number, z: number) => number) {
+  const lift = (p: [number, number, number], clear: number) => {
+    const under = floor(p[0], p[2]) + clear - p[1]
+    if (under > 0) p[1] += under
+    return Math.max(0, under)
+  }
+  /** Pressed on the ground, a hand or a foot goes flat along it. */
+  const flatten = (along: [number, number, number], face: [number, number, number], under: number) => {
+    const flat = Math.min(1, under / 0.05)
+    along[1] *= 1 - flat
+    face[0] *= 1 - flat
+    face[1] += (-1 - face[1]) * flat
+    face[2] *= 1 - flat
+  }
+  for (const a of pose.arms) {
+    lift(a.elbow, CLEAR.elbow)
+    flatten(a.hand, a.palm, lift(a.wrist, CLEAR.wrist))
+  }
+  for (const l of pose.legs) {
+    lift(l.knee, CLEAR.knee)
+    lift(l.ankle, CLEAR.ankle)
+    flatten(l.toe, l.sole, lift(l.ball, CLEAR.ball))
+  }
+}
 
 // ── the springs ─────────────────────────────────────────────────────────────
 

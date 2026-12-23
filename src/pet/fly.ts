@@ -56,8 +56,12 @@ export interface Fly {
   readonly settled: boolean
   /** Send one in. `near` is the frog, which most waypoints are chosen around. */
   enter: (box: FlyBox, near: { x: number; y: number }) => void
+  /** Stuck to a tongue, and going where the tongue goes. */
+  carry: (x: number, y: number) => void
   /** Gone, this instant, with no fade: something ate it. */
   eaten: () => void
+  /** Hanging still at (x, y), past its laps: for the dev page. */
+  hang: (x: number, y: number) => void
   step: (dt: number, now: number) => void
   setColors: (body: string, wing: string) => void
   dispose: () => void
@@ -159,6 +163,29 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
       hold = 0
       root.visible = true
       waypoint()
+    },
+
+    hang(atX, atY) {
+      x = atX
+      y = atY
+      vx = 0
+      vy = 0
+      box = { left: 0, right: window.innerWidth, top: window.innerHeight }
+      near = { x: atX, y: atY }
+      life = 20
+      age = CIRCLE + 1
+      leaving = false
+      hold = 1.1
+      root.visible = true
+    },
+
+    carry(toX, toY) {
+      x = toX
+      y = toY
+      vx = 0
+      vy = 0
+      hold = 0
+      root.position.set(x, y, 0)
     },
 
     eaten() {

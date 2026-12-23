@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { LiveArm, LiveLeg, LivePose, V3 } from './poses'
+import { type P2, type Ring, RINGS, TIP_RING, tongueRings, type TongueState } from './tongue'
 
 /**
  * The frog, built out of spheres.
@@ -78,6 +79,12 @@ const SNOUT_Z = 0.27
 const SNOUT_A = 0.2
 const SNOUT_B = 0.16
 const SNOUT_C = 0.29
+/** The mouth in profile: its hinge, how far forward it runs, how far it drops, half its width. */
+const GOB_Y = 0.63
+const GOB_Z = 0.1
+const GOB_LONG = 0.455
+const GOB_DROP = 0.2
+const GOB_WIDE = 0.215
 
 /**
  * Where the face's front surface is at (x, y), `out` proud of it: the torso or
@@ -195,16 +202,23 @@ export interface FrogRig {
    */
   maw: THREE.Object3D
   /**
-   * The tongue, hidden until it is fired.
-   *
-   * Hung on `root` rather than on `body`, deliberately: the body carries the
-   * squash, and a tongue that stretched and leaned with the frog's own breath
-   * would have to be un-squashed again at the far end to point where it was
-   * aimed. On `root` one radian is one radian.
+   * Open the mouth, 0..1, whichever way the frog is turned: the lens in the
+   * smile from the front, a jaw that drops from the side. After `setView`.
    */
-  tongue: THREE.Object3D
-  tongueShaft: THREE.Object3D
-  tongueTip: THREE.Object3D
+  setGape: (gape: number) => void
+  /**
+   * Where the tongue is rooted, in world units: the back of the open mouth as
+   * it is drawn this frame, wherever the turn, the lean and the squash put it.
+   */
+  mouthAt: (out: THREE.Vector3) => THREE.Vector3
+  /**
+   * Draw the tongue from the mouth to a point in the world, or put it away
+   * (`null`). It hangs on `root` and not on `body`: one end is in the mouth and
+   * the other is on a fly, and the frog's breath should not move the fly's end.
+   */
+  setTongue: (to: P2 | null, forward?: number, state?: TongueState, ripple?: number) => void
+  /** The middle of the pad on the end of it, in the world: where a caught fly is stuck. */
+  tongueTip: () => P2
   shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
   /** Put the four limbs where a pose (or a pose spring, mid-way) says. */
   applyPose: (pose: LivePose) => void
@@ -491,22 +505,129 @@ export function buildFrog(colors: PetColors): FrogRig {
     nostrils.push(nostril)
   }
 
-  // The tongue. Points straight up at rest and is aimed by rotating the group,
-  // so the only number the animator writes is an angle and a length. It sits a
-  // little proud of the face (z past the torso's own surface) so that it always
-  // draws in front of the head rather than half inside it.
-  const tongue = new THREE.Group()
-  tongue.position.set(0, 0.6, 0.5)
+  // The mouth in profile. From the side there is no smile to open: the lens
+  // above is a sheet facing forward, and edge-on a sheet is a splinter. What a
+  // frog opens from the side is a jaw, so here is one — the dark of the mouth,
+  // a wedge as wide as the snout, and under it the lower lip, hinged together
+  // back by the cheek. Only ever drawn side-on (`setGape`).
+  const gob = new THREE.Group()
+  gob.position.set(0, GOB_Y, GOB_Z)
+  gob.visible = false
+  body.add(gob)
+  //
+  // Built in slices from the hinge to the lips, each a hair wider than the
+  // snout is there: any narrower and skin shows through the hole, any wider and
+  // its corners stand out past the lips like a pair of dark glasses. (An
+  // extruded outline did both at once, its long triangles cutting across.)
+  const SLICES = 14
+  const dark: number[] = []
+  const darkFaces: number[] = []
+  for (let i = 0; i <= SLICES; i += 1) {
+    const t = i / SLICES
+    const z = GOB_LONG * t
+    const ahead = Math.max(0, z + GOB_Z - SNOUT_Z) / SNOUT_C
+    const half = SNOUT_A * Math.sqrt(Math.max(0, 1 - ahead * ahead)) + 0.028
+    const top = 0.012 + 0.012 * Math.sin(Math.PI * t)
+    // Down with the jaw, and rounded up again behind the lips.
+    const round = t > 0.86 ? Math.sqrt(1 - ((t - 0.86) / 0.14) ** 2 * 0.75) : 1
+    const low = -GOB_DROP * 1.04 * t * round
+    dark.push(half, top, z, half, low, z, -half, low, z, -half, top, z)
+    // Both ways round: it is a hole, and is looked at from either side.
+    const quad = (a: number, b: number, c: number, d: number) =>
+      darkFaces.push(a, b, c, a, c, d, a, c, b, a, d, c)
+    const k = i * 4
+    if (i > 0) for (let j = 0; j < 4; j += 1) quad(k + j - 4, k + ((j + 1) % 4) - 4, k + ((j + 1) % 4), k + j)
+    if (i === SLICES) quad(k, k + 1, k + 2, k + 3)
+  }
+  const gulletGeometry = track(new THREE.BufferGeometry())
+  gulletGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dark, 3))
+  gulletGeometry.setIndex(darkFaces)
+  const gullet = new THREE.Mesh(gulletGeometry, pupil)
+  gob.add(gullet)
+  const jaw = new THREE.Group()
+  gob.add(jaw)
+  const lip = part(new THREE.SphereGeometry(1, 20, 14), skin)
+  lip.scale.set(GOB_WIDE + 0.012, 0.052, GOB_LONG * 0.5)
+  lip.position.set(0, -0.036, GOB_LONG * 0.485)
+  jaw.add(lip)
+
+  // The tongue: one skin over a row of rings that `tongue.ts` lays along a
+  // curve, rewritten every frame it is out (a fifth of a second, now and then).
+  const AROUND = 10
+  const tongueGeometry = track(new THREE.BufferGeometry())
+  const tonguePoints = new THREE.BufferAttribute(new Float32Array(RINGS * AROUND * 3), 3)
+  const tongueNormals = new THREE.BufferAttribute(new Float32Array(RINGS * AROUND * 3), 3)
+  tonguePoints.setUsage(THREE.DynamicDrawUsage)
+  tongueNormals.setUsage(THREE.DynamicDrawUsage)
+  tongueGeometry.setAttribute('position', tonguePoints)
+  tongueGeometry.setAttribute('normal', tongueNormals)
+  const faces: number[] = []
+  for (let i = 0; i < RINGS - 1; i += 1)
+    for (let j = 0; j < AROUND; j += 1) {
+      const a = i * AROUND + j
+      const b = i * AROUND + ((j + 1) % AROUND)
+      faces.push(a, b, a + AROUND, b, b + AROUND, a + AROUND)
+    }
+  tongueGeometry.setIndex(faces)
+  const tongue = part(tongueGeometry, belly)
   tongue.visible = false
+  // It is never where its bounding sphere was when it was built.
+  tongue.frustumCulled = false
+  for (const child of tongue.children) child.frustumCulled = false
   root.add(tongue)
-  const tongueShaft = part(new THREE.CylinderGeometry(0.05, 0.062, 1, 8), belly)
-  // Base at the mouth, so scaling y is a length and not a stretch about the
-  // middle — half a tongue sticking backwards out of the frog's head is a
-  // memorable bug.
-  tongueShaft.geometry.translate(0, 0.5, 0)
-  tongue.add(tongueShaft)
-  const tongueTip = part(new THREE.SphereGeometry(0.075, 12, 10), belly)
-  tongue.add(tongueTip)
+  const rings: Ring[] = Array.from({ length: RINGS }, () => ({ x: 0, y: 0, r: 0, lean: 0 }))
+
+  let profile = false
+  let gaping = 0
+  const setGape = (gape: number) => {
+    gaping = gape
+    const open = gape > 0.02
+    maw.visible = open && !profile
+    maw.scale.y = gape
+    gob.visible = open && profile
+    gullet.scale.y = Math.max(gape, 0.01)
+    jaw.rotation.x = Math.atan2(GOB_DROP * gape, GOB_LONG - 0.045)
+  }
+  const mouthAt = (out: THREE.Vector3) => {
+    // Well back in the dark, and low: a tongue lies on the floor of a mouth.
+    out.set(0, -GOB_DROP * 0.42 * gaping, GOB_LONG * 0.4)
+    gob.updateWorldMatrix(true, false)
+    return gob.localToWorld(out)
+  }
+  const mouthNow = new THREE.Vector3()
+  const setTongue: FrogRig['setTongue'] = (to, forward = 1, state, ripple = 0) => {
+    tongue.visible = to !== null && state !== undefined && state.out > 0.02
+    if (!tongue.visible || !to || !state) return
+    root.worldToLocal(mouthAt(mouthNow))
+    const size = root.scale.x
+    const target = { x: (to.x - root.position.x) / size, y: (to.y - root.position.y) / size }
+    tongueRings(rings, mouthNow, target, forward, state, ripple)
+    // In front of the snout and the mouth both, or the near cheek closes over it.
+    const depth = 0.55
+    for (let i = 0; i < RINGS; i += 1) {
+      const ring = rings[i]
+      const a = rings[Math.max(0, i - 1)]
+      const b = rings[Math.min(RINGS - 1, i + 1)]
+      const run = Math.hypot(b.x - a.x, b.y - a.y) || 1
+      const tx = (b.x - a.x) / run
+      const ty = (b.y - a.y) / run
+      const out = Math.sqrt(Math.max(0, 1 - ring.lean * ring.lean))
+      for (let j = 0; j < AROUND; j += 1) {
+        const angle = (j / AROUND) * Math.PI * 2
+        const c = Math.cos(angle)
+        const s = Math.sin(angle)
+        tonguePoints.setXYZ(i * AROUND + j, ring.x - ty * c * ring.r, ring.y + tx * c * ring.r, depth + s * ring.r)
+        tongueNormals.setXYZ(
+          i * AROUND + j,
+          -ty * c * out + tx * ring.lean,
+          tx * c * out + ty * ring.lean,
+          s * out,
+        )
+      }
+    }
+    tonguePoints.needsUpdate = true
+    tongueNormals.needsUpdate = true
+  }
 
   // Spots, because a frog with none reads as a balloon. Sunk slightly into the
   // surface and flattened, so they are patches of skin and not warts.
@@ -821,7 +942,7 @@ export function buildFrog(colors: PetColors): FrogRig {
   // frog change shape as it turns; they see one that looks right at both ends.
   const fore = new THREE.Group()
   body.add(fore)
-  for (const o of [snout, head, mouth, ...nostrils, ...cheeks, ...eardrums]) fore.attach(o)
+  for (const o of [snout, head, mouth, gob, ...nostrils, ...cheeks, ...eardrums]) fore.attach(o)
   // The torso and what is drawn on it, scaled together about the torso's
   // centre; scaling the torso alone left the spots and ridges floating off a
   // surface that had moved out from under them.
@@ -845,6 +966,7 @@ export function buildFrog(colors: PetColors): FrogRig {
   const setView = (yaw: number) => {
     const side = Math.abs(Math.sin(yaw))
     const away = Math.cos(yaw) < -0.2
+    profile = side > 0.85
     for (const disc of eardrums) disc.visible = side > 0.35
     for (const cheek of cheeks) cheek.visible = side > 0.35 && !away
     const back = Math.max(0, -Math.cos(yaw)) ** 2
@@ -904,9 +1026,13 @@ export function buildFrog(colors: PetColors): FrogRig {
     throat,
     mouth,
     maw,
-    tongue,
-    tongueShaft,
-    tongueTip,
+    setGape,
+    mouthAt,
+    setTongue,
+    tongueTip: () => ({
+      x: rings[TIP_RING].x * root.scale.x + root.position.x,
+      y: rings[TIP_RING].y * root.scale.x + root.position.y,
+    }),
     shadow,
     applyPose,
     setView,
