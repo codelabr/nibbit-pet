@@ -294,6 +294,8 @@ export interface PetProbe {
   drop: (x: number, y: number, vx: number, vy: number, kind?: 'hop' | 'fling' | 'fall') => void
   /** A fly, hanging still at (x, y) and ready to be eaten. */
   fly: (x: number, y: number) => void
+  /** Where the fly in the room is drawn, or null when there is none. */
+  flyAt: () => { x: number; y: number } | null
 }
 
 export function createPet(options: {
@@ -2269,13 +2271,13 @@ export function createPet(options: {
           fly.enter(bounds, { x: body.x, y: body.y })
         }
       } else if (fly.active) {
-        if (!caught) fly.step(dt, now)
+        fly.step(dt, now)
         // Started here rather than on arrival, so that it also *stops* the
         // moment the app starts reading and comes back when it finishes — a
         // fly that goes quiet for a sentence and picks up again afterwards is
         // the behaviour; one that is silent for the whole visit because a
         // sentence happened to be playing when it arrived is a bug.
-        const allowed = sound && !reading() && !caught
+        const allowed = sound && !reading() && !fly.carried
         if (allowed && !buzz) buzz = startBuzz()
         else if (!allowed && buzz) hush(false)
         buzz?.set(fly.dash)
@@ -2804,6 +2806,7 @@ export function createPet(options: {
       hunt = 0
       fly.hang(x, y)
     },
+    flyAt: () => (fly.active ? { x: fly.root.position.x, y: fly.root.position.y } : null),
   })
 
   return {

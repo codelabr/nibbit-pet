@@ -54,6 +54,14 @@ export interface Fly {
    * is the punchline, and a punchline two seconds in is not one.
    */
   readonly settled: boolean
+  /**
+   * On the end of a tongue, so it does not fly.
+   *
+   * Kept here and not by the frog, because it is a fact about *this* fly: the
+   * frog's own note of having caught one outlived the meal, and the next fly
+   * to come in was taken for stuck and hung in the air for ever.
+   */
+  readonly carried: boolean
   /** Send one in. `near` is the frog, which most waypoints are chosen around. */
   enter: (box: FlyBox, near: { x: number; y: number }) => void
   /** Stuck to a tongue, and going where the tongue goes. */
@@ -105,6 +113,7 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
   let life = 0
   let age = 0
   let leaving = false
+  let carried = false
   let box: FlyBox = { left: 0, right: 0, top: 0 }
   let near = { x: 0, y: 0 }
 
@@ -148,6 +157,9 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
     get settled() {
       return age > CIRCLE
     },
+    get carried() {
+      return carried
+    },
 
     enter(nextBox, nextNear) {
       box = nextBox
@@ -161,6 +173,9 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
       age = 0
       leaving = false
       hold = 0
+      carried = false
+      // Put there now: until its first step it would be drawn where the last one ended.
+      root.position.set(x, y, 0)
       root.visible = true
       waypoint()
     },
@@ -176,6 +191,7 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
       age = CIRCLE + 1
       leaving = false
       hold = 1.1
+      carried = false
       root.visible = true
     },
 
@@ -185,16 +201,18 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
       vx = 0
       vy = 0
       hold = 0
+      carried = true
       root.position.set(x, y, 0)
     },
 
     eaten() {
       root.visible = false
+      carried = false
       life = 0
     },
 
     step(dt, now) {
-      if (!root.visible) return
+      if (!root.visible || carried) return
       age += dt
       life -= dt
 
