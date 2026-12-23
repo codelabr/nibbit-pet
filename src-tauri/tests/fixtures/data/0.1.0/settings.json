@@ -1,0 +1,14 @@
+{
+  "shown": true,
+  "sound": true,
+  "fart": "high",
+  "fly": "normal",
+  "size": "normal",
+  "pond": true,
+  "blocks": true,
+  "theme": "paper",
+  "lang": "en",
+  "hideFullscreen": true,
+  "hotkey": "Ctrl+Alt+F",
+  "autostart": true
+}
