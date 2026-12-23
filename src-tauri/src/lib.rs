@@ -561,12 +561,6 @@ fn care_corner(care: State<Arc<Care>>) -> care::garden::Corner {
     care.corner()
 }
 
-/// "Let the frog explain again from the start."
-#[tauri::command]
-fn care_reset_teaching(care: State<Arc<Care>>) {
-    care.reset_teaching();
-}
-
 /// The tray menu's words, from the overlay page (see `TrayLabels`).
 #[tauri::command]
 fn set_tray_labels(app: AppHandle, labels: TrayLabels) {
@@ -831,7 +825,6 @@ pub fn run() {
             care_said,
             care_week,
             care_corner,
-            care_reset_teaching,
             pond_open,
             pond_shown,
             pond_close,

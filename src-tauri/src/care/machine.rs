@@ -251,14 +251,11 @@ pub enum Cue {
     /// first natural gap with nothing being asked, through the same quiet
     /// gate as a reminder; or Leaf Hop's, right after a reward (`river`).
     /// The bubble takes the mouse: a click opens the pond, at the river mouth
-    /// for `river`. `gesture`: past the first few, the frog only bounces
-    /// towards the edge and says nothing.
+    /// for `river`.
     Invite {
         key: String,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         river: bool,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        gesture: bool,
     },
     /// The lunar new year in the corner pond: the blossom branch, and the
     /// frog holding a red envelope. Sent by `garden`, never by the machine.
@@ -376,6 +373,14 @@ pub struct Machine {
     /// An occasion's line waiting for a gap. Not saved: `garden` offers it
     /// again on the next run if it was never said.
     occasion: Option<String>,
+}
+
+/// The full reminder is said this many times before the short ones take over.
+const LONG_LINES: u32 = 3;
+
+/// What a line is counted under: `move` for `move.long` and `move.short`.
+fn family(key: &str) -> &str {
+    key.split('.').next().unwrap_or(key)
 }
 
 impl Machine {
@@ -511,24 +516,16 @@ impl Machine {
         all.into_iter().min()
     }
 
-    /// Lines for a gesture family: the long sentence `long` times, then a
-    /// short one until `short`, then nothing but the gesture.
-    fn line(
-        &self,
-        family: &str,
-        keys: (&'static str, Option<&'static str>),
-        long: u32,
-        short: u32,
-    ) -> Option<Line> {
-        let shown = self.said.get(family).copied().unwrap_or(0);
-        let n = shown + 1;
-        if shown < long {
-            Some(Line { key: keys.0, n })
-        } else if shown < short {
-            keys.1.map(|key| Line { key, n })
-        } else {
-            None
-        }
+    /// What to say with a gesture: `long` the first [`LONG_LINES`] times, then
+    /// `short` if there is one. The frog never falls silent — it used to, past
+    /// the first few, and a gesture alone turned out to be a riddle.
+    fn line(&self, long: &'static str, short: Option<&'static str>) -> Line {
+        let shown = self.said.get(family(long)).copied().unwrap_or(0);
+        let key = match short {
+            Some(short) if shown >= LONG_LINES => short,
+            _ => long,
+        };
+        Line { key, n: shown + 1 }
     }
 
     /// The overlay is listening (again): a hello it never showed may go out
@@ -544,17 +541,7 @@ impl Machine {
         if key == "hello2" {
             self.greeted = true;
         }
-        let family = key.split('.').next().unwrap_or(key).to_string();
-        *self.said.entry(family).or_insert(0) += 1;
-    }
-
-    /// "Explain yourself again from the start", in the settings.
-    pub fn reset_teaching(&mut self) {
-        self.said.clear();
-        // "From the start" includes the hello: the setting is there for the
-        // next person to use this machine.
-        self.greeted = false;
-        self.greet_sent = false;
+        *self.said.entry(family(key).to_string()).or_insert(0) += 1;
     }
 
     /// The first meeting: two lines, at the first touch with nothing in the
@@ -640,9 +627,9 @@ impl Machine {
         self.today.snoozes += 1;
         self.today.flick_hours |= 1 << wall.hour();
         self.events.push((wall, Event::Snooze));
-        if let Some(line) = self.line("snooze", ("snooze", None), 3, 3) {
-            out.push(Cue::Say { line });
-        }
+        out.push(Cue::Say {
+            line: self.line("snooze", None),
+        });
         out
     }
 
@@ -756,11 +743,7 @@ impl Machine {
         // being asked, nothing quiet, a natural gap.
         if matches!(self.phase, Phase::Warmup | Phase::Sitting) && quiet.is_none() && pause {
             if let Some(key) = self.occasion.take() {
-                out.push(Cue::Invite {
-                    key,
-                    river: false,
-                    gesture: false,
-                });
+                out.push(Cue::Invite { key, river: false });
             }
         }
         match self.phase {
@@ -781,8 +764,11 @@ impl Machine {
                     self.phase = Phase::Due { since: now };
                 } else if pause {
                     self.nudge(1, now, i.wall);
-                    let line = self.line("move", ("move.long", Some("move.short")), 3, 6);
-                    out.push(Cue::Stretch { quiet: false, line });
+                    let line = self.line("move.long", Some("move.short"));
+                    out.push(Cue::Stretch {
+                        quiet: false,
+                        line: Some(line),
+                    });
                 } else if now.saturating_sub(since) >= FOCUS_WAIT {
                     self.nudge(1, now, i.wall);
                     out.push(Cue::Stretch {
@@ -800,8 +786,8 @@ impl Machine {
                     let can_climb = self.today.perches < self.level.max_perches();
                     if can_climb && held >= self.level.gap() && pause {
                         self.nudge(2, now, i.wall);
-                        let line = self.line("perch", ("perch.long", None), 3, 3);
-                        out.push(Cue::PerchOnActive { line });
+                        let line = self.line("perch.long", None);
+                        out.push(Cue::PerchOnActive { line: Some(line) });
                     } else if held >= GIVE_UP_AFTER {
                         self.give_up(&mut out, i.wall);
                     }

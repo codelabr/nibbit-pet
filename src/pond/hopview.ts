@@ -343,11 +343,10 @@ export function createGame(d: GameDeps): Game {
   function tiredOut() {
     if (state === 'air' || state === 'hold') return
     state = 'leaving'
-    // Said while the frog still talks about the game; after that, it just sits.
-    const voiced = rounds <= 3
-    if (voiced) d.say('game.tired')
+    d.say('game.tired')
     pose('backSit')
-    window.setTimeout(leave, voiced ? 2600 : 900)
+    // Long enough to read it before the frog swims home.
+    window.setTimeout(leave, 2600)
   }
 
   function toScreen(x: number, z: number) {

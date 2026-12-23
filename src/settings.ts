@@ -113,8 +113,6 @@ function tetRow(prefs: Prefs): string {
       )}
     </div>`
 }
-/** "Reset" was just pressed: the button says it worked, for a moment. */
-let resetDone = false
 /** The Store build: the Store updates it, so there is no switch for it. */
 let packaged = true
 /** macOS, run from the dmg: the Applications folder's name, to say "move it there". */
@@ -178,7 +176,6 @@ const ICON = {
   stretch:
     '<circle cx="12" cy="4.5" r="2"/><path d="M5 6.5 9.5 10h5L19 6.5"/><path d="M12 10v5"/><path d="m8.5 21 3.5-6 3.5 6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01"/>',
-  undo: '<path d="M4 9h11a5 5 0 0 1 0 10H8"/><path d="m8 5-4 4 4 4"/>',
 }
 
 const icon = (name: keyof typeof ICON, cls = 'icon') =>
@@ -514,14 +511,7 @@ function render() {
               ),
             )}</span></div>`
           : ''
-      }
-      <div class="row">
-        <span class="text">
-          <span class="label">${esc(t.app.reset)}</span>
-          <span class="hint">${esc(t.app.resetHint)}</span>
-        </span>
-        ${button('reset-teaching', resetDone ? t.app.resetDone : t.app.resetButton, resetDone ? icon('check') : icon('undo'), 'small')}
-      </div>`,
+      }`,
     )}
 
     <footer class="foot">
@@ -641,16 +631,6 @@ app.addEventListener('click', (event) => {
     case 'hotkey-clear':
       hotkeyError = ''
       void setPrefs({ hotkey: '' })
-      break
-    case 'reset-teaching':
-      void invoke('care_reset_teaching').then(() => {
-        resetDone = true
-        render()
-        setTimeout(() => {
-          resetDone = false
-          render()
-        }, 1600)
-      })
       break
     case 'quit':
       void invoke('quit')

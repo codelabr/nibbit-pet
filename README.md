@@ -43,10 +43,9 @@ click-through window over the primary monitor.
   default), it ducks out for films, games, slideshows and screen shares.
 - **It looks after you.** After a long stretch at the screen it waits for a
   gap — not mid-sentence, not in a call, not in a film — and lets you know it
-  is time for a break. At first it says so in a few words; once you know what
-  it means, it only gestures. Come back from a break and it is pleased with
-  you; take one before it asks and it is more pleased. Nothing is ever taken
-  away for a break you skipped.
+  is time for a break, with a stretch and a few words. Come back from a break
+  and it is pleased with you; take one before it asks and it is more pleased.
+  Nothing is ever taken away for a break you skipped.
 - **Tray icon**: show/hide, call it home, quiet for an hour (the item counts
   down), settings, quit. Left-click opens the settings.
 - **Settings**: show, size (three steps), the pond, sitting on blocks, sound (off by default) with

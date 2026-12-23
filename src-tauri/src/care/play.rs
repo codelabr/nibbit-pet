@@ -20,8 +20,6 @@ use std::path::{Path, PathBuf};
 
 /// Seconds of play one break buys.
 pub const TICKET_S: u32 = 120;
-/// The invitation is spoken this many times, then only gestured.
-pub const VOICED_INVITES: u32 = 3;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -51,17 +49,8 @@ pub struct Play {
     pub best: Option<Best>,
     /// Stone skipping's record: bounces. Played any time, no ticket.
     pub skips: u32,
-    /// Spoken invitations so far (teaching: voiced the first few times).
-    pub invited: u32,
     /// Rounds ever played; the first three get the how-to line.
     pub rounds: u32,
-}
-
-/// What a break did to the game.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Issued {
-    /// Say so with a line, or only with a gesture.
-    pub voiced: bool,
 }
 
 /// What the pond is told about the game when it opens or asks.
@@ -79,16 +68,11 @@ pub struct Status {
 
 impl Play {
     /// A counted break ended at `wall`, and the next reminder is due at
-    /// `until`. Nothing when invitations are switched off: no ticket, no
-    /// invitation (the record and the stones stay).
-    pub fn on_break(
-        &mut self,
-        wall: NaiveDateTime,
-        until: NaiveDateTime,
-        on: bool,
-    ) -> Option<Issued> {
+    /// `until`. True when that issued a ticket; with invitations switched off,
+    /// no ticket and no invitation (the record and the stones stay).
+    pub fn on_break(&mut self, wall: NaiveDateTime, until: NaiveDateTime, on: bool) -> bool {
         if !on {
-            return None;
+            return false;
         }
         self.ticket = Some(Ticket {
             from: Some(wall),
@@ -96,14 +80,7 @@ impl Play {
             started: None,
             used: 0,
         });
-        Some(Issued {
-            voiced: self.invited < VOICED_INVITES,
-        })
-    }
-
-    /// The invitation went out with its line.
-    pub fn invited(&mut self) {
-        self.invited += 1;
+        true
     }
 
     /// Seconds of play left at `wall`.
@@ -214,8 +191,7 @@ mod tests {
     fn one_break_gives_exactly_one_ticket_of_two_minutes() {
         let mut p = Play::default();
         assert_eq!(p.left(at(9, 0, 0)), 0);
-        let issued = p.on_break(at(9, 0, 0), at(9, 50, 0), true);
-        assert_eq!(issued, Some(Issued { voiced: true }));
+        assert!(p.on_break(at(9, 0, 0), at(9, 50, 0), true));
         assert_eq!(p.left(at(9, 0, 0)), 120);
         // Unplayed, it does not tick down.
         assert_eq!(p.left(at(9, 30, 0)), 120);
@@ -273,7 +249,7 @@ mod tests {
     #[test]
     fn invitations_off_means_no_ticket_and_no_invitation() {
         let mut p = Play::default();
-        assert_eq!(p.on_break(at(9, 0, 0), at(9, 50, 0), false), None);
+        assert!(!p.on_break(at(9, 0, 0), at(9, 50, 0), false));
         assert_eq!(p.left(at(9, 0, 0)), 0);
         assert!(!p.start(at(9, 1, 0)));
         // The record and the stones are kept.
@@ -285,16 +261,11 @@ mod tests {
         assert_eq!(p.best.as_ref().map(|b| b.pads), Some(9));
     }
 
+    /// Builds before 0.2.0 counted spoken invitations in here.
     #[test]
-    fn the_invitation_is_voiced_three_times_then_gestured() {
-        let mut p = Play::default();
-        for n in 0..5 {
-            let issued = p.on_break(at(9 + n, 0, 0), at(9 + n, 50, 0), true).unwrap();
-            assert_eq!(issued.voiced, n < 3, "invitation {n}");
-            if issued.voiced {
-                p.invited();
-            }
-        }
+    fn an_old_file_with_a_count_of_invitations_still_loads() {
+        let p: Play = serde_json::from_str(r#"{"skips": 7, "invited": 3, "rounds": 14}"#).unwrap();
+        assert_eq!((p.skips, p.rounds), (7, 14));
     }
 
     #[test]

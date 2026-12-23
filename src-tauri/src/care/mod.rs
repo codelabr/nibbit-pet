@@ -308,9 +308,9 @@ impl Care {
                 .lock()
                 .unwrap()
                 .on_break(wall, until, self.hop_on.load(Ordering::Relaxed));
-        let Some(issued) = issued else {
+        if !issued {
             return Hop::None;
-        };
+        }
         self.save_play();
         if signals.pond {
             return Hop::Pond;
@@ -321,7 +321,6 @@ impl Care {
         cues.push(Cue::Invite {
             key: "game.invite".into(),
             river: true,
-            gesture: !issued.voiced,
         });
         Hop::Invited
     }
@@ -422,10 +421,6 @@ impl Care {
     /// The overlay really showed the line with this key.
     pub fn said(&self, key: &str) {
         self.machine.lock().unwrap().said(key);
-        if key == "game.invite" {
-            self.play.lock().unwrap().invited();
-            self.save_play();
-        }
         if !self.handed_over.load(Ordering::SeqCst) {
             self.garden.lock().unwrap().said(key, self.clock.wall());
         }
@@ -461,11 +456,6 @@ impl Care {
     /// See [`Machine::may_update`].
     pub fn may_update(&self) -> bool {
         self.machine.lock().unwrap().may_update(self.clock.now())
-    }
-
-    pub fn reset_teaching(&self) {
-        self.machine.lock().unwrap().reset_teaching();
-        self.mark_dirty();
     }
 
     /// The developer's tray item: due now, to see a reminder without waiting.
@@ -738,8 +728,7 @@ mod hop_tests {
             invites(&cues),
             vec![&Cue::Invite {
                 key: "game.invite".into(),
-                river: true,
-                gesture: false
+                river: true
             }]
         );
         assert!(matches!(cues[0], Cue::Reward { .. }), "after the reward");
@@ -793,16 +782,13 @@ mod hop_tests {
     }
 
     #[test]
-    fn the_fourth_invitation_is_a_gesture() {
-        let c = care("teach");
-        for n in 0..4 {
+    fn every_reward_invites_however_many_came_before() {
+        let c = care("again");
+        for n in 0..8 {
             let mut cues = reward();
             c.on_reward(&mut cues, c.clock.wall());
-            let gesture = matches!(invites(&cues)[0], Cue::Invite { gesture: true, .. });
-            assert_eq!(gesture, n >= 3, "invitation {n}");
-            if !gesture {
-                c.said("game.invite");
-            }
+            assert_eq!(invites(&cues).len(), 1, "invitation {n}");
+            c.said("game.invite");
         }
     }
 

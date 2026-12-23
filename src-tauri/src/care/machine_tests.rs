@@ -282,12 +282,23 @@ fn a_flick_snoozes_and_says_so_three_times_at_most() {
     assert!(s.run(25 * MINUTE - SECOND, Doing::Reading).is_empty());
     let (_, c) = s.until_cue(MINUTE, Doing::Reading).unwrap();
     assert!(stretch(&c));
-    // After three shown, the flick is silent.
+    // However often it has been said before, a flick gets an answer.
     for _ in 0..3 {
         s.m.said("snooze");
     }
     let (now, wall) = (s.now, s.wall());
-    assert_eq!(s.m.flicked(now, wall), vec![Cue::Release]);
+    assert_eq!(
+        s.m.flicked(now, wall),
+        vec![
+            Cue::Release,
+            Cue::Say {
+                line: Line {
+                    key: "snooze",
+                    n: 4
+                }
+            }
+        ]
+    );
 }
 
 #[test]
@@ -519,7 +530,7 @@ fn working_through_four_am_rolls_the_counters_not_the_session() {
     assert!(s.m.sat >= 39 * MINUTE);
 }
 
-// ── Level, teaching, disabled ─────────────────────────────────────────────
+// ── Level, words, disabled ────────────────────────────────────────────────
 
 #[test]
 fn each_level_has_its_own_due() {
@@ -546,7 +557,7 @@ fn changing_level_mid_sitting_moves_the_due() {
 }
 
 #[test]
-fn words_come_three_long_three_short_then_none() {
+fn words_come_three_long_then_short_and_never_stop() {
     let mut s = Sim::new("2026-12-22 08:30");
     let mut keys = Vec::new();
     for _ in 0..8 {
@@ -572,12 +583,31 @@ fn words_come_three_long_three_short_then_none() {
             Some("move.short"),
             Some("move.short"),
             Some("move.short"),
-            None,
-            None
+            Some("move.short"),
+            Some("move.short")
         ]
     );
-    s.m.reset_teaching();
-    assert!(s.m.said.is_empty());
+}
+
+/// The second rung has one set of lines, and it keeps saying them.
+#[test]
+fn sitting_on_the_window_always_comes_with_words() {
+    let mut s = Sim::new("2026-12-22 08:30");
+    for _ in 0..5 {
+        s.m.said("perch.long");
+    }
+    s.reach_due();
+    s.until_cue(MINUTE, Doing::Reading).unwrap();
+    let (_, c) = s.until_cue(11 * MINUTE, Doing::Reading).unwrap();
+    assert_eq!(
+        c,
+        Cue::PerchOnActive {
+            line: Some(Line {
+                key: "perch.long",
+                n: 6
+            })
+        }
+    );
 }
 
 #[test]
@@ -955,33 +985,6 @@ fn hello_waits_for_somebody_to_be_there() {
     );
 }
 
-/// "Explain again from the start" is for the next person, so it says hello too.
-#[test]
-fn resetting_the_teaching_says_hello_again_and_talks_in_full() {
-    let mut s = Sim::new("2026-12-22 08:00");
-    for _ in 0..6 {
-        s.m.said("move.long");
-    }
-    s.m.reset_teaching();
-    assert_eq!(
-        hellos(&s.run(3 * SECOND, Doing::Typing)),
-        ["hello1", "hello2"]
-    );
-    s.reach_due();
-    let cues = s.run(10 * SECOND, Doing::Reading);
-    let stretch = cues.iter().find_map(|c| match c {
-        Cue::Stretch { line, .. } => Some(line.clone()),
-        _ => None,
-    });
-    assert_eq!(
-        stretch,
-        Some(Some(Line {
-            key: "move.long",
-            n: 1
-        }))
-    );
-}
-
 // ── Updating ──────────────────────────────────────────────────────────────
 
 #[test]
@@ -1033,7 +1036,6 @@ fn an_occasion_waits_for_a_gap_and_is_said_once() {
                 == Cue::Invite {
                     key: "newyear.greet".into(),
                     river: false,
-                    gesture: false,
                 })
             .count(),
         1
