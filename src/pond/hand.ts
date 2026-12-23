@@ -1,9 +1,10 @@
 /**
  * The pointer as a hand in the big pond (UX "Chạm vào ao"): its strokes, how
- * long it has been resting, the wake it leaves, and who it has bothered.
+ * long it has been resting, and who it has bothered.
  *
  * Pure, in world pixels with y up. What a stroke does to a stem or a leaf is
- * `pet/touch.ts`'s; this is the hand itself.
+ * `pet/touch.ts`'s and what it does to the water is `water.ts`'s; this is the
+ * hand itself.
  */
 
 import type { GuestKind } from '../pet/guestArt.ts'
@@ -54,59 +55,6 @@ export class Hand {
   /** Where it rests and for how long, seconds. */
   rest(t: number): { x: number; y: number; for: number } | null {
     return this.anchor ? { x: this.anchor.x, y: this.anchor.y, for: t - this.anchor.t } : null
-  }
-}
-
-/** Slower than this a hand slips through the water without a wake, px a second. */
-export const WAKE_FROM = 160
-/** How long the wake lasts behind it, seconds. */
-export const WAKE_LIFE = 1.5
-/** Points along the wake: enough for its life at one every `WAKE_STEP`. */
-export const WAKE_POINTS = 24
-const WAKE_STEP = 0.065
-
-export interface WakePoint extends Sample {
-  /** 0..1, how hard the hand was going from the point before to this one; 0 joins nothing. */
-  w: number
-}
-
-/**
- * The path a hand took, as the last few points of it. The V is not stored: a
- * ring spreads from everywhere the hand has been, and what those rings add up
- * to is two arms trailing from its tip, which the water works out for itself
- * from where the path is and how long ago (`backdrop.ts`).
- */
-export class Trail {
-  readonly points: WakePoint[] = []
-  private broken = true
-
-  add(s: Stroke) {
-    if (s.speed < WAKE_FROM) {
-      this.broken = true
-      return
-    }
-    const w = Math.min(1, 0.25 + (s.speed - WAKE_FROM) / 1100)
-    // Broken off, or so long ago that all of it has died away.
-    if (this.broken || !this.points.length) this.points.push({ ...s.a, w: 0 })
-    this.broken = false
-    const tip = this.points.at(-1)!
-    const before = this.points.at(-2)
-    // The tip follows the hand until it is a step away from the point before.
-    if (tip.w > 0 && before && tip.t - before.t < WAKE_STEP) Object.assign(tip, s.b, { w: Math.max(tip.w, w) })
-    else this.points.push({ ...s.b, w })
-    while (this.points.length > WAKE_POINTS) this.points.shift()
-    // The oldest point joins to nothing, whatever it once joined to.
-    this.points[0].w = 0
-  }
-
-  cut() {
-    this.broken = true
-  }
-
-  /** Forgets what has died away. */
-  age(t: number) {
-    while (this.points.length && t - (this.points[1] ?? this.points[0]).t > WAKE_LIFE) this.points.shift()
-    if (this.points.length) this.points[0].w = 0
   }
 }
 

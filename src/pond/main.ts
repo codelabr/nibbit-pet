@@ -16,7 +16,7 @@ import { bridge, type HopStatus } from './bridge'
 import { createClumps } from './clumps'
 import { type Clump, type Frame, monthName, type Pond, shownGuests, type Snapshot } from './data'
 import { createHome } from './home'
-import { CURIOUS_S, Hand, Trail } from './hand'
+import { CURIOUS_S, Hand } from './hand'
 import { createGame } from './hopview'
 import { createLife } from './life'
 import { createMouth } from './mouth'
@@ -480,7 +480,6 @@ async function main() {
   // ── Pointer ──
   const toWorld = (e: { clientX: number; clientY: number }) => ({ x: e.clientX, y: height - GROUND_PX - e.clientY })
   const hand = new Hand()
-  const trail = new Trail()
   /** A finger held on the water: small rings about its tip. */
   let pressed = false
   let trembleIn = 0
@@ -533,8 +532,7 @@ async function main() {
       clumps.drag(stroke)
       bank.drag(stroke)
       if (mode === 'look') life.drag(stroke)
-      if (!calm && at.y < horizon) trail.add(stroke)
-      else trail.cut()
+      if (!calm && at.y < horizon) backdrop.push(stroke.a, stroke.b, stroke.b.t - stroke.a.t)
     }
     if (mode === 'look' && !playing) home.look(at)
     if (mode !== 'look') {
@@ -582,7 +580,6 @@ async function main() {
   })
   canvas.addEventListener('pointerleave', () => {
     hand.lift()
-    trail.cut()
     pressed = false
     hovered = null
     captionAt = null
@@ -698,7 +695,6 @@ async function main() {
     visitor: () => life.visitor(),
     where: (id: number) => life.where(id),
     poke: (id: number) => life.poke(id),
-    wake: () => trail.points,
     game: () => game.debug(),
   }
   let frameError = false
@@ -731,8 +727,6 @@ async function main() {
         backdrop.ripple(rest.x, rest.y, 0.22)
       }
     }
-    trail.age(t)
-    backdrop.setWake(trail.points)
     life.step(dt, night)
     home.step(dt, now)
     mouth.step(dt, (x, y, s) => backdrop.ripple(x, y, s))
