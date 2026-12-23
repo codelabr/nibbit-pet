@@ -1,11 +1,13 @@
 import * as THREE from 'three'
 import { GROUND_PX } from '../pet/geometry'
-import { buildLotus, type LotusMesh, lotusPaints, type LotusPaints } from '../pet/lotus'
+import { buildLotus, type LotusMesh, lotusPaints, type LotusPaints, type Pieces, piecesOf } from '../pet/lotus'
 import type { PetColors } from '../pet/model'
 import { step as swayStep, type Sway, swayOf } from '../pet/sway'
+import { drift, push as pushLeaf, settled, type Tether, tether, toSegment } from '../pet/touch'
 import type { Wind } from '../pet/wind'
-import { drawFarYear, drawFloats, FORE, growClump } from './clumpArt'
+import { drawFarYear, drawFloats, FLOAT_MARKS, FORE, growClump } from './clumpArt'
 import { type Clump, clumpKey, clumpYear } from './data'
+import { SLANT, type Stroke } from './hand'
 import { type Band, placeIn, tiers } from './tiers'
 import { mix, type Season } from './weather'
 
@@ -29,6 +31,11 @@ interface Live {
   year: number
   group: THREE.Group
   floats: LotusMesh
+  /** The floating leaves, each on its own stalk: where it grows and how wide, px at full size. */
+  leaves: { x: number; y: number; r: number; at: Tether }[]
+  pieces: Pieces
+  /** Some leaf is off its place. */
+  adrift: boolean
   plants: { mesh: LotusMesh; sway: Sway; holder: THREE.Group; tilt: number }[]
   from: { x: number; y: number; s: number }
   to: { x: number; y: number; s: number }
@@ -58,6 +65,10 @@ export interface Clumps {
   step: (dt: number, t: number, wind: Wind) => void
   /** A hand passing over the water: plants near x lean away from it. */
   brush: (x: number, y: number, vx: number) => void
+  /** A hand through the water: the floating leaves it goes over are dragged along, as far as their stalks let them. */
+  drag: (s: Stroke) => void
+  /** A tap: a floating leaf dips, a stalk nods. */
+  tap: (x: number, y: number) => void
   hit: (x: number, y: number) => ClumpHit | null
   /**
    * A click as a spot in `year`'s band, 0..1 each way — for sowing — or null
@@ -125,12 +136,16 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
     // the leaves, not from on top of them.
     floats.root.position.z = 1
     root.add(group)
+    const leaves = parts.flatMap((p) => (p.leaf ? [{ x: p.x * CLUMP_PX, y: -p.dy * FORE * CLUMP_PX, r: p.leaf.rx * CLUMP_PX, at: tether() }] : []))
     return {
       key: clumpKey(c),
       clump: c,
       year,
       group,
       floats,
+      leaves,
+      pieces: piecesOf(floats, FLOAT_MARKS),
+      adrift: false,
       plants,
       from: { x: 0, y: 0, s: 1 },
       to: { x: 0, y: 0, s: 1 },
@@ -271,6 +286,19 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
         if (calm) continue
         // The leaves ride the water; the stalks take the wind where they stand.
         l.floats.root.position.y = -l.floats.head.position.y + 0.6 * Math.sin(t * 1.4 + l.phase)
+        if (l.adrift) {
+          l.adrift = false
+          l.leaves.forEach((f, i) => {
+            if (settled(f.at)) {
+              if (f.at.dx || f.at.dy || f.at.dip) Object.assign(f.at, tether())
+            } else {
+              // Half the leaf, and no further: the stalk holds it.
+              drift(f.at, dt, f.r / 2)
+              l.adrift = true
+            }
+            l.pieces.move(i, f.at.dx, f.at.dy * SLANT - f.at.dip)
+          })
+        }
         const w = wind.at(l.group.position.x, t)
         for (const p of l.plants) {
           swayStep(p.sway, w, dt)
@@ -287,6 +315,49 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
         if (Math.abs(dx) > reach || y < l.group.position.y - 10 || y > l.group.position.y + 110 * l.group.scale.x) continue
         const f = (1 - Math.abs(dx) / reach) * Math.max(-1, Math.min(1, vx / 900))
         for (const p of l.plants) p.sway.bendV += f * 0.9
+      }
+    },
+    drag(stroke) {
+      if (calm) return
+      const { a, b, vx, vy } = stroke
+      for (const l of live.values()) {
+        const s = l.group.scale.x
+        const gx = l.group.position.x
+        const gy = l.group.position.y
+        const wide = 110 * s
+        if (Math.max(a.x, b.x) < gx - wide || Math.min(a.x, b.x) > gx + wide) continue
+        if (Math.max(a.y, b.y) < gy - 40 * s || Math.min(a.y, b.y) > gy + 30 * s) continue
+        for (const f of l.leaves) {
+          // On the water's plane, where a leaf is round and its edge is `r` away.
+          const x = gx + (f.x + f.at.dx) * s
+          const y = (gy + f.y * s) / SLANT + f.at.dy * s
+          const d = toSegment(x, y, a.x, a.y / SLANT, b.x, b.y / SLANT)
+          const reach = 1 - Math.max(0, d - f.r * s * 0.5) / (f.r * s * 0.5 + 10)
+          if (reach <= 0) continue
+          pushLeaf(f.at, vx / s, vy / SLANT / s, reach)
+          l.adrift = true
+        }
+      }
+    },
+    tap(x, y) {
+      if (calm) return
+      for (const l of live.values()) {
+        const s = l.group.scale.x
+        const gx = l.group.position.x
+        const gy = l.group.position.y
+        for (const f of l.leaves) {
+          const d = Math.hypot(x - gx - (f.x + f.at.dx) * s, (y - gy - f.y * s) / SLANT)
+          if (d > f.r * s) continue
+          f.at.dipV += 34
+          l.adrift = true
+        }
+        if (Math.abs(x - gx) > 62 * s || y < gy || y > gy + 105 * s) continue
+        for (const p of l.plants) {
+          const px = gx + p.holder.position.x * s
+          const near = 1 - Math.abs(x - px) / (26 * s)
+          // Flicked: the head goes down and away from the finger.
+          if (near > 0) p.sway.headV += (px >= x ? 1 : -1) * near * 2.2
+        }
       }
     },
     hit(x, y) {

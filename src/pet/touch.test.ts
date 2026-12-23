@@ -1,7 +1,7 @@
 // node --test src/pet/touch.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { brush, drift, near, REACH, SLACK, tether, toSegment, wake, WAKE_EVERY } from './touch.ts'
+import { brush, drift, near, push, REACH, settled, tether, toSegment } from './touch.ts'
 import { lean, step, swayOf } from './sway.ts'
 
 const s = (x: number, y: number, t: number) => ({ x, y, t })
@@ -56,21 +56,55 @@ test('near the corner pond', () => {
   assert.ok(!near(100, 640, box))
 })
 
-test('a floating leaf is dragged on its tether and comes back', () => {
+test('a floating leaf is dragged the way the hand went, no further than its stalk, and comes back', () => {
+  const slack = 14
   const leaf = tether()
-  for (let i = 0; i < 20; i += 1) drift(leaf, 1 / 60, { vx: 1200, vy: 0, reach: 1 })
-  assert.ok(leaf.dx > 2 && leaf.dx <= SLACK + 1e-9, String(leaf.dx))
-  for (let i = 0; i < 60; i += 1) drift(leaf, 1 / 60, { vx: 4000, vy: 0, reach: 1 })
-  assert.ok(Math.hypot(leaf.dx, leaf.dy) <= SLACK + 1e-9)
-  for (let i = 0; i < 600; i += 1) drift(leaf, 1 / 60)
-  assert.ok(Math.hypot(leaf.dx, leaf.dy) < 0.05, String(leaf.dx))
+  push(leaf, 1200, 0, 1)
+  let far = 0
+  for (let i = 0; i < 60; i += 1) {
+    drift(leaf, 1 / 60, slack)
+    far = Math.max(far, leaf.dx)
+  }
+  assert.ok(far > 4 && far <= slack + 1e-9, String(far))
+  for (let i = 0; i < 60; i += 1) {
+    push(leaf, 4000, 4000, 1)
+    drift(leaf, 1 / 60, slack)
+    assert.ok(Math.hypot(leaf.dx, leaf.dy) <= slack + 1e-9)
+  }
+  // Brought home over a few seconds, not bounced: it never crosses its place.
+  let back = 0
+  while (!settled(leaf) && back < 20) {
+    drift(leaf, 1 / 60, slack)
+    back += 1 / 60
+    assert.ok(leaf.dx > -0.6, String(leaf.dx))
+  }
+  assert.ok(back > 1.5 && back < 8, `${back}s`)
 })
 
-test('a quick stroke over the water leaves a wake, but not every frame', () => {
-  const a = s(0, 900, 1)
-  const b = s(30, 900, 1.033)
-  assert.deepEqual(wake(a, b, 850, 0), { x: 30, y: 900 })
-  assert.equal(wake(a, b, 850, 1.033 - WAKE_EVERY / 2), null)
-  assert.equal(wake(a, s(30, 800, 1.033), 850, 0), null, 'above the water')
-  assert.equal(wake(a, s(5, 900, 1.033), 850, 0), null, 'too slow')
+test('a slow hand pushes less than a quick one, and a missed one not at all', () => {
+  const run = (v: number, reach: number) => {
+    const leaf = tether()
+    push(leaf, v, 0, reach)
+    let far = 0
+    for (let i = 0; i < 90; i += 1) {
+      drift(leaf, 1 / 60, 100)
+      far = Math.max(far, leaf.dx)
+    }
+    return far
+  }
+  assert.ok(run(150, 1) < run(900, 1))
+  assert.ok(run(900, 0.3) < run(900, 1))
+  assert.equal(run(900, 0), 0)
+})
+
+test('a tapped leaf dips and comes up', () => {
+  const leaf = tether()
+  leaf.dipV = 40
+  let low = 0
+  for (let i = 0; i < 300; i += 1) {
+    drift(leaf, 1 / 60, 10)
+    low = Math.max(low, leaf.dip)
+  }
+  assert.ok(low > 1.5, String(low))
+  assert.ok(settled(leaf))
 })

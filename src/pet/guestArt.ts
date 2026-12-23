@@ -242,11 +242,15 @@ function fishGulp(s: Sheet) {
     circ(s, x, y, 2.4, 'eye', 1)
 }
 
-function snail(s: Sheet) {
-  draw(s, new Pen().M(-36, 16).C(-38, 6, -30, 0, -24, 2).L(24, 10).C(30, 12, 32, 16, 28, 18).Z().done(), 'belly', 2.2)
-  line(s, new Pen().M(-30, 4).L(-38, -14).M(-24, 3).L(-28, -16), 2)
-  circ(s, -38, -15, 2.8, 'line', 0, null)
-  circ(s, -28, -17, 2.8, 'line', 0, null)
+function snail(s: Sheet, inside = false) {
+  // Drawn in, all that shows under the shell is the edge of its foot.
+  if (inside) draw(s, new Pen().M(-14, 10).Q(4, 4, 24, 10).C(28, 12, 28, 17, 24, 18).L(-12, 17).Q(-18, 15, -14, 10).Z().done(), 'belly', 2.2)
+  else draw(s, new Pen().M(-36, 16).C(-38, 6, -30, 0, -24, 2).L(24, 10).C(30, 12, 32, 16, 28, 18).Z().done(), 'belly', 2.2)
+  if (!inside) {
+    line(s, new Pen().M(-30, 4).L(-38, -14).M(-24, 3).L(-28, -16), 2)
+    circ(s, -38, -15, 2.8, 'line', 0, null)
+    circ(s, -28, -17, 2.8, 'line', 0, null)
+  }
   shaded(s, 6, -8, 20, 19, 'puff', 'spot')
   // The coil: a spiral in from the shell's middle.
   const coil = new Pen().M(3, -8)
@@ -442,7 +446,10 @@ const POSES: Record<GuestKind, Partial<Record<Pose, { draw: (s: Sheet) => void; 
     swim: { draw: (s) => fishBody(s, { tone: 'line', alpha: 0.22 }, null), anchor: [0, 0] },
     gulp: { draw: fishGulp, anchor: [0, 4] },
   },
-  snail: { crawl: { draw: snail, anchor: [-4, 17] } },
+  snail: {
+    crawl: { draw: (s) => snail(s), anchor: [-4, 17] },
+    hide: { draw: (s) => snail(s, true), anchor: [-4, 17] },
+  },
   firefly: {
     perch: { draw: (s) => firefly(s, false), anchor: [-2, 6] },
     lit: { draw: (s) => firefly(s, true), anchor: [-2, 6] },

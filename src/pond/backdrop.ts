@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { PondColors } from './palette'
+import { SLANT, WAKE_LIFE, WAKE_POINTS, type WakePoint } from './hand'
 import { dice } from './weather.ts'
 
 /**
@@ -11,12 +12,19 @@ import { dice } from './weather.ts'
  * mesh: sixteen at a time, the oldest overwritten. Flat greys with a faint
  * grain of light, because this is an e-ink drawing of a pond and not a
  * photograph of one.
+ *
+ * A hand's wake is not a chain of those rings: it would take sixty of them to
+ * add up to a V, and the rain would wash them out of the sixteen. The path
+ * goes in as it is, and the V is worked out: across from any point of the
+ * path, the wave is as far out as it has had time to go.
  */
 
 const RIPPLES = 16
 /** How fast a ring spreads, px a second, and how long it lasts. */
 const RING_SPEED = 46
 const RING_LIFE = 2.6
+/** How fast the two arms of a wake open, px a second. */
+const WAKE_SPREAD = 72
 
 const WATER_VERT = /* glsl */ `
 varying vec2 vWorld;
@@ -34,6 +42,10 @@ uniform vec3 uLight;
 uniform float uHorizon;
 uniform float uTime;
 uniform vec4 uRipples[${RIPPLES}];
+uniform vec4 uWake[${WAKE_POINTS}];
+uniform int uWakes;
+/** Left, bottom, right, top of everywhere the wake can be. */
+uniform vec4 uWakeBox;
 varying vec2 vWorld;
 void main() {
   float depth = clamp((uHorizon - vWorld.y) / uHorizon, 0.0, 1.0);
@@ -55,11 +67,33 @@ void main() {
     if (r.w <= 0.0 || age < 0.0 || age > ${RING_LIFE.toFixed(1)}) continue;
     // Seen at a slant: a ring on the water is an ellipse a third as tall.
     vec2 d = vWorld - r.xy;
-    float dist = length(vec2(d.x, d.y / 0.32));
+    float dist = length(vec2(d.x, d.y / ${SLANT}));
     float radius = age * ${RING_SPEED.toFixed(1)} * (0.6 + 0.4 * r.w);
     float fade = 1.0 - age / ${RING_LIFE.toFixed(1)};
     glow += exp(-pow((dist - radius) / 2.2, 2.0)) * fade * r.w * 0.55;
     glow += exp(-pow((dist - radius * 0.62) / 1.8, 2.0)) * fade * r.w * 0.3;
+  }
+  if (uWakes > 1 && vWorld.x > uWakeBox.x && vWorld.x < uWakeBox.z && vWorld.y > uWakeBox.y && vWorld.y < uWakeBox.w) {
+    float arm = 0.0;
+    for (int i = 1; i < ${WAKE_POINTS}; i++) {
+      if (i >= uWakes) break;
+      vec4 b = uWake[i];
+      if (b.w <= 0.0) continue;
+      vec4 a = uWake[i - 1];
+      vec2 ab = vec2(b.x - a.x, (b.y - a.y) / ${SLANT});
+      vec2 ap = vec2(vWorld.x - a.x, (vWorld.y - a.y) / ${SLANT});
+      float f = dot(ap, ab) / max(dot(ab, ab), 0.001);
+      // A little past either end, or a bend in the path is a gap in the arm.
+      if (f < -0.08 || f > 1.08) continue;
+      float age = uTime - mix(a.z, b.z, clamp(f, 0.0, 1.0));
+      if (age < 0.0 || age > ${WAKE_LIFE.toFixed(1)}) continue;
+      float dist = length(ap - ab * f);
+      float fade = 1.0 - age / ${WAKE_LIFE.toFixed(1)};
+      float edge = (dist - 3.0 - age * ${WAKE_SPREAD.toFixed(1)}) / (1.6 + age * 1.2);
+      // The segments share their ends: the strongest, not the sum.
+      arm = max(arm, exp(-edge * edge) * fade * b.w);
+    }
+    glow += arm * 0.7;
   }
   c = mix(c, uLight, clamp(glow, 0.0, 0.8));
   gl_FragColor = vec4(c, 1.0);
@@ -91,6 +125,8 @@ export interface Backdrop {
   /** Where the sun or moon is: 0..1 across the sky's day. Null hides it. */
   setSky: (arc: number | null, moonPhase: number, night: number) => void
   ripple: (x: number, y: number, strength?: number) => void
+  /** The path of a hand through the water (`hand.ts`), oldest first. */
+  setWake: (points: readonly WakePoint[]) => void
   setRain: (on: boolean) => void
   step: (dt: number, now: number) => void
   dispose: () => void
@@ -183,6 +219,7 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
   // ── Water ──
   const ripples = Array.from({ length: RIPPLES }, () => new THREE.Vector4(0, 0, -99, 0))
   let nextRipple = 0
+  const wake = Array.from({ length: WAKE_POINTS }, () => new THREE.Vector4())
   const waterUniforms = {
     uFar: { value: new THREE.Color() },
     uNear: { value: new THREE.Color() },
@@ -190,6 +227,9 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
     uHorizon: { value: 1 },
     uTime: { value: 0 },
     uRipples: { value: ripples },
+    uWake: { value: wake },
+    uWakes: { value: 0 },
+    uWakeBox: { value: new THREE.Vector4() },
   }
   const water = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
@@ -291,6 +331,19 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
       }
     },
     ripple,
+    setWake(points) {
+      waterUniforms.uWakes.value = points.length
+      if (points.length < 2) return
+      const box = waterUniforms.uWakeBox.value.set(Infinity, Infinity, -Infinity, -Infinity)
+      const out = WAKE_SPREAD * WAKE_LIFE + 12
+      points.forEach((p, i) => {
+        wake[i].set(p.x, p.y, p.t, p.w)
+        box.x = Math.min(box.x, p.x - out)
+        box.y = Math.min(box.y, p.y - out * SLANT)
+        box.z = Math.max(box.z, p.x + out)
+        box.w = Math.max(box.w, p.y + out * SLANT)
+      })
+    },
     setRain(on) {
       raining = on && !calm
       rain.visible = raining

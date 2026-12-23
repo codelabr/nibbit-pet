@@ -71,58 +71,64 @@ export function near(x: number, y: number, box: { left: number; top: number; rig
 
 /**
  * A floating leaf on its stalk, which is a tether under the water: a hand
- * drawn across it drags it a little way, and the tether brings it back. It
- * is a spring on an offset, with the water's drag, nothing more.
+ * drawn across it drags it a little way, and the tether brings it back over a
+ * few seconds. It is a spring on an offset, with the water's drag, nothing
+ * more. Offsets are on the water's own plane, seen from above; whoever draws
+ * it flattens y. `dip` is how far it is pressed under, by a tap.
  */
 export interface Tether {
   dx: number
   dy: number
   vx: number
   vy: number
+  dip: number
+  dipV: number
 }
 
-export const tether = (): Tether => ({ dx: 0, dy: 0, vx: 0, vy: 0 })
+export const tether = (): Tether => ({ dx: 0, dy: 0, vx: 0, vy: 0, dip: 0, dipV: 0 })
 
-/** How far a leaf can be dragged from where it grows, px. */
-export const SLACK = 10
+/** How much of a hand's speed the water passes on to a leaf it goes straight over. */
+const CARRY = 0.13
 
-export function drift(leaf: Tether, dt: number, hand?: { vx: number; vy: number; reach: number }) {
+/** A hand going over: `reach` is 1 through the middle, 0 out of reach. */
+export function push(leaf: Tether, vx: number, vy: number, reach: number) {
+  if (reach <= 0) return
+  const speed = Math.hypot(vx, vy)
+  const k = (Math.min(speed, MAX_SPEED) / Math.max(speed, 1)) * CARRY
+  // Towards the water's speed, never past it: ten samples of one stroke must
+  // not push ten times as hard as one.
+  const f = Math.min(1, reach) * 0.5
+  leaf.vx += (vx * k - leaf.vx) * f
+  leaf.vy += (vy * k - leaf.vy) * f
+}
+
+/** One step. `slack` is how far the stalk lets it go, px: half the leaf. */
+export function drift(leaf: Tether, dt: number, slack: number) {
   const h = Math.min(Math.max(dt, 0), 0.033)
-  if (hand && hand.reach > 0) {
-    // The water takes some of the hand's speed along with it.
-    leaf.vx += (hand.vx * 0.04 - leaf.vx) * hand.reach * 0.5
-    leaf.vy += (hand.vy * 0.04 - leaf.vy) * hand.reach * 0.5
-  }
-  const k = 9
-  const c = 3.2
+  // Slower than any stem, and with the water's drag it does not swing back
+  // past its place: it is brought home, not bounced.
+  const k = 2.6
+  const c = 2.9
   leaf.vx += (-k * leaf.dx - c * leaf.vx) * h
   leaf.vy += (-k * leaf.dy - c * leaf.vy) * h
   leaf.dx += leaf.vx * h
   leaf.dy += leaf.vy * h
   const r = Math.hypot(leaf.dx, leaf.dy)
-  if (r > SLACK) {
-    leaf.dx *= SLACK / r
-    leaf.dy *= SLACK / r
+  if (r > slack) {
+    leaf.dx *= slack / r
+    leaf.dy *= slack / r
     // The tether is taut: whatever was pulling it further is gone.
-    const out = (leaf.vx * leaf.dx + leaf.vy * leaf.dy) / SLACK
+    const out = (leaf.vx * leaf.dx + leaf.vy * leaf.dy) / slack
     if (out > 0) {
-      leaf.vx -= (out * leaf.dx) / SLACK
-      leaf.vy -= (out * leaf.dy) / SLACK
+      leaf.vx -= (out * leaf.dx) / slack
+      leaf.vy -= (out * leaf.dy) / slack
     }
   }
+  // Bobbing up again is the water's own spring, quicker.
+  leaf.dipV += (-60 * leaf.dip - 5 * leaf.dipV) * h
+  leaf.dip += leaf.dipV * h
 }
 
-/**
- * Whether a stroke leaves a wake on the water: fast enough, and low enough to
- * be on the water (`waterY` and below, in screen pixels with y down). One ring
- * at most every `WAKE_EVERY` seconds, or a slow circling hand would boil the pond.
- */
-export const WAKE_EVERY = 0.35
-
-export function wake(a: Sample, b: Sample, waterY: number, lastWake: number): { x: number; y: number } | null {
-  const dt = b.t - a.t
-  if (dt <= 0 || dt > 0.25 || b.t - lastWake < WAKE_EVERY) return null
-  if (b.y < waterY) return null
-  const speed = Math.hypot(b.x - a.x, b.y - a.y) / dt
-  return speed > 400 ? { x: b.x, y: b.y } : null
-}
+/** Whether it is back in its place, near enough that nobody could tell. */
+export const settled = (t: Tether) =>
+  Math.abs(t.dx) + Math.abs(t.dy) + Math.abs(t.dip) < 0.1 && Math.abs(t.vx) + Math.abs(t.vy) + Math.abs(t.dipV) < 0.5

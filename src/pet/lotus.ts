@@ -340,6 +340,49 @@ transformed.y -= 0.1667 * uBend * uBend * uHeight * bendS * bendS * bendS;`
 /** Depth between two marks, in pixels: enough to sort, nothing anyone could see. */
 const Z_STEP = 0.02
 
+/**
+ * The separate things inside one still drawing — a clump's floating leaves,
+ * the duckweed's specks — moved about one by one without a mesh each. A mark's
+ * depth says which mark it is, and so which thing it belongs to.
+ */
+export interface Pieces {
+  readonly count: number
+  /** Puts piece `i` this far from where it was drawn, px, y up. */
+  move: (i: number, dx: number, dy: number) => void
+}
+
+/** `marks` is how many marks each piece is drawn with, every piece alike. */
+export function piecesOf(mesh: LotusMesh, marks: number): Pieces {
+  const at = new Map<number, { attr: THREE.BufferAttribute; base: Float32Array; from: number; to: number }[]>()
+  let count = 0
+  mesh.root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return
+    const attr = o.geometry.getAttribute('position') as THREE.BufferAttribute
+    attr.setUsage(THREE.DynamicDrawUsage)
+    // Its bounds were measured with everything at home.
+    o.frustumCulled = false
+    const base = Float32Array.from(attr.array)
+    for (let v = 0; v < attr.count; v += 1) {
+      const i = Math.floor(Math.round(base[v * 3 + 2] / Z_STEP) / marks)
+      count = Math.max(count, i + 1)
+      const list = at.get(i) ?? []
+      at.set(i, list)
+      const last = list.at(-1)
+      if (last && last.attr === attr && last.to === v) last.to = v + 1
+      else list.push({ attr, base, from: v, to: v + 1 })
+    }
+  })
+  return {
+    count,
+    move(i, dx, dy) {
+      for (const r of at.get(i) ?? []) {
+        for (let v = r.from; v < r.to; v += 1) r.attr.setXY(v, r.base[v * 3] + dx, r.base[v * 3 + 1] + dy)
+        r.attr.needsUpdate = true
+      }
+    },
+  }
+}
+
 export interface LotusMesh {
   root: THREE.Group
   stem: THREE.Group

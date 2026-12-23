@@ -10,6 +10,7 @@
 
 import { ellipse, mul, Pen, type Pt, rotate, Sheet, translate } from '../pet/ink.ts'
 import type { Drawing } from '../pet/lotus.ts'
+import { dice } from './weather.ts'
 
 export type BankKind =
   | 'reeds'
@@ -159,10 +160,25 @@ function pebbles(s: S, level: number) {
   for (const [x, y, rx, ry, c] of all.slice(0, 6 + level)) ell(s, x, y, rx, ry, c, 1.8)
 }
 
+/** How many specks at each stage. Each is `DUCKWEED_MARKS` marks. */
+export const DUCKWEED_SPECKS = [48, 66, 84] as const
+export const DUCKWEED_MARKS = 2
+
 function duckweed(s: S, level: number) {
   const pts: Pt[] = [[-40, -8], [-34, -4], [-28, -10], [-20, -2], [-12, -8], [-30, 6], [-22, 8], [10, 2], [16, -4], [22, 4], [30, -2], [36, 6], [24, 12], [-4, 14], [4, 10], [40, -12], [46, -6]]
-  const more: Pt[] = [[-48, 2], [-8, 0], [0, -6], [48, 4], [-16, 12], [14, 14]]
-  for (const [x, y] of [...pts, ...more.slice(0, level * 3)]) ell(s, x, y, 3.4, 1.6, 'pad', 0.8)
+  // The drawing's own specks, and smaller ones filled in between: a hand has to
+  // leave a lane of clear water behind it, and between seventeen specks there
+  // is nothing but clear water already.
+  const r = dice(7)
+  const want = DUCKWEED_SPECKS[level]
+  for (let tries = 0; pts.length < want && tries < 4000; tries += 1) {
+    const a = r() * Math.PI * 2
+    const d = Math.sqrt(r())
+    const x = 54 * d * Math.cos(a)
+    const y = 1 + 15 * d * Math.sin(a)
+    if (pts.every(([px, py]) => Math.hypot(px - x, (py - y) * 2.4) > 5.2)) pts.push([x, y])
+  }
+  pts.forEach(([x, y], i) => ell(s, x, y, i < 17 ? 3.4 : 2.6, i < 17 ? 1.6 : 1.3, 'pad', 0.8))
 }
 
 function waterLily(s: S) {

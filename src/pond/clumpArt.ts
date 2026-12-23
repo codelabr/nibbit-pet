@@ -72,11 +72,15 @@ function floatingLeafInto(s: Sheet, rx: number, notch: number) {
 
 /**
  * A clump's floating leaves as one drawing: they lie on the water and bob as
- * one, so they are one mesh rather than nine. Back to front, so the nearer
+ * one, so they are one mesh rather than nine. (A hand still moves them one by
+ * one: `piecesOf`.) Back to front, so the nearer
  * leaf's outline crosses the farther one and not the other way round. The
  * water is seen at a slant, so a leaf in front is lower by a third of its
  * distance.
  */
+/** Marks one floating leaf is drawn with (`floatingLeafInto`): its shade, itself, its line. */
+export const FLOAT_MARKS = 3
+
 export function drawFloats(parts: ClumpPart[]): Drawing {
   const s = new Sheet()
   for (const p of parts) {
