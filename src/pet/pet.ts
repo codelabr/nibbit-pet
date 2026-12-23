@@ -446,19 +446,23 @@ export function createPet(options: {
     visit?.dispose()
     const flower = garden.perch()
     const water = new THREE.Vector3()
+    const onLeaf = () => {
+      pad.leafPoint(-PAD_R * 0.62, -PAD_R * 0.18, 0, water)
+      return { x: water.x, y: water.y }
+    }
+    const flies = kind === 'dragonfly' || kind === 'butterfly' || kind === 'firefly' || kind === 'kingfisher'
+    const follow = flies ? (flower ?? undefined) : kind === 'snail' ? onLeaf : undefined
     const at =
-      kind === 'dragonfly' || kind === 'butterfly' || kind === 'firefly' || kind === 'kingfisher'
-        ? (flower ?? { x: pad.x - PAD_R * 0.6, y: pad.surfaceY() + 4 })
+      flies
+        ? (flower?.() ?? { x: pad.x - PAD_R * 0.6, y: pad.surfaceY() + 4 })
         : kind === 'snail'
-          ? (() => {
-              pad.leafPoint(-PAD_R * 0.62, -PAD_R * 0.18, 0, water)
-              return { x: water.x, y: water.y }
-            })()
+          ? onLeaf()
           : { x: pad.x - PAD_R - 46, y: PAD_Y - 4 }
     const hour = new Date().getHours()
     visit = new Visit(paints, {
       kind,
       at,
+      follow,
       width: window.innerWidth,
       petPx: PET_PX,
       night: hour >= 18 || hour < 6,
@@ -472,7 +476,7 @@ export function createPet(options: {
   // desktop is told about each one so a click there reaches this window.
   const plantHits: HTMLDivElement[] = []
   const plantItems: (Caption | null)[] = []
-  const sentRegions = new Map<string, string>()
+  const sentRegions = new Map<string, number[]>()
   let hovered: Caption | null = null
   function hitFor(i: number): HTMLDivElement {
     let el = plantHits[i]
@@ -506,9 +510,12 @@ export function createPet(options: {
   guestHit.addEventListener('pointerleave', () => host.onCaption?.(null))
   hit.parentElement?.insertBefore(guestHit, hit)
   function region(name: string, x: number, y: number, w: number, h: number) {
-    const sig = `${Math.round(x)},${Math.round(y)},${Math.round(w)},${Math.round(h)}`
-    if (sentRegions.get(name) === sig) return
-    sentRegions.set(name, sig)
+    // Two pixels of slack: the plants sway in the water and are never quite where
+    // they were, and their boxes have four to spare all round.
+    const box = [x, y, w, h]
+    const sent = sentRegions.get(name)
+    if (sent?.every((v, i) => Math.abs(v - box[i]) < 2)) return
+    sentRegions.set(name, box)
     host.onRegion?.(name, x, y, w, h)
   }
   function sendPlantHits() {
@@ -2079,11 +2086,9 @@ export function createPet(options: {
     }
 
     if (onPad && body.grounded && mode !== 'held') {
-      // Ride it: the bob, and the roll — which lifts one side of the leaf, so a
-      // frog sitting off-centre rises and falls with the end it is on. Out by a
-      // small angle is a small number of pixels, which is why the whole thing
-      // can be a multiplication.
-      body.y = pad.surfaceY() + pad.roll() * padDx
+      // Ride it: the bob, the roll and the bend — a frog sitting off-centre
+      // rises and falls with the part of the leaf it is on.
+      body.y = pad.surfaceAt(padDx)
       // And across with it, since the leaf can now be carried about.
       body.x = clamp(pad.x + padDx, bounds.left, bounds.right)
       // The lean is *not* set here, and that is the whole bug this comment

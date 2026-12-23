@@ -76,14 +76,16 @@ export function swayOf(body: Body, height: number, jitter = 0.5): Sway {
  * One step. `wind` is the field's value at the plant (see `wind.ts`); `push`
  * is a kick to the stem's angular speed from a hand passing (`touch.ts`), in
  * rad/s, added to the wind rather than replacing it, so brushing a plant on a
- * windy day is still a plant in the wind.
+ * windy day is still a plant in the wind. `water` is how far the water it
+ * stands in leans the stem (`swell.ts`): every body alike, since it takes hold
+ * of the stem and not of what is on top.
  */
-export function step(s: Sway, wind: number, dt: number, push = 0) {
+export function step(s: Sway, wind: number, dt: number, push = 0, water = 0) {
   const h = Math.min(Math.max(dt, 0), MAX_DT)
   if (h === 0) return
   const target = CATCH[s.body] * wind
   const stemCatch = s.body === 'dry' ? 0.35 : 1
-  const accel = s.w * s.w * (stemCatch * target - s.bend) - 2 * ZETA * s.w * s.bendV
+  const accel = s.w * s.w * (stemCatch * target + water - s.bend) - 2 * ZETA * s.w * s.bendV
   s.bendV += accel * h + push
   s.bend += s.bendV * h
   // The head is dragged by the tip: when the tip accelerates one way, the

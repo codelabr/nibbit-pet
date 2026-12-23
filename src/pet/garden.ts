@@ -15,17 +15,21 @@ import {
 import { buildLotus, drawLotus, type LotusMesh, type LotusPaints } from './lotus'
 import { type LilyPad, PAD_R, waterAt } from './pad'
 import { type Body, step as swayStep, still, type Sway, swayOf } from './sway'
+import { lateBy, ride } from './swell'
 import { brush, near, type Sample } from './touch'
+import { Wake, WakeMesh } from './wake'
 import { Wind } from './wind'
 
 /**
  * The corner pond drawn: the plants in their three places and the row of dry
  * pods, rooted in the mud beside the leaf — in the pad's group, so they go
  * where the leaf is put down, but not in the part that floats, so they do not
- * bob with the frog's weight.
+ * go up and down with it.
  *
- * They move three ways and no more (architecture §"Gió", §"Chạm"): the
- * corner's breeze, which never leans anything past 2°; a gust, only when the
+ * They move four ways and no more (architecture §"Gió", §"Chạm"): the water,
+ * which rocks the leaf, goes up and down on their stems and pushes them over
+ * (`swell.ts`); the
+ * corner's breeze, which adds under 2° to that; a gust, only when the
  * pointer comes near and only every twenty seconds; and a hand passing
  * through them. And they *pop* when the frog touches one: the plant jumps a
  * little and settles at its new stage, which is the whole of the reward.
@@ -39,6 +43,12 @@ interface Grown {
   mesh: LotusMesh
   holder: THREE.Group
   sway: Sway
+  /** Where it is rooted, across and back on the water, and how late it answers it. */
+  spot: { u: number; v: number }
+  late: number
+  /** The water round its foot. */
+  wake: Wake
+  rings: WakeMesh
   /** Scale about its root, springing to 1: the pop. */
   pop: number
   popV: number
@@ -64,8 +74,11 @@ export interface Garden {
   play: (step: PondStep, at: string) => void
   /** Where a step's plant is, in world pixels: its root on the water and its head. */
   where: (step: PondStep) => { x: number; top: number } | null
-  /** Where a guest may perch: the head of a plant, the tallest first. */
-  perch: () => { x: number; y: number } | null
+  /**
+   * Where a guest may perch: the head of a plant, the tallest first. Asked
+   * again every frame, because the head moves; null once the plant has gone.
+   */
+  perch: () => (() => { x: number; y: number } | null) | null
   /** The pointer moved, in world pixels (y up from the ground). */
   stroke: (a: Sample, b: Sample) => void
   step: (dt: number, now: number, quiet: boolean) => void
@@ -79,6 +92,8 @@ export interface Garden {
 
 const POP_K = 260
 const POP_C = 11
+/** The drawn stem ends in a round end just below the water. This much of it is under, px, so that it stands in its ring and not on it. */
+const DIP = 1.5
 
 /** `shared` is the big pond's wind, blowing on everything there alike; without it the garden has the corner's breeze to itself. */
 export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, seed: number, shared?: Wind): Garden {
@@ -104,7 +119,24 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
     holder.add(mesh.root)
     waterAt(u, v, holder.position)
     root.add(holder)
-    return { key, mesh, holder, sway: swayOf(body, mesh.height, jitterOf(id)), pop: 1, popV: 0, leaving: false, item }
+    const own = jitterOf(id)
+    // Not in the holder: the plant tips and the water does not.
+    const rings = new WakeMesh(paints.get('water').color)
+    root.add(rings.root)
+    return {
+      key,
+      mesh,
+      holder,
+      sway: swayOf(body, mesh.height, own),
+      spot: { u, v },
+      late: lateBy(own),
+      wake: new Wake(own),
+      rings,
+      pop: 1,
+      popV: 0,
+      leaving: false,
+      item,
+    }
   }
 
   const bodyOf = (stage: number): Body => (stage >= 4 ? 'bloom' : 'bud')
@@ -144,7 +176,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
     corner.pods.forEach((p, i) => {
       const g = grown.get(podKey(p))
       const spot = POD_AT[i]
-      if (g && spot) waterAt(spot.u, spot.v, g.holder.position)
+      if (g && spot) g.spot = spot
     })
     // Captions follow the newest facts.
     for (const p of corner.plants) {
@@ -158,6 +190,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
     if (!g) return
     g.holder.removeFromParent()
     g.mesh.dispose()
+    g.rings.dispose()
     grown.delete(key)
   }
 
@@ -227,8 +260,12 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
         if (!best || g.mesh.height > best.mesh.height) best = g
       }
       if (!best) return null
-      headOf(best, at)
-      return { x: at.x, y: at.y }
+      const on = best
+      return () => {
+        if (grown.get(on.key) !== on) return null
+        headOf(on, at)
+        return { x: at.x, y: at.y }
+      }
     },
     stroke(a, b) {
       if (calm) return
@@ -261,13 +298,31 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
         }
         // It grows up out of the water, so it scales from its root.
         g.holder.scale.set(1 + (g.pop - 1) * 0.35, Math.max(0.001, g.pop), 1)
+        waterAt(g.spot.u, g.spot.v, g.holder.position)
+        // Still water keeps the drawn ring; moving water makes its own.
+        g.mesh.base.visible = calm
+        g.rings.root.visible = !calm
         if (calm) {
           g.mesh.pose(0, 0)
+          g.mesh.wet(0)
           continue
         }
+        g.rings.root.position.copy(g.holder.position)
+        // Under the leaf, whose rim tips as far as this behind the water's plane.
+        g.rings.root.position.z -= 24
+        g.rings.root.scale.setScalar(Math.max(0.001, Math.min(1, g.pop)))
+        // The water stands where it stands now; the stem gives way a moment after.
+        const level = pad.flow(g.spot.u, g.spot.v, 0).rise
+        g.rings.root.position.y += level
+        g.mesh.wet(level + DIP)
+        const water = ride(pad.flow(g.spot.u, g.spot.v, g.late).current)
+        g.holder.position.x += water.x
+        g.holder.rotation.z = water.turn
         g.holder.getWorldPosition(at)
-        swayStep(g.sway, shared ? shared.at(at.x, t) : wind.at(at.x - pad.x, t), dt)
+        swayStep(g.sway, shared ? shared.at(at.x, t) : wind.at(at.x - pad.x, t), dt, 0, water.lean)
         g.mesh.pose(g.sway.bend, g.sway.head, g.sway.flip)
+        g.wake.step(dt, water.x, 0.5 * g.sway.bend * g.mesh.height)
+        g.rings.draw(g.wake.rings())
       }
     },
     gust(now, quiet) {

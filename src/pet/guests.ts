@@ -112,6 +112,8 @@ export interface VisitOptions {
   kind: GuestKind
   /** Where it settles: a plant's head for a flyer, the water beside the leaf for a swimmer, the leaf's rim for the snail. */
   at: Spot
+  /** That place now, when it moves: a flower sways, and what sits on it sways with it. */
+  follow?: () => Spot | null
   /** The screen's width, so a flyer can come in from off its edge. */
   width: number
   /** The pet's size, px (the guests are sized against the frog). */
@@ -189,6 +191,8 @@ export class Visit {
   step(dt: number): Phase {
     this.t += dt
     this.hidden = Math.max(0, this.hidden - dt)
+    const now = this.o.follow?.()
+    if (now) this.to = now
     const phase = this.phase
     this.place(this.where(phase), phase)
     return phase
@@ -270,8 +274,9 @@ export class Visit {
     for (const [p, m] of this.meshes) m.root.visible = phase !== 'gone' && p === pose
     this.root.position.set(at.x, at.y, 0)
     const vx = at.x - this.last.x
-    // Face the way it is going; when settled, keep facing the way it came.
-    if (Math.abs(vx) > 0.05) this.root.scale.x = Math.sign(vx) * FACING[this.kind]
+    // Face the way it is going; when settled, keep facing the way it came,
+    // whichever way its seat is being carried.
+    if (Math.abs(vx) > 0.05 && !(this.o.follow && phase === 'stay')) this.root.scale.x = Math.sign(vx) * FACING[this.kind]
     this.last = { ...at }
   }
 

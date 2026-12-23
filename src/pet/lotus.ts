@@ -258,9 +258,14 @@ export interface LotusPaints {
   /**
    * A material of the plant's own for its stem, with the bend in its vertex
    * shader. A stem has two paints, so this is two materials a plant: the
-   * program is shared (one cache key), only the two numbers differ.
+   * program is shared (one cache key), only the three numbers differ.
    */
-  bendable: (paint: Paint) => { material: THREE.MeshBasicMaterial; bend: { value: number }; height: { value: number } }
+  bendable: (paint: Paint) => {
+    material: THREE.MeshBasicMaterial
+    bend: { value: number }
+    height: { value: number }
+    foot: { value: number }
+  }
   /** Gives back what `bendable` made, when the plant goes. */
   release: (material: THREE.MeshBasicMaterial) => void
   setColors: (colors: PetColors) => void
@@ -297,18 +302,20 @@ export function lotusPaints(colors: PetColors): LotusPaints {
     bendable(paint) {
       const bend = { value: 0 }
       const height = { value: 1 }
+      const foot = { value: 0 }
       const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uBend = bend
         shader.uniforms.uHeight = height
+        shader.uniforms.uFoot = foot
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform float uBend;\nuniform float uHeight;')
+          .replace('#include <common>', '#include <common>\nuniform float uBend;\nuniform float uHeight;\nuniform float uFoot;')
           .replace('#include <begin_vertex>', BEND_GLSL)
       }
       material.customProgramCacheKey = () => 'lotus-bend'
       tint(paint, material)
       own.set(material, paint)
-      return { material, bend, height }
+      return { material, bend, height, foot }
     },
     release(material) {
       if (own.delete(material)) material.dispose()
@@ -331,8 +338,14 @@ export function lotusPaints(colors: PetColors): LotusPaints {
  * A stem bends from the root up, not about its root like a stick: the offset
  * at height y is ½·θ·y²/h, which leaves the base upright and the tip leaning
  * at exactly θ. The small drop keeps its length about right as it leans.
+ *
+ * Before that, its foot is put where the water is: the round end of the drawn
+ * stem slides to the waterline and nothing is left below it, so on rising
+ * water there is less stem to see and on falling water more. The head does not
+ * move.
  */
 const BEND_GLSL = `#include <begin_vertex>
+transformed.y = transformed.y < 0.01 ? transformed.y + uFoot : max(transformed.y, uFoot);
 float bendS = clamp(transformed.y / uHeight, 0.0, 1.0);
 transformed.x += 0.5 * uBend * uHeight * bendS * bendS;
 transformed.y -= 0.1667 * uBend * uBend * uHeight * bendS * bendS * bendS;`
@@ -385,6 +398,8 @@ export function piecesOf(mesh: LotusMesh, marks: number): Pieces {
 
 export interface LotusMesh {
   root: THREE.Group
+  /** The drawn ring on the water. Hidden where the water moves and has rings of its own (`wake.ts`). */
+  base: THREE.Group
   stem: THREE.Group
   /** Hangs from the top of the stem; rotate it to nod the flower. */
   head: THREE.Group
@@ -398,6 +413,8 @@ export interface LotusMesh {
    * over (0..1). This is `sway.ts`'s state, applied.
    */
   pose: (bend: number, head: number, flip?: number) => void
+  /** Where the water stands on the stem, px above its own level. */
+  wet: (level: number) => void
   dispose: () => void
 }
 
@@ -443,7 +460,7 @@ export function buildLotus(drawing: Drawing, paints: LotusPaints, px: number): L
   // about the same root and carries its pod along the same curve.
   const height = Math.max(1, -ay * px)
   const geometries: THREE.BufferGeometry[] = []
-  const bends: { bend: { value: number }; material: THREE.MeshBasicMaterial }[] = []
+  const bends: { bend: { value: number }; foot: { value: number }; material: THREE.MeshBasicMaterial }[] = []
   for (const { group, paint, xyz } of buckets.values()) {
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3))
@@ -461,6 +478,7 @@ export function buildLotus(drawing: Drawing, paints: LotusPaints, px: number): L
 
   return {
     root,
+    base,
     stem: stemGroup,
     head,
     px,
@@ -470,6 +488,9 @@ export function buildLotus(drawing: Drawing, paints: LotusPaints, px: number): L
       // The tip of the bent stem, from the same curve as the shader.
       head.position.set(rest.x + 0.5 * bend * height, rest.y - 0.1667 * bend * bend * height, rest.z)
       head.rotation.set(-flip * 0.8, 0, -(bend + tilt))
+    },
+    wet(level) {
+      for (const b of bends) b.foot.value = level
     },
     dispose() {
       for (const g of geometries) g.dispose()
