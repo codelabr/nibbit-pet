@@ -8,7 +8,7 @@ import type { Wind } from '../pet/wind'
 import { drawFarYear, drawFloats, FLOAT_MARKS, FORE, growClump } from './clumpArt'
 import { type Clump, clumpKey, clumpYear } from './data'
 import { SLANT, type Stroke } from './hand'
-import { type Band, placeIn, tiers } from './tiers'
+import { type Band, clearOfLeaf, placeIn, tiers } from './tiers'
 import { mix, type Season } from './weather'
 
 /**
@@ -17,12 +17,15 @@ import { mix, type Season } from './weather'
  * towards the water's colour by how far off it is.
  *
  * A clump keeps its key for ever (`clumpKey`), so a new pond — a sowing, a
- * frame of the rewind — only builds what is new and drops what has gone.
+ * frame of the rewind — only builds what is new and drops what has gone. The
+ * month's own clump is built again when it has grown.
  */
 
 /** Pixels per drawing unit for a clump in the near water. */
 export const CLUMP_PX = 1.45
 const GROW_S = 1.5
+/** Where on the way up a clump that has only grown a little starts: a swell, not a sprouting. */
+const SWELL = 0.3
 const MOVE_S = 2.8
 
 interface Live {
@@ -61,7 +64,8 @@ export interface Clumps {
   bands: () => Band[]
   /** The pond's clumps, laid out with `now` as this year. */
   set: (clumps: Clump[], now: number, opts?: { grow?: boolean; move?: boolean }) => void
-  layout: (width: number, horizon: number) => void
+  /** `leaf` is the home leaf's middle, from the left and from the horizon down: nothing grows over it. */
+  layout: (width: number, horizon: number, leaf: { x: number; y: number }) => void
   step: (dt: number, t: number, wind: Wind) => void
   /** A hand passing over the water: plants near x lean away from it. */
   brush: (x: number, y: number, vx: number) => void
@@ -88,6 +92,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
   const live = new Map<string, Live>()
   let width = 1
   let horizon = 1
+  let leaf = { x: -9999, y: 0 }
   let now = new Date().getFullYear()
   let all: Clump[] = []
   let bands: Band[] = []
@@ -112,11 +117,13 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
 
   function place(c: Clump, band: Band) {
     const p = placeIn(band, c.x, c.y, width)
-    return { x: p.x, y: horizon - p.y, s: p.scale }
+    // Only the frog's own choice is moved: a Tết seed grows where it was put.
+    const x = band.tier === 'near' && c.month ? clearOfLeaf(p, leaf, width) : p.x
+    return { x, y: horizon - p.y, s: p.scale }
   }
 
   function build(c: Clump, year: number): Live {
-    const parts = growClump(c.shape, { seeds: c.seeds, tet: c.tet !== undefined, season })
+    const parts = growClump(c.shape, { seeds: c.seeds, tet: c.tet !== undefined, season, grown: c.grown })
     const group = new THREE.Group()
     const floats = buildLotus(drawFloats(parts), paints, CLUMP_PX)
     floats.root.position.set(-floats.head.position.x, -floats.head.position.y, 0)
@@ -247,12 +254,17 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
         if (!band || band.tier === 'far') continue
         const key = clumpKey(c)
         wanted.add(key)
-        if (live.has(key)) continue
+        const was = live.get(key)
+        if (was && was.clump.seeds === c.seeds && was.clump.grown === c.grown) continue
         const l = build(c, y)
         const p = place(c, band)
         l.from = p
         l.to = p
-        if (opts.grow) l.grow = 0
+        if (was) {
+          Object.assign(l, { from: was.from, to: was.to, move: was.move, leaving: was.leaving })
+          drop(was)
+        }
+        if (opts.grow) l.grow = was ? SWELL : 0
         live.set(key, l)
         apply(l)
       }
@@ -263,7 +275,8 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
       if (opts.move && !calm) farDirty = true
       else rebuildFar()
     },
-    layout(w, hz) {
+    layout(w, hz, at) {
+      leaf = at
       width = w
       horizon = hz
       const years = all.map(clumpYear).filter((y): y is number => y !== null)

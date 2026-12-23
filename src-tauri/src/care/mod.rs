@@ -252,18 +252,12 @@ impl Care {
         self.garden.lock().unwrap().history()
     }
 
-    /// Sows the month's seeds, or the lunar new year's, at a spot in the band
-    /// (0..1 each way), or where the frog likes. False when there was nothing
-    /// to sow: the pond had already been asked.
-    pub fn pond_plant(&self, at: Option<(f32, f32)>, tet: bool) -> bool {
+    /// Sows the lunar new year's seed at a spot in the band (0..1 each way),
+    /// or where the frog likes. False when there was nothing to sow: the pond
+    /// had already been asked.
+    pub fn pond_plant_tet(&self, at: Option<(f32, f32)>) -> bool {
         let wall = self.clock.wall();
-        let mut g = self.garden.lock().unwrap();
-        let done = if tet {
-            g.plant_tet(at, wall)
-        } else {
-            g.plant(at, wall)
-        };
-        drop(g);
+        let done = self.garden.lock().unwrap().plant_tet(at, wall);
         self.mark_dirty();
         done
     }

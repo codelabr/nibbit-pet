@@ -4,7 +4,6 @@ import { type Job, jobsOf, Queue, type Snapshot } from './queue.ts'
 
 const away: Snapshot = {
   pond: {
-    pendingPlant: { month: '2027-12', seeds: 4 },
     pendingTet: 2028,
     guests: [{ id: 9, kind: 'fish', seen: false }],
   },
@@ -18,11 +17,11 @@ const away: Snapshot = {
 test('after a month away: every job, in the fixed order', () => {
   assert.deepEqual(
     jobsOf(away).map((j) => j.kind),
-    ['rewind', 'recede', 'say', 'sow', 'envelope', 'heron', 'guests'],
+    ['rewind', 'recede', 'say', 'envelope', 'heron', 'guests'],
   )
-  const quiet: Snapshot = { pond: { pendingPlant: null, pendingTet: null, guests: [] }, today: '2027-06-01', newGuests: [] }
+  const quiet: Snapshot = { pond: { pendingTet: null, guests: [] }, today: '2027-06-01', newGuests: [] }
   assert.deepEqual(jobsOf(quiet), [])
-  assert.deepEqual(jobsOf({ ...quiet, pond: { ...quiet.pond, pendingPlant: { month: '2027-05', seeds: 2 } } }).map((j) => j.kind), ['sow'])
+  assert.deepEqual(jobsOf({ ...quiet, pond: { ...quiet.pond, pendingTet: 2028 } }).map((j) => j.kind), ['envelope'])
 })
 
 test('one at a time: the next starts on done, and Esc skips only the running one', () => {
@@ -45,7 +44,7 @@ test('one at a time: the next starts on done, and Esc skips only the running one
   assert.deepEqual(ran, ['rewind', 'recede'])
   dones[1]()
   assert.equal(q.current?.kind, 'say')
-  for (let i = 2; i < 7; i += 1) dones[i]()
+  for (let i = 2; i < 6; i += 1) dones[i]()
   assert.ok(q.finished)
   assert.equal(q.skip(), false)
 })
@@ -57,6 +56,6 @@ test('a job that is over at once does not stall the queue', () => {
     done()
   })
   q.start()
-  assert.equal(ran.length, 7)
+  assert.equal(ran.length, 6)
   assert.ok(q.finished)
 })

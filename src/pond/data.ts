@@ -14,6 +14,8 @@ export interface Clump {
   x: number
   y: number
   shape: number
+  /** 0..1 of the way up, on the month still going on (`clumpsOf`); a whole clump without it. */
+  grown?: number
 }
 
 export interface BankItem {
@@ -52,8 +54,9 @@ export interface Pond {
   breaks: number
   plants: Plant[]
   pods: Pod[]
+  /** The month going on: its breaks are how far its clump has grown. */
+  pouch: { month: string; seeds: number; breaks: number }
   clumps: Clump[]
-  pendingPlant: { month: string; seeds: number } | null
   pendingTet: number | null
   heronBack: number
   bank: BankItem[]
@@ -91,6 +94,18 @@ export function cornerOf(p: Pond): Corner {
     })),
     pods: [...p.pods].sort((a, b) => (a.at === b.at ? b.id - a.id : a.at < b.at ? 1 : -1)).slice(0, CORNER_PODS),
   }
+}
+
+/** Breaks to about two thirds grown. Four a day fills a clump out in its month, and every break still shows. */
+const GROW_BREAKS = 20
+
+/**
+ * The pond's clumps as they stand that day: the month still going on has one
+ * coming up a little with every break, faster at first, and it is whole when
+ * the month is over however few there were.
+ */
+export function clumpsOf(p: Pond): Clump[] {
+  return p.clumps.map((c) => (c.month && c.month === p.pouch.month ? { ...c, grown: 1 - Math.exp(-p.pouch.breaks / GROW_BREAKS) } : c))
 }
 
 /** The year a clump belongs to: its month's, or its lunar new year's. */

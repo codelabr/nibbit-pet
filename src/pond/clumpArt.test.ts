@@ -66,3 +66,23 @@ test('the season decides what flowers, and the leaves merge into one drawing', a
   const one = drawFloats(parts)
   assert.equal(one.marks.length, floats.reduce((n, p) => n + p.drawing.marks.length, 0))
 })
+
+test('a growing clump is the finished one coming up: a leaf at the first break, nothing ever smaller or gone', () => {
+  for (let shape = 1; shape < 40; shape += 1) {
+    let was = new Map<string, number>()
+    let seeds = 0
+    for (let breaks = 1; breaks <= 120; breaks += 1) {
+      // A seed pod every dozen breaks: more leaves, and the rest left alone.
+      if (breaks % 12 === 0) seeds += 1
+      const parts = growClump(shape, { seeds, grown: 1 - Math.exp(-breaks / 20), season: 'winter' })
+      if (breaks === 1) assert.ok(parts.length >= 1 && parts.every((p) => p.kind === 'float'))
+      assert.ok(parts.every((p) => p.kind !== 'pod'), 'no pod before the month is over')
+      const now = new Map(parts.map((p) => [`${p.kind} ${p.x.toFixed(3)}`, p.leaf ? p.leaf.rx : p.scale]))
+      for (const [k, size] of was) assert.ok((now.get(k) ?? 0) >= size - 1e-9, `shape ${shape}, break ${breaks}: ${k}`)
+      was = now
+    }
+    // The same places as the whole clump.
+    const whole = new Set(growClump(shape, { seeds, season: 'winter' }).map((p) => p.x.toFixed(3)))
+    for (const k of was.keys()) assert.ok(whole.has(k.split(' ')[1]))
+  }
+})

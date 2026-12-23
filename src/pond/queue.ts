@@ -1,17 +1,16 @@
 /**
  * What is waiting when the pond opens (architecture §10, "Một hàng việc khi
  * mở ao"), played one at a time in a fixed order: the year's rewind, the old
- * year receding to the far bank, the closing line, the month's seeds, the
+ * year receding to the far bank, the closing line, the
  * lunar new year's envelope, the heron's lap, the new guests. Somebody back
  * after a month away gets each in turn, never two on top of each other.
  *
  * A job starts when the one before calls `done()`. Esc skips the job that is
- * running, not the queue: skipping the rewind still lets them sow the seeds.
+ * running, not the queue: skipping the rewind still lets them open the envelope.
  */
 
 export interface Snapshot {
   pond: {
-    pendingPlant: { month: string; seeds: number } | null
     pendingTet: number | null
     guests: { id: number; kind: string; seen: boolean }[]
   }
@@ -26,7 +25,6 @@ export type Job =
   | { kind: 'rewind'; year: number; from: string; to: string }
   | { kind: 'recede'; year: number }
   | { kind: 'say'; key: 'newyear.end' }
-  | { kind: 'sow'; month: string; seeds: number }
   | { kind: 'envelope'; year: number }
   | { kind: 'heron'; years: number }
   | { kind: 'guests'; ids: number[] }
@@ -36,7 +34,6 @@ export function jobsOf(s: Snapshot): Job[] {
   if (s.rewind) jobs.push({ kind: 'rewind', ...s.rewind })
   if (s.recede !== undefined) jobs.push({ kind: 'recede', year: s.recede })
   if (s.rewind || s.recede !== undefined) jobs.push({ kind: 'say', key: 'newyear.end' })
-  if (s.pond.pendingPlant) jobs.push({ kind: 'sow', ...s.pond.pendingPlant })
   if (s.pond.pendingTet !== null && s.pond.pendingTet !== undefined) jobs.push({ kind: 'envelope', year: s.pond.pendingTet })
   if (s.heronBack !== undefined) jobs.push({ kind: 'heron', years: s.heronBack })
   if (s.newGuests.length) jobs.push({ kind: 'guests', ids: s.newGuests })

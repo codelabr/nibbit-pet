@@ -1,5 +1,5 @@
 /**
- * A pond to look at outside the app: `pond.html?years=6&jobs=sow,tet,rewind,guests`
+ * A pond to look at outside the app: `pond.html?years=6&jobs=tet,rewind,guests`
  * in a browser, where there is no Rust to ask. Built the way the real one
  * grows — a clump a month, a bank item a month, a guest most weeks — so the
  * page meets the shapes it will meet in the app, and the performance check
@@ -19,14 +19,14 @@ const pad2 = (n: number) => String(n).padStart(2, '0')
 export interface Sample {
   snapshot: () => Snapshot
   history: () => Frame[]
-  plant: (x: number | null, y: number | null, tet: boolean) => boolean
+  plantTet: (x: number | null, y: number | null) => boolean
   seen: (ids: number[]) => void
   done: (what: 'rewind' | 'recede' | 'heron') => void
-  /** A break: every plant by the leaf up a stage, a new one in a free place. */
+  /** A break: every plant by the leaf up a stage, and the month's clump a little. */
   grow: () => void
 }
 
-export function samplePond(years: number, jobs: string[], today = new Date()): Sample {
+export function samplePond(years: number, jobs: string[], today = new Date(), inMonth = today.getDate() * 4, shape = 0): Sample {
   const r = dice(years * 131 + 7)
   const now = today.getFullYear()
   const month = today.getMonth() + 1
@@ -39,14 +39,15 @@ export function samplePond(years: number, jobs: string[], today = new Date()): S
   let pods: Pod[] = []
   let id = 1
   let breaks = 0
+  let pouch = { month: '', seeds: 0, breaks: 0 }
   const pond = (): Pond => ({
     seed: 77,
     born: `${first}-01-04`,
     breaks,
     plants: plants.map((p) => ({ ...p, log: [...p.log] })),
     pods: pods.map((p) => ({ ...p })),
+    pouch: { ...pouch },
     clumps: clumps.map((c) => ({ ...c })),
-    pendingPlant: null,
     pendingTet: null,
     heronBack: 0,
     bank: bank.map((b) => ({ ...b, grown: [...b.grown] })),
@@ -94,12 +95,10 @@ export function samplePond(years: number, jobs: string[], today = new Date()): S
     { id: 9003, slot: 2, stage: 1, born: `${iso}T11:35:00`, log: [[`${iso}T11:35:00`, 1]] },
   ]
   pods = years ? [{ id: 9000, at: `${iso}T08:00:00`, seeds: 2 }] : []
+  // The month going on, `breaks=` into it: four a day unless the page is told.
+  pouch = { month: iso.slice(0, 7), seeds: Math.floor(inMonth / 12), breaks: inMonth }
+  if (inMonth) clumps.push({ month: pouch.month, seeds: pouch.seeds, x: 0.34, y: 0.6, shape: 20261223 + shape })
   const state = pond()
-  if (jobs.includes('sow')) {
-    const m = month === 1 ? `${now - 1}-12` : `${now}-${pad2(month - 1)}`
-    state.pendingPlant = { month: m, seeds: 5 }
-    state.clumps = state.clumps.filter((c) => c.month !== m)
-  }
   if (jobs.includes('tet')) state.pendingTet = now
   const fresh: number[] = []
   if (jobs.includes('guests')) {
@@ -121,16 +120,10 @@ export function samplePond(years: number, jobs: string[], today = new Date()): S
       newGuests: fresh.filter((g) => !state.guests.find((x) => x.id === g)?.seen),
     }),
     history: () => frames,
-    plant(x, y, tet) {
-      if (tet) {
-        if (state.pendingTet === null) return false
-        state.clumps.push({ tet: state.pendingTet, seeds: 1, x: x ?? 0.5, y: y ?? 0.5, shape: Math.floor(r() * 1e9) })
-        state.pendingTet = null
-        return true
-      }
-      if (!state.pendingPlant) return false
-      state.clumps.push({ month: state.pendingPlant.month, seeds: state.pendingPlant.seeds, x: x ?? 0.5, y: y ?? 0.5, shape: Math.floor(r() * 1e9) })
-      state.pendingPlant = null
+    plantTet(x, y) {
+      if (state.pendingTet === null) return false
+      state.clumps.push({ tet: state.pendingTet, seeds: 1, x: x ?? 0.5, y: y ?? 0.5, shape: Math.floor(r() * 1e9) })
+      state.pendingTet = null
       return true
     },
     seen(ids) {
@@ -141,6 +134,7 @@ export function samplePond(years: number, jobs: string[], today = new Date()): S
     },
     grow() {
       for (const p of state.plants) p.stage = Math.min(4, p.stage + 1)
+      state.pouch.breaks += 1
     },
   }
 }

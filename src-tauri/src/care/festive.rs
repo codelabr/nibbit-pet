@@ -152,8 +152,6 @@ pub struct Opening {
     pub heron_back: Option<u32>,
     /// The red envelope to open: the lunar year of its seed.
     pub envelope: Option<i32>,
-    /// A month's seeds waiting to be sown.
-    pub sow: Option<String>,
 }
 
 /// `zone`: the envelope is only opened while the festival is on here; one
@@ -183,7 +181,6 @@ pub fn opening(
         recede,
         heron_back: p.heron_back_due(today),
         envelope: p.pending_tet.filter(|y| tet_year(today, zone) == Some(*y)),
-        sow: p.pending_plant.as_ref().map(|s| s.month.clone()),
     }
 }
 
@@ -291,11 +288,9 @@ mod tests {
             None,
             "no clump, nothing to recede"
         );
-        p.pending_plant = Some(crate::care::pond::Pending {
-            month: "2026-11".into(),
-            seeds: 4,
-        });
-        let c = p.sow(None).unwrap();
+        p.pouch.month = "2026-11".into();
+        p.pouch.breaks = 4;
+        let c = p.month_clump().unwrap();
         apply(&mut p, ymd(2026, 12, 2), &[c]);
         assert_eq!(opening(&p, ymd(2027, 3, 1), None, true).recede, Some(2026));
         apply(&mut p, ymd(2027, 3, 1), &[Change::Receded { year: 2026 }]);

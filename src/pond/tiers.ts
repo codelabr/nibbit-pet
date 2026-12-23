@@ -116,6 +116,27 @@ export function placeIn(b: Band, x: number, y: number, width: number): { x: numb
   }
 }
 
+/** Room for the home leaf with the lotus round it, and half a clump beside that. */
+const LEAF_WIDE = 210
+/** A clump this far behind the leaf, or in front of it, is not in its way: px down the screen. */
+const LEAF_BEHIND = 170
+const LEAF_FRONT = 120
+
+/**
+ * A clump the frog sowed, moved along the water off the home leaf. Rust picks
+ * the spot and cannot know where the leaf is: that is wherever it was dragged
+ * to on the desktop. To the nearer side, unless that side has no water left.
+ */
+export function clearOfLeaf(p: { x: number; y: number }, leaf: { x: number; y: number }, width: number): number {
+  const down = p.y - leaf.y
+  if (Math.abs(p.x - leaf.x) >= LEAF_WIDE || down < -LEAF_BEHIND || down > LEAF_FRONT) return p.x
+  const left = leaf.x - LEAF_WIDE
+  const right = leaf.x + LEAF_WIDE
+  const fits = (x: number) => x > 60 && x < width - 60
+  const [near, far] = p.x < leaf.x ? [left, right] : [right, left]
+  return fits(near) ? near : fits(far) ? far : p.x
+}
+
 // ── Leaf Hop's depth (architecture §9, "Xa gần trong Nhảy lá") ──
 
 /** How fast things shrink with depth: scale 1 / (1 + PERSPECTIVE·(z − camZ)). */

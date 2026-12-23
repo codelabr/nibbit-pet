@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bandAt, FAR_SCALE, MID_SCALE, MIN_BAND, placeIn, tiers } from './tiers.ts'
+import { clearOfLeaf, bandAt, FAR_SCALE, MID_SCALE, MIN_BAND, placeIn, tiers } from './tiers.ts'
 
 // 1366x768 with the horizon at 30%: the water is the rest.
 const WATER = 768 * 0.7
@@ -68,4 +68,15 @@ test('a point finds its band, and a clump stands inside it', () => {
     assert.ok(placeIn(b, 0, 0, 1366).x > 0 && placeIn(b, 1, 0, 1366).x < 1366)
   }
   assert.equal(bandAt(bands, -1), null)
+})
+
+test('a clump the frog sowed keeps off the home leaf, wherever the leaf was left', () => {
+  const leaf = { x: 1060, y: 420 }
+  assert.equal(clearOfLeaf({ x: 1000, y: 430 }, leaf, 1536), 850)
+  assert.equal(clearOfLeaf({ x: 1100, y: 430 }, leaf, 1536), 1270)
+  // No water to the right: over to the left.
+  assert.equal(clearOfLeaf({ x: 1480, y: 430 }, { x: 1440, y: 420 }, 1536), 1230)
+  // Already clear, across or behind.
+  assert.equal(clearOfLeaf({ x: 700, y: 430 }, leaf, 1536), 700)
+  assert.equal(clearOfLeaf({ x: 1060, y: 200 }, leaf, 1536), 1060)
 })

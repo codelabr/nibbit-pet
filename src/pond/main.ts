@@ -15,7 +15,7 @@ import { createBackdrop } from './backdrop'
 import { createBank } from './bank'
 import { bridge, type HopStatus } from './bridge'
 import { createClumps } from './clumps'
-import { type Clump, cornerOf, type Frame, monthName, type Pond, shownGuests, type Snapshot } from './data'
+import { type Clump, clumpsOf, cornerOf, type Frame, monthName, type Pond, shownGuests, type Snapshot } from './data'
 import { createHome } from './home'
 import { CURIOUS_S, Hand } from './hand'
 import { createGame } from './hopview'
@@ -111,8 +111,7 @@ async function main() {
   clumps.setSeason(seasonOf(clock(), hemi))
   const wind = new Wind({ seed: snap.pond.seed, kind: weather.wind, dir: weather.dir, mode: 'pond', span: [0, 1], reduced: calm })
   // The lotus by the home leaf: the corner's own garden round the same leaf, so
-  // a flower on the desktop is here too, and not only once its month's seeds
-  // are sown. Before the first month is out it is all the lotus there is.
+  // a flower on the desktop is here too.
   const garden = createGarden(home.pad, paints, calm, snap.pond.seed, wind)
   let corner = await b.corner().catch(() => cornerOf(snap.pond))
   garden.set(corner)
@@ -124,7 +123,14 @@ async function main() {
       console.warn('[pond] corner:', cause)
     }
   }
-  b.onGrown(() => void refreshCorner())
+  b.onGrown(() => {
+    void refreshCorner()
+    // The month's clump takes the same break, before their eyes.
+    void b.snapshot().then((s) => {
+      snap = s
+      if (!playing) clumps.set(clumpsOf(snap.pond), layoutYear, { grow: true })
+    }, (cause) => console.warn('[pond] grown:', cause))
+  })
   /** The plant or pod under a point, and where its caption points: x, and the top of its box in world px. */
   function gardenHit(at: { x: number; y: number }): { item: Caption; x: number; y: number } | null {
     const top = height - GROUND_PX
@@ -178,7 +184,7 @@ async function main() {
   let layoutYear = snap.recede !== undefined ? snap.recede : thisYear
 
   function show(pond: Pond, year: number, opts: { grow?: boolean; move?: boolean } = {}) {
-    clumps.set(pond.clumps, year, opts)
+    clumps.set(clumpsOf(pond), year, opts)
     bank.set(pond.bank, { grow: opts.grow })
     life.set(shownGuests(pond.guests.filter((g) => g.seen || !snap.newGuests.includes(g.id))))
   }
@@ -194,10 +200,10 @@ async function main() {
     camera.bottom = -GROUND_PX
     camera.updateProjectionMatrix()
     backdrop.layout(width, height - GROUND_PX, horizon)
-    clumps.layout(width, horizon)
+    home.layout(width, height)
+    clumps.layout(width, horizon, { x: home.pad.x, y: horizon - home.pad.surfaceY() })
     bank.layout(width, horizon)
     life.layout(width, horizon)
-    home.layout(width, height)
     mouth.layout(width, horizon)
     skipper.layout(width)
     game.layout(width, height - GROUND_PX, horizon)
@@ -284,7 +290,7 @@ async function main() {
     const p = playing
     p.i = Math.max(0, Math.min(p.frames.length - 1, i))
     const f = p.frames[p.i]
-    clumps.set(f.pond.clumps, frameYear(f), { grow: true })
+    clumps.set(clumpsOf(f.pond), frameYear(f), { grow: true })
     bank.set(f.pond.bank, { grow: true })
     life.set(shownGuests(f.pond.guests))
     garden.set(cornerOf(f.pond))
@@ -343,8 +349,8 @@ async function main() {
   })
 
   // ── What is waiting ──
-  let mode: 'look' | 'sow' | 'tet' = 'look'
-  /** The year the seeds being sown belong to: their band is where they go. */
+  let mode: 'look' | 'tet' = 'look'
+  /** The year the seed being sown belongs to: its band is where it goes. */
   let sowYear = thisYear
   let onPlant: ((at: { x: number; y: number }) => void) | null = null
   const wait = (ms: number) => {
@@ -380,14 +386,12 @@ async function main() {
         void w.p.then(done)
         return w.cancel
       }
-      case 'sow':
       case 'envelope': {
-        const tet = job.kind === 'envelope'
-        mode = tet ? 'tet' : 'sow'
-        sowYear = job.kind === 'sow' ? Number(job.month.slice(0, 4)) || thisYear : job.year
+        mode = 'tet'
+        sowYear = job.year
         document.getElementById('pond')!.classList.add('is-sowing')
-        if (tet) home.holdEnvelope(true)
-        speak(tet ? say('tet.seed') : say('pond.seeds', { month: monthName(job.kind === 'sow' ? job.month : '', lang) }))
+        home.holdEnvelope(true)
+        speak(say('tet.seed'))
         // The question stays up until it is answered: faded, it leaves a quiet
         // pond and nothing saying a click is wanted.
         bubble.hold(true)
@@ -400,10 +404,10 @@ async function main() {
         }
         onPlant = (at) => {
           end()
-          void b.plant(at, tet).then(async (ok) => {
+          void b.plantTet(at).then(async (ok) => {
             if (ok) {
               snap = await b.snapshot()
-              clumps.set(snap.pond.clumps, layoutYear, { grow: true })
+              clumps.set(clumpsOf(snap.pond), layoutYear, { grow: true })
             }
             done()
           })
@@ -625,7 +629,9 @@ async function main() {
 
   function clumpCaption(c: Clump): string | null {
     if (c.tet !== undefined) return say('hover.clump.tet', { year: c.tet })
-    if (!c.month) return null
+    // One still coming up, or from a month too short to gather a seed, has no
+    // number of seeds to speak of.
+    if (!c.month || c.grown !== undefined || !c.seeds) return null
     return say('hover.clump', { seeds: c.seeds, month: monthName(c.month, lang) })
   }
 

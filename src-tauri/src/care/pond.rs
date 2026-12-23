@@ -142,18 +142,12 @@ pub struct Pouch {
     pub breaks: u32,
 }
 
-/// Seeds waiting to be sown: a month's, or a lunar new year's.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Pending {
-    pub month: String,
-    pub seeds: u32,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Clump {
-    /// The month it holds the seeds of; None for a lunar new year's clump.
+    /// The month it grew in; None for a lunar new year's clump. The month
+    /// still going on is the pouch's, and how far its clump has grown is the
+    /// pouch's count of breaks: nothing here says it twice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub month: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -220,7 +214,6 @@ pub struct Pond {
     pub pods: Vec<Pod>,
     pub pouch: Pouch,
     pub clumps: Vec<Clump>,
-    pub pending_plant: Option<Pending>,
     pub new_year: NewYear,
     pub heron_back: i32,
     pub tet: Tet,
@@ -267,11 +260,7 @@ pub enum Change {
     Pouch {
         month: String,
     },
-    PendingPlant {
-        month: String,
-        seeds: u32,
-    },
-    /// A clump sown: the pending month's, or a lunar new year's.
+    /// A clump sown: the month's, at its first break, or a lunar new year's.
     Sow {
         clump: Clump,
     },
@@ -364,7 +353,6 @@ impl Pond {
                 breaks: 0,
             },
             clumps: Vec::new(),
-            pending_plant: None,
             new_year: NewYear::default(),
             heron_back: 0,
             tet: Tet::default(),
@@ -434,6 +422,15 @@ impl Pond {
                     seeds: *seeds,
                 });
                 self.pouch.seeds += u32::from(*seeds);
+                // Into the month's own clump, which has more leaves for it.
+                let month = &self.pouch.month;
+                if let Some(c) = self
+                    .clumps
+                    .iter_mut()
+                    .find(|c| c.month.as_ref() == Some(month))
+                {
+                    c.seeds += u32::from(*seeds);
+                }
                 self.next_id = self.next_id.max(pod + 1);
             }
             Change::Pouch { month } => {
@@ -443,20 +440,7 @@ impl Pond {
                     breaks: 0,
                 };
             }
-            Change::PendingPlant { month, seeds } => {
-                self.pending_plant = Some(Pending {
-                    month: month.clone(),
-                    seeds: *seeds,
-                });
-            }
-            Change::Sow { clump } => {
-                if clump.month.is_some()
-                    && clump.month == self.pending_plant.as_ref().map(|p| p.month.clone())
-                {
-                    self.pending_plant = None;
-                }
-                self.clumps.push(clump.clone());
-            }
+            Change::Sow { clump } => self.clumps.push(clump.clone()),
             Change::BankAdd { kind, month } => self.bank.push(Bank {
                 kind: *kind,
                 month: month.clone(),
@@ -528,6 +512,9 @@ impl Pond {
             take(&mut p, &mut out, c);
         }
         take(&mut p, &mut out, Change::Break { prompted, minutes });
+        if let Some(c) = p.month_clump() {
+            take(&mut p, &mut out, c);
+        }
         // The break's own dice: the Nth break always rolls the same.
         let mut rng = p.dice(0, u64::from(p.breaks));
         for _ in 0..if prompted { 1 } else { 2 } {
@@ -653,28 +640,29 @@ impl Pond {
         (years >= 2 && today == birthday && self.heron_back < today.year()).then_some(years as u32)
     }
 
-    /// The first time anything runs in a new month: last month's seeds wait to
-    /// be sown, and a month with a break adds to the bank, or grows it.
+    /// The month's clump, sown by the frog at the month's first break and
+    /// growing with every one after (23/12/2026: it used to be sown whole once
+    /// the month was over, which left a new pond empty for its first month).
+    /// None once it is there. A month that had breaks before the pond knew
+    /// this rule gets its clump the next time anybody asks.
+    pub fn month_clump(&self) -> Option<Change> {
+        let month = &self.pouch.month;
+        let there = self.clumps.iter().any(|c| c.month.as_ref() == Some(month));
+        (self.pouch.breaks > 0 && !there).then(|| Change::Sow {
+            clump: self.place(Some(month.clone()), None, self.pouch.seeds, None),
+        })
+    }
+
+    /// The first time anything runs in a new month: the old month's clump is
+    /// done growing, and a month with a break adds to the bank, or grows it.
     /// Nothing for a month that is not new, including a clock put back.
     pub fn new_month(&self, today: NaiveDate) -> Vec<Change> {
         let month = month_of(today);
         if month <= self.pouch.month {
             return Vec::new();
         }
-        let mut out = Vec::new();
-        // Seeds nobody came to sow: the frog sows them, where it likes.
-        if let Some(pending) = &self.pending_plant {
-            out.push(Change::Sow {
-                clump: self.place(Some(pending.month.clone()), None, pending.seeds, None),
-            });
-        }
+        let mut out: Vec<Change> = self.month_clump().into_iter().collect();
         let old = &self.pouch;
-        if old.seeds > 0 {
-            out.push(Change::PendingPlant {
-                month: old.month.clone(),
-                seeds: old.seeds,
-            });
-        }
         if old.breaks > 0 {
             out.extend(self.bank_step(&old.month));
         }
@@ -701,16 +689,8 @@ impl Pond {
             })
     }
 
-    /// Sows the waiting month's clump at (x, y) in its year's band, or where
+    /// Sows a lunar new year's clump at (x, y) in its year's band, or where
     /// the frog likes if `at` is None.
-    pub fn sow(&self, at: Option<(f32, f32)>) -> Option<Change> {
-        let pending = self.pending_plant.as_ref()?;
-        Some(Change::Sow {
-            clump: self.place(Some(pending.month.clone()), None, pending.seeds, at),
-        })
-    }
-
-    /// Sows a lunar new year's clump.
     pub fn sow_tet(&self, year: i32, at: Option<(f32, f32)>) -> Change {
         Change::Sow {
             clump: self.place(None, Some(year), 0, at),

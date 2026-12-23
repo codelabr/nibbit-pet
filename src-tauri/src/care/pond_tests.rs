@@ -138,9 +138,6 @@ fn never_more_than_three_plants_and_no_seed_lost() {
         t += chrono::TimeDelta::minutes(30 + i64::from(rng.below(300)));
         let c = w.pond.new_month(t.date());
         w.take(t, c);
-        if let Some(c) = w.pond.sow(None) {
-            w.take(t, vec![c]);
-        }
         w.brk(t, rng.chance(1, 3));
         let p = &w.pond;
         assert!(p.plants.len() <= SLOTS);
@@ -154,12 +151,7 @@ fn never_more_than_three_plants_and_no_seed_lost() {
     assert_eq!(p.breaks, 400);
     let shed: u32 = p.pods.iter().map(|p| u32::from(p.seeds)).sum();
     let sown: u32 = p.clumps.iter().map(|c| c.seeds).sum();
-    let waiting = p.pending_plant.as_ref().map_or(0, |p| p.seeds);
-    assert_eq!(
-        shed,
-        sown + waiting + p.pouch.seeds,
-        "every seed is somewhere"
-    );
+    assert_eq!(shed, sown, "every seed is in some month's clump");
     assert!(p
         .pods
         .iter()
@@ -190,9 +182,6 @@ fn replaying_the_log_gives_the_pond_back() {
         let t = at(2027, m + 1, 1, 9, 0);
         let c = w.pond.new_month(t.date());
         w.take(t, c);
-        if let Some(c) = w.pond.sow(Some((0.3, 0.6))) {
-            w.take(t, vec![c]);
-        }
         let days: Vec<DayLine> = (1..=28)
             .map(|d| line(ymd(2027, m, d), 5, 2, 20, 1, 0b111_1000_0000))
             .collect();
@@ -315,13 +304,8 @@ fn a_machine_off_for_the_first_week_of_a_month_still_gets_one_clump() {
     let jan_seeds = w.pond.pouch.seeds;
     assert!(jan_seeds > 0);
     // Off from the 29th to the 8th: the first break back opens February.
-    let c = w.brk(at(2027, 2, 8, 10, 0), true);
-    assert!(c
-        .iter()
-        .any(|c| matches!(c, Change::PendingPlant { month, .. } if month == "2027-01")));
-    assert_eq!(w.pond.pending_plant.as_ref().unwrap().seeds, jan_seeds);
-    // The pond is not opened all month: March's first break sows January for
-    // the frog, then holds February's.
+    w.brk(at(2027, 2, 8, 10, 0), true);
+    assert_eq!(w.pond.clumps[0].seeds, jan_seeds, "January is done growing");
     month_of_breaks(&mut w, 2027, 2);
     w.brk(at(2027, 3, 1, 10, 0), true);
     let months: Vec<&str> = w
@@ -330,8 +314,7 @@ fn a_machine_off_for_the_first_week_of_a_month_still_gets_one_clump() {
         .iter()
         .filter_map(|c| c.month.as_deref())
         .collect();
-    assert_eq!(months, vec!["2027-01"]);
-    assert_eq!(w.pond.pending_plant.as_ref().unwrap().month, "2027-02");
+    assert_eq!(months, vec!["2027-01", "2027-02", "2027-03"]);
     assert_eq!(
         w.pond.bank.iter().map(|b| b.kind).collect::<Vec<_>>(),
         vec![BankKind::Reeds, BankKind::Stone]
@@ -349,7 +332,50 @@ fn a_month_with_no_break_leaves_no_gap() {
         1,
         "February had no break: nothing for it"
     );
-    assert_eq!(w.pond.pending_plant.as_ref().unwrap().month, "2027-01");
+    let months: Vec<_> = w.pond.clumps.iter().map(|c| c.month.as_deref()).collect();
+    assert_eq!(months, vec![Some("2027-01"), Some("2027-03")]);
+}
+
+#[test]
+fn the_months_first_break_sows_its_clump_and_the_rest_only_grow_it() {
+    let mut w = World::new(6, ymd(2026, 12, 23));
+    assert_eq!(w.pond.month_clump(), None, "no break, no clump");
+    w.brk(at(2026, 12, 23, 10, 0), true);
+    let first = w.pond.clumps.clone();
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].month.as_deref(), Some("2026-12"));
+    for d in 24..=31 {
+        w.brk(at(2026, 12, d, 10, 0), false);
+        w.brk(at(2026, 12, d, 15, 0), false);
+    }
+    // The same clump in the same place; only its seeds have changed.
+    let c = &w.pond.clumps[0];
+    assert_eq!(w.pond.clumps.len(), 1);
+    assert_eq!(
+        (c.x, c.y, c.shape),
+        (first[0].x, first[0].y, first[0].shape)
+    );
+    assert_eq!(c.seeds, w.pond.pouch.seeds);
+    assert!(c.seeds > 0);
+}
+
+#[test]
+fn a_month_begun_before_the_rule_gets_its_clump_with_the_seeds_it_has() {
+    // The way a pond from before 23/12/2026 is: breaks and seeds, no clump.
+    let mut w = World::new(6, ymd(2026, 12, 22));
+    month_of_breaks(&mut w, 2026, 12);
+    w.pond.clumps.clear();
+    let seeds = w.pond.pouch.seeds;
+    let Some(Change::Sow { clump }) = w.pond.month_clump() else {
+        panic!("a clump is owed")
+    };
+    assert_eq!(
+        (clump.month.as_deref(), clump.seeds),
+        (Some("2026-12"), seeds)
+    );
+    // Or at the turn of the month, if nobody asked before then.
+    let c = w.pond.new_month(ymd(2027, 1, 1));
+    assert!(matches!(&c[0], Change::Sow { clump } if clump.month.as_deref() == Some("2026-12")));
 }
 
 #[test]
@@ -428,11 +454,9 @@ fn ids_are_never_reused() {
 fn the_frog_sows_somewhere_inside_the_band_and_away_from_the_rest() {
     let mut p = Pond::new(3, ymd(2027, 1, 4));
     for m in 1..=12 {
-        p.pending_plant = Some(Pending {
-            month: format!("2027-{m:02}"),
-            seeds: 5,
-        });
-        let c = p.sow(None).unwrap();
+        p.pouch.month = format!("2027-{m:02}");
+        p.pouch.breaks = 5;
+        let c = p.month_clump().unwrap();
         p.apply(at(2027, 12, 31, 9, 0), &c);
     }
     assert_eq!(p.clumps.len(), 12);
@@ -451,11 +475,7 @@ fn the_frog_sows_somewhere_inside_the_band_and_away_from_the_rest() {
         .fold(f32::MAX, f32::min);
     assert!(closest > 0.08, "two clumps on top of each other: {closest}");
     // Sown where the person clicked, kept inside the band.
-    p.pending_plant = Some(Pending {
-        month: "2028-01".into(),
-        seeds: 1,
-    });
-    let Some(Change::Sow { clump }) = p.sow(Some((1.4, 0.25))) else {
+    let Change::Sow { clump } = p.sow_tet(2028, Some((1.4, 0.25))) else {
         panic!()
     };
     assert_eq!((clump.x, clump.y), (1.0, 0.25));

@@ -291,6 +291,10 @@ impl Garden {
             for c in &changes {
                 ahead.apply(wall, c);
             }
+            if let Some(c) = ahead.month_clump() {
+                ahead.apply(wall, &c);
+                changes.push(c);
+            }
             changes.extend(ahead.new_weeks(today, &book));
             self.store.record(wall, changes);
             self.rolled = Some(today);
@@ -310,8 +314,8 @@ impl Garden {
 
     /// What the big pond opens with (architecture §10, "Sự kiện và lệnh"): the
     /// pond as it is, and the jobs waiting for it in the order the queue plays
-    /// them — the year's rewind, the old year receding, the heron, the month's
-    /// seeds, the envelope, the new guests.
+    /// them — the year's rewind, the old year receding, the envelope, the
+    /// heron, the new guests.
     pub fn snapshot(&self, today: NaiveDate) -> Snapshot {
         let pond = &self.store.pond;
         let year = today.year();
@@ -377,16 +381,6 @@ impl Garden {
 
     /// The big pond's answers. Each is a change written down like any other, so
     /// the rewind bar shows it and a replay arrives at the same pond.
-    pub fn plant(&mut self, at: Option<(f32, f32)>, wall: NaiveDateTime) -> bool {
-        match self.store.pond.sow(at.map(clamp_unit)) {
-            Some(c) => {
-                self.store.record(wall, vec![c]);
-                true
-            }
-            None => false,
-        }
-    }
-
     pub fn plant_tet(&mut self, at: Option<(f32, f32)>, wall: NaiveDateTime) -> bool {
         let Some(year) = self.store.pond.pending_tet else {
             return false;
@@ -563,29 +557,28 @@ mod tests {
     }
 
     #[test]
-    fn the_big_pond_sows_the_month_and_its_rewind_bar_has_every_week() {
+    fn the_months_clump_grows_in_the_big_pond_and_its_rewind_bar_has_every_week() {
         let dir = scratch();
         let mut life = Life::new(&dir, ymd(2027, 3, 1), None);
         life.weekdays(ymd(2027, 3, 1), ymd(2027, 4, 20), 4);
-        // April opened March's pouch: its seeds wait to be sown.
         let snap = life.g.snapshot(ymd(2027, 4, 20));
-        let pending = snap.pond.pending_plant.clone().expect("March's seeds");
-        assert_eq!(pending.month, "2027-03");
         assert!(snap.rewind.is_none() && snap.recede.is_none());
-        let wall = ymd(2027, 4, 20).and_hms_opt(18, 0, 0).unwrap();
-        // A click outside the band is kept inside it.
-        assert!(life.g.plant(Some((1.7, f32::NAN)), wall));
-        assert!(!life.g.plant(None, wall), "nothing left to sow");
-        let clump = life.g.snapshot(ymd(2027, 4, 20)).pond.clumps[0].clone();
-        assert_eq!(clump.month.as_deref(), Some("2027-03"));
-        assert_eq!((clump.x, clump.y), (1.0, 0.5));
-        assert_eq!(clump_year(&clump), Some(2027));
+        let months: Vec<_> = snap
+            .pond
+            .clumps
+            .iter()
+            .map(|c| c.month.as_deref())
+            .collect();
+        assert_eq!(months, vec![Some("2027-03"), Some("2027-04")]);
+        assert_eq!(clump_year(&snap.pond.clumps[0]), Some(2027));
 
         let frames = life.g.history();
         // Monday 1 March to the week of 19 April: eight weeks.
         assert_eq!(frames.len(), 8);
         assert!(frames.windows(2).all(|w| w[0].at < w[1].at));
         assert_eq!(frames.last().unwrap().pond, life.g.store.pond);
+        // March's clump is there from its first week, before March was over.
+        assert_eq!(frames[0].pond.clumps.len(), 1);
         // It only ever grows: the first week has fewer breaks than the last.
         assert!(frames[0].pond.breaks < frames[7].pond.breaks);
         let _ = std::fs::remove_dir_all(&dir);
@@ -596,8 +589,6 @@ mod tests {
         let dir = scratch();
         let mut life = Life::new(&dir, ymd(2027, 3, 1), None);
         life.weekdays(ymd(2027, 3, 1), ymd(2027, 4, 9), 3);
-        let wall = ymd(2027, 4, 9).and_hms_opt(18, 0, 0).unwrap();
-        assert!(life.g.plant(None, wall));
         life.weekdays(ymd(2028, 1, 3), ymd(2028, 1, 4), 1);
         let snap = life.g.snapshot(ymd(2028, 1, 4));
         let rewind = snap.rewind.expect("January, and last year had breaks");
@@ -623,7 +614,10 @@ mod tests {
         life.weekdays(ymd(2027, 1, 25), ymd(2027, 2, 9), 2);
         assert_eq!(life.g.store.pond.pending_tet, Some(2027));
         let wall = ymd(2027, 2, 9).and_hms_opt(20, 0, 0).unwrap();
-        assert!(life.g.plant_tet(Some((0.3, 0.6)), wall));
+        // A click outside the band is kept inside it.
+        assert!(life.g.plant_tet(Some((1.7, f32::NAN)), wall));
+        let sown = life.g.store.pond.clumps.last().unwrap();
+        assert_eq!((sown.x, sown.y), (1.0, 0.5));
         assert!(!life.g.plant_tet(None, wall));
         let pond = &life.g.store.pond;
         assert_eq!(pond.tet.given, 2027);
@@ -665,8 +659,7 @@ mod tests {
     }
 
     /// Not a check: grows a pond `NIBBIT_SAMPLE_YEARS` years old (2 unless
-    /// set), ending on 31 December, into `NIBBIT_SAMPLE_OUT`, every month's
-    /// seeds sown as they come — for looking at the big pond in the app and
+    /// set), ending on 31 December, into `NIBBIT_SAMPLE_OUT` — for looking at the big pond in the app and
     /// for its performance check (plan M2-22).
     /// `cargo test sample_pond -- --ignored --nocapture`.
     #[test]
@@ -694,9 +687,6 @@ mod tests {
             life.day(d, b);
             let wall = d.and_hms_opt(19, 0, 0).unwrap();
             spot = (spot * 7.31 + 0.37).fract();
-            if life.g.store.pond.pending_plant.is_some() {
-                life.g.plant(Some((spot, (spot * 3.7).fract())), wall);
-            }
             if life.g.store.pond.pending_tet.is_some() {
                 life.g.plant_tet(Some(((spot * 5.3).fract(), 0.4)), wall);
             }

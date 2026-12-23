@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cornerOf, type Pond } from './data.ts'
+import { clumpsOf, cornerOf, type Pond } from './data.ts'
 
 const pond = (over: Partial<Pond>): Pond => ({
   seed: 1,
@@ -9,7 +9,7 @@ const pond = (over: Partial<Pond>): Pond => ({
   plants: [],
   pods: [],
   clumps: [],
-  pendingPlant: null,
+  pouch: { month: '2026-12', seeds: 0, breaks: 3 },
   pendingTet: null,
   heronBack: 0,
   bank: [],
@@ -37,4 +37,19 @@ test('the leaf keeps its three newest pods, the newest first, and the pond is le
   const p = pond({ pods })
   assert.deepEqual(cornerOf(p).pods.map((q) => q.id), [5, 4, 3])
   assert.deepEqual(p.pods.map((q) => q.id), [1, 2, 3, 4, 5])
+})
+
+test('only the month going on is still growing, a little with every break and never past whole', () => {
+  const nov = { month: '2026-11', seeds: 4, x: 0.2, y: 0.5, shape: 1 }
+  const dec = { month: '2026-12', seeds: 0, x: 0.6, y: 0.5, shape: 2 }
+  const at = (breaks: number) => clumpsOf(pond({ clumps: [nov, dec], pouch: { month: '2026-12', seeds: 0, breaks } }))
+  assert.equal(at(5)[0].grown, undefined)
+  let was = 0
+  for (let n = 1; n <= 200; n += 1) {
+    const g = at(n)[1].grown!
+    assert.ok(g > was && g < 1, `${n}: ${g}`)
+    was = g
+  }
+  // The month over, it is whole.
+  assert.equal(clumpsOf(pond({ clumps: [dec], pouch: { month: '2027-01', seeds: 0, breaks: 1 } }))[0].grown, undefined)
 })

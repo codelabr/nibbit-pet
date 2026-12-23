@@ -16,7 +16,8 @@ export interface Bridge {
   history: () => Promise<Frame[]>
   /** The plants and pods by the home leaf, with all their captions say. */
   corner: () => Promise<Corner>
-  plant: (at: { x: number; y: number } | null, tet: boolean) => Promise<boolean>
+  /** Sows the lunar new year's seed. */
+  plantTet: (at: { x: number; y: number } | null) => Promise<boolean>
   seen: (ids: number[]) => Promise<void>
   rewound: (year: number) => Promise<void>
   receded: (year: number) => Promise<void>
@@ -30,7 +31,7 @@ export interface Bridge {
   skipBest: (bounces: number) => Promise<boolean>
   /** A break ended while the pond was open: the river mouth opens. */
   onHop: (f: () => void) => void
-  /** A break grew something by the home leaf while the pond was open. */
+  /** A break grew the pond while it was open: a plant by the home leaf, and the month's clump. */
   onGrown: (f: () => void) => void
 }
 
@@ -58,7 +59,7 @@ export async function bridge(): Promise<Bridge> {
       snapshot: () => invoke<Snapshot>('pond_snapshot'),
       history: () => invoke<Frame[]>('pond_history'),
       corner: () => invoke<Corner>('care_corner'),
-      plant: (at, tet) => invoke<boolean>('pond_plant', { x: at?.x ?? null, y: at?.y ?? null, tet }),
+      plantTet: (at) => invoke<boolean>('pond_plant_tet', { x: at?.x ?? null, y: at?.y ?? null }),
       seen: (guests) => invoke('pond_seen', { guests }),
       rewound: (year) => invoke('pond_rewound', { year }),
       receded: (year) => invoke('pond_receded', { year }),
@@ -77,7 +78,7 @@ export async function bridge(): Promise<Bridge> {
   const { samplePond } = await import('./sample')
   const q = new URLSearchParams(location.search)
   const today = q.get('today') ? new Date(`${q.get('today')}T${q.get('hour') ?? '12'}:00:00`) : new Date()
-  const sample = samplePond(Number(q.get('years') ?? 2), (q.get('jobs') ?? '').split(','), today)
+  const sample = samplePond(Number(q.get('years') ?? 2), (q.get('jobs') ?? '').split(','), today, q.get('breaks') ? Number(q.get('breaks')) : undefined, Number(q.get('shape') ?? 0))
   const hop: HopStatus = {
     left: Number(q.get('ticket') ?? (q.get('river') ? 120 : 0)),
     started: false,
@@ -112,7 +113,7 @@ export async function bridge(): Promise<Bridge> {
     snapshot: async () => sample.snapshot(),
     history: async () => sample.history(),
     corner: async () => cornerOf(sample.snapshot().pond),
-    plant: async (at, tet) => sample.plant(at?.x ?? null, at?.y ?? null, tet),
+    plantTet: async (at) => sample.plantTet(at?.x ?? null, at?.y ?? null),
     seen: async (ids) => sample.seen(ids),
     rewound: async () => sample.done('rewind'),
     receded: async () => sample.done('recede'),

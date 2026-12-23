@@ -707,11 +707,11 @@ fn pond_history(care: State<Arc<Care>>) -> Vec<care::garden::Frame> {
     care.pond_history()
 }
 
-/// Sows the waiting seeds at (x, y) in the band, 0..1 each way; no spot lets
-/// the frog choose. `tet` sows the lunar new year's seed instead.
+/// Sows the lunar new year's seed at (x, y) in the band, 0..1 each way; no
+/// spot lets the frog choose.
 #[tauri::command]
-fn pond_plant(care: State<Arc<Care>>, x: Option<f32>, y: Option<f32>, tet: bool) -> bool {
-    care.pond_plant(x.zip(y), tet)
+fn pond_plant_tet(care: State<Arc<Care>>, x: Option<f32>, y: Option<f32>) -> bool {
+    care.pond_plant_tet(x.zip(y))
 }
 
 #[tauri::command]
@@ -830,7 +830,7 @@ pub fn run() {
             pond_close,
             pond_snapshot,
             pond_history,
-            pond_plant,
+            pond_plant_tet,
             pond_seen,
             pond_rewound,
             pond_receded,
