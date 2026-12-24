@@ -13,6 +13,12 @@
 # a real .app.tar.gz, which Windows cannot. The macOS app is Apple Silicon only
 # here; the release builds it universal.
 #
+# The Mac jobs run on Intel machines on purpose. GitHub has been short of Apple
+# Silicon ones since November 2026: a macos-latest job waits 15 minutes for a
+# machine, gets none and is cancelled, which fails the run with nothing wrong
+# in the code (actions/runner-images#15291). So the tests run on Intel, and the
+# Apple Silicon app is cross-compiled. Go back to macos-latest when that ends.
+#
 # Releases are a separate workflow (release.yml, plan step 11); this one never
 # signs anything and never publishes anything.
 
@@ -60,7 +66,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, macos-26-intel]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -104,7 +110,7 @@ jobs:
           - name: windows-x64
             os: windows-latest
           - name: macos-arm64
-            os: macos-latest
+            os: macos-26-intel
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -115,7 +121,10 @@ jobs:
           cache: npm
       - run: npm ci
 
+      # The Mac is an Intel one (see the top), so it needs the other target.
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -141,11 +150,11 @@ jobs:
       # .app without it will not start.
       - name: Build (macOS)
         if: runner.os == 'macOS'
-        run: npx tauri build --bundles app
+        run: npx tauri build --target aarch64-apple-darwin --bundles app
 
       - name: Zip the app (macOS)
         if: runner.os == 'macOS'
-        working-directory: src-tauri/target/release/bundle/macos
+        working-directory: src-tauri/target/aarch64-apple-darwin/release/bundle/macos
         run: ditto -c -k --keepParent "Nibbit Pet.app" nibbit-pet-macos.zip
 
       - name: Upload (macOS)
@@ -153,6 +162,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: nibbit-pet-${{ matrix.name }}-${{ github.sha }}
-          path: src-tauri/target/release/bundle/macos/nibbit-pet-macos.zip
+          path: src-tauri/target/aarch64-apple-darwin/release/bundle/macos/nibbit-pet-macos.zip
           if-no-files-found: error
           retention-days: 14

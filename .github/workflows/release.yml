@@ -175,7 +175,9 @@ jobs:
 
   macos:
     name: macOS
-    runs-on: macos-latest
+    # Intel, because GitHub is short of Apple Silicon machines (see ci.yml). The
+    # app is universal either way.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v7
         with:
