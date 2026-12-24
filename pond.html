@@ -13,18 +13,25 @@
     -->
     <div id="pond">
       <canvas class="pond-canvas"></canvas>
-      <button class="pond-close" type="button" aria-label="Esc">
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-          <path d="M4 4l8 8M12 4l-8 8" />
-        </svg>
-      </button>
+      <!-- Two lotus leaves seen from above (`leafButton.ts`), each with its sign on it: look back over the years, and shrink the pond into the corner. -->
+      <div class="pond-tools">
+        <button class="pond-leaf pond-lookback" type="button" hidden>
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <path d="M15.5 24.5A9 9 0 1 0 18.3 18M15 14.8V19.5H19.7M24.5 19.8V24.9L28 27" />
+          </svg>
+        </button>
+        <button class="pond-leaf pond-close" type="button" aria-label="Esc">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <path d="M32.5 16 26.5 22M26.5 16.8V22H31.7M16 32.5 22 26.5M16.8 26.5H22V31.7" />
+          </svg>
+        </button>
+      </div>
       <div class="pond-hint" aria-live="polite"></div>
       <div class="pond-rewind" hidden>
         <div class="pond-rewind-label"></div>
         <div class="pond-rewind-track"><div class="pond-rewind-fill"></div><div class="pond-rewind-knob"></div></div>
         <div class="pond-rewind-date"></div>
       </div>
-      <button class="pond-lookback" type="button" hidden></button>
     </div>
     <script type="module" src="/src/pond/main.ts"></script>
   </body>

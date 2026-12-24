@@ -1,8 +1,7 @@
 /**
- * The pond's bank, one thing a month: reeds in January, a rock in February,
- * and on round the year to the bamboo in December. Each grows a stage when its
- * turn comes round again, three at most, so the bank thickens rather than
- * crowds.
+ * The pond's bank: twelve things that are there from the first day and grow
+ * with the pond (`age.ts`), three stages each, so that it thickens rather than
+ * crowds. The order is the order they grow in, one a month.
  *
  * How each looks is painted (`pet/paint/land.ts`, `things.ts`); this is what is
  * there, where it stands, how it sways and where a bird can sit on it. Units
@@ -12,6 +11,7 @@
 import { BAMBOO_MOUND, moundTop } from '../pet/paint/land.ts'
 import type { Pt } from '../pet/paint/brush.ts'
 import type { SpriteName } from '../pet/paint/catalog.ts'
+import { SLAB_SHAPES } from '../pet/paint/things.ts'
 import type { Standing } from './bankMesh.ts'
 import { dice } from './weather.ts'
 import { WILLOW_PERCH } from './willowArt.ts'
@@ -45,7 +45,7 @@ export const BANK_KINDS: BankKind[] = [
   'bamboo',
 ]
 
-const PICTURE: Record<Exclude<BankKind, 'duckweed'>, SpriteName> = {
+const PICTURE: Record<Exclude<BankKind, 'duckweed' | 'steppingStones'>, SpriteName> = {
   reeds: 'reeds',
   stone: 'stone',
   willow: 'willow',
@@ -55,7 +55,6 @@ const PICTURE: Record<Exclude<BankKind, 'duckweed'>, SpriteName> = {
   waterLily: 'lily',
   fern: 'fern',
   driftwood: 'log',
-  steppingStones: 'slabs',
   bamboo: 'bamboo',
 }
 
@@ -90,9 +89,17 @@ export function duckweedAt(level: number): { x: number; y: number; size: number 
 /** How many plants of it at each stage. */
 export const DUCKWEED_SPECKS = [48, 66, 84] as const
 
+/** One stone of the path at a stage: which of them, and how much moss is on it. */
+export const drawStep = (i: number, stage = 0): Standing => ({
+  pictures: [{ name: 'slab', variant: (i % SLAB_SHAPES) * 3 + Math.max(0, Math.min(2, stage)), x: 0, y: 0 }],
+  sway: null,
+  foot: null,
+})
+
 /** One thing on the bank at a stage, 0 to 2. */
 export function drawBank(kind: BankKind, stage = 0): Standing {
   const level = Math.max(0, Math.min(2, stage))
+  if (kind === 'steppingStones') return drawStep(0, stage)
   if (kind === 'duckweed')
     return { pictures: duckweedAt(level).map(({ x, y, size }, i) => ({ name: 'weed', variant: i * 5, x, y, scale: size })), sway: null, foot: null }
   return { pictures: [{ name: PICTURE[kind], variant: level, x: 0, y: 0 }], sway: SWAY[kind] ?? null, foot: FOOT[kind] ?? null }
@@ -114,7 +121,7 @@ export function perchOn(kind: 'bridge' | 'bamboo' | 'willow', i: number): Pt {
  */
 export const BANK_AT: Record<BankKind, { x: number; y: number; flat?: boolean }> = {
   reeds: { x: 0.035, y: 0.97 },
-  stone: { x: 0.13, y: 0.74 },
+  stone: { x: 0.045, y: 0.76 },
   willow: { x: 0.08, y: 0.5 },
   cattail: { x: 0.955, y: 0.52 },
   bridge: { x: 0.76, y: 0.2 },
@@ -123,6 +130,7 @@ export const BANK_AT: Record<BankKind, { x: number; y: number; flat?: boolean }>
   waterLily: { x: 0.6, y: 0.7, flat: true },
   fern: { x: 0.9, y: 0.36 },
   driftwood: { x: 0.24, y: 0.46, flat: true },
-  steppingStones: { x: 0.52, y: 0.9, flat: true },
+  // The first of them; the path is `stepping.ts`.
+  steppingStones: { x: 0.18, y: 0.98, flat: true },
   bamboo: { x: 0.96, y: 0.22 },
 }

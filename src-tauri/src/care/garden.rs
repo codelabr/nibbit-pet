@@ -448,7 +448,7 @@ impl Garden {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::care::pond::{BankKind, Pond};
+    use crate::care::pond::Pond;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU32, Ordering};
@@ -693,10 +693,9 @@ mod tests {
         }
         let pond = &life.g.store.pond;
         println!(
-            "{} years: {} clumps, {} bank, {} guests, {} breaks",
+            "{} years: {} clumps, {} guests, {} breaks",
             years,
             pond.clumps.len(),
-            pond.bank.len(),
             pond.guests.len(),
             pond.breaks
         );
@@ -817,13 +816,6 @@ mod tests {
         // A break every weekday for two years and a bit.
         life.weekdays(born, ymd(2029, 1, 10), 1);
         let p = &life.g.store.pond;
-        // Every month had a break: twelve things on the bank, then each grown.
-        assert_eq!(p.bank.len(), 12);
-        let reeds = p.bank.iter().find(|b| b.kind == BankKind::Reeds).unwrap();
-        // Twenty-four months: twelve added, then each grown once in turn.
-        assert!(p.bank.iter().all(|b| b.grown.len() == 1), "{:?}", p.bank);
-        assert_eq!(reeds.month, "2027-01");
-        assert_eq!(reeds.grown, vec!["2028-01".to_string()]);
         // The heron came at the first birthday and flies back on the second.
         assert!(p.guests.iter().any(|g| g.kind == GuestKind::Heron));
         assert_eq!(p.heron_back_due(ymd(2029, 1, 4)), Some(2));

@@ -114,6 +114,9 @@
   "pond.rewind": [
     "Geriye bak"
   ],
+  "pond.skip": [
+    "Bir taşı sürükle, sonra gölete doğru savur"
+  ],
   "quiet.call": [
     "Biriyle mi konuşuyorsun? Beklerim."
   ],

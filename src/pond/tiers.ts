@@ -108,7 +108,7 @@ export function bandAt(bands: Band[], y: number): Band | null {
  * from the horizon down, and how big, on water `water` px high.
  */
 export function placeIn(b: Band, x: number, y: number, width: number, water: number): { x: number; y: number; scale: number } {
-  const margin = b.tier === 'near' ? 90 : b.tier === 'mid' ? 60 : 24
+  const margin = b.tier === 'near' ? NEAR_MARGIN : b.tier === 'mid' ? 60 : 24
   const depth = b.top + (b.bottom - b.top) * (0.15 + 0.75 * y)
   return {
     x: margin + (width - 2 * margin) * x,
@@ -116,6 +116,9 @@ export function placeIn(b: Band, x: number, y: number, width: number, water: num
     scale: sizeAt(depth / water),
   }
 }
+
+/** Water at each side of this year's band that no clump is sown in, px. */
+export const NEAR_MARGIN = 90
 
 /** Room for the home leaf with the lotus round it, and half a clump beside that. */
 const LEAF_WIDE = 210

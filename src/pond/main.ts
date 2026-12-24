@@ -12,6 +12,7 @@ import { isRtl } from '../shared/i18n'
 import { resolveTheme } from '../shared/prefs'
 import { createBackdrop } from './backdrop'
 import { createBank } from './bank'
+import { BANK_KINDS } from './bankArt'
 import { bridge, type HopStatus } from './bridge'
 import { createClumps } from './clumps'
 import { type Clump, clumpsOf, cornerOf, type Frame, monthName, type Pond, shownGuests, type Snapshot } from './data'
@@ -19,6 +20,7 @@ import { createHome } from './home'
 import { CURIOUS_S, Hand } from './hand'
 import { createGame } from './hopview'
 import { hazeOver } from './depth'
+import { leafFace } from './leafButton'
 import { createLife } from './life'
 import { createMouth } from './mouth'
 import { blend, type PondColors, readBoth } from './palette'
@@ -27,7 +29,7 @@ import { createShore } from './shore'
 import { createSkipper } from './skipview'
 import { closeSound, plop } from './sound'
 import { nightness, skyAt, where, shineThrough } from './sky'
-import { frosty, hemisphereOf, mix, raining, seasonOf, weatherOf } from './weather'
+import { frosty, hemisphereOf, luminance, mix, raining, seasonOf, weatherOf } from './weather'
 
 /**
  * The big pond (architecture §10): one screen, every year of breaks on it.
@@ -37,7 +39,7 @@ import { frosty, hemisphereOf, mix, raining, seasonOf, weatherOf } from './weath
  * out of the leaf. What is waiting plays first, one job at a time
  * (`queue.ts`), and then the pond is somebody's to look at: hover for whose
  * clump this is, click the water, poke a guest, look back over the year.
- * Esc, ✕, or ten minutes somewhere else close it.
+ * Esc, the leaf with the arrows on it, or ten minutes somewhere else close it.
  */
 
 const HORIZON = 0.66
@@ -138,6 +140,7 @@ async function main() {
   life.onSplash((x, y, s) => backdrop.ripple(x, y, s))
 
   // ── Leaf Hop and the stones (architecture §9) ──
+  let hop: HopStatus = await b.hopStatus()
   const mouth = createMouth(paints, colors, calm)
   const skipper = createSkipper(paints, {
     horizon: () => horizon,
@@ -150,6 +153,9 @@ async function main() {
       return record
     },
     brush: (x, y, vx) => clumps.brush(x, y, vx),
+    howTo: say('pond.skip'),
+    known: hop.skips > 0,
+    calm,
   })
   // The day's wind along the river: a tailwind or a headwind, never both in one day.
   const riverWind = (weather.wind === 'calm' ? 0.03 : weather.wind === 'breezy' ? 0.07 : 0.12) * weather.dir
@@ -158,7 +164,7 @@ async function main() {
     paints,
     size,
     calm,
-    bank: () => snap.pond.bank.map((i) => i.kind),
+    bank: () => BANK_KINDS,
     wind: riverWind,
     ripple: (x, y, s) => backdrop.ripple(x, y, s),
     plop: (s) => plop(s, sound()),
@@ -168,8 +174,9 @@ async function main() {
     round: (pads) => b.hopRound(pads),
     exit: () => leaveRiver(),
   })
+  const pondEl = document.getElementById('pond')!
+  const leaves = [leafFace($('.pond-lookback'), 5), leafFace($('.pond-close'), 8)]
   scene.add(mouth.root, skipper.root, game.root)
-  let hop: HopStatus = await b.hopStatus()
 
   let width = 1
   let height = 1
@@ -179,7 +186,7 @@ async function main() {
 
   function show(pond: Pond, year: number, opts: { grow?: boolean; move?: boolean } = {}) {
     clumps.set(clumpsOf(pond, corner), year, opts)
-    bank.set(pond.bank, { grow: opts.grow })
+    bank.set(pond.born, snap.today, { grow: opts.grow })
     life.set(shownGuests(pond.guests.filter((g) => g.seen || !snap.newGuests.includes(g.id))))
   }
 
@@ -200,7 +207,6 @@ async function main() {
     bank.layout(width, horizon)
     life.layout(width, horizon)
     mouth.layout(width, horizon)
-    skipper.layout(width)
     game.layout(width, height - GROUND_PX, horizon)
     wind.options.span = [0, width]
     setHaze()
@@ -245,6 +251,13 @@ async function main() {
     home.setColors(colors)
     game.setColors(colors)
     mouth.setColors(colors)
+    for (const paintLeaf of leaves) paintLeaf(colors)
+    // The stones' numbers: dark on the pale water of a day, pale on a night's.
+    const day = luminance(colors.near) > 0.16
+    const [ink, edge] = day ? [colors.line, colors.eye] : [colors.eye, colors.line]
+    pondEl.style.setProperty('--count-top', mix(ink, colors.near, day ? 0.3 : 0))
+    pondEl.style.setProperty('--count-foot', mix(ink, colors.near, day ? 0 : 0.3))
+    pondEl.style.setProperty('--count-edge', mix(edge, colors.near, 0.25))
     backdrop.setColors(colors, night)
     shore.setColors(colors, night)
     haze.color.set(colors.far)
@@ -294,7 +307,8 @@ async function main() {
   closeBtn.setAttribute('aria-label', say('pond.close') ?? 'Esc')
   closeBtn.title = say('pond.close') ?? 'Esc'
   const lookBtn = $<HTMLButtonElement>('.pond-lookback')
-  lookBtn.textContent = say('pond.rewind') ?? 'Look back'
+  lookBtn.setAttribute('aria-label', say('pond.rewind') ?? 'Look back')
+  lookBtn.title = say('pond.rewind') ?? 'Look back'
 
   // ── The rewind bar ──
   const bar = $<HTMLDivElement>('.pond-rewind')
@@ -315,7 +329,7 @@ async function main() {
     // A new year, played through and not dragged to: the old ones move back to make room.
     const move = !p.dragging && frameYear(f) === frameYear(was) + 1
     clumps.set(clumpsOf(f.pond), frameYear(f), { grow: true, move })
-    bank.set(f.pond.bank, { grow: true })
+    bank.set(f.pond.born, f.at, { grow: true })
     life.set(shownGuests(f.pond.guests))
     track.style.setProperty('--at', `${(100 * p.i) / Math.max(1, p.frames.length - 1)}%`)
     bar.style.setProperty('--at', `${(100 * p.i) / Math.max(1, p.frames.length - 1)}%`)
@@ -473,6 +487,11 @@ async function main() {
       return
     }
     flashHint(say('pond.close'))
+    // Once the pond is theirs, whoever has never thrown a stone is shown how.
+    for (const at of [3500, 26000])
+      window.setTimeout(() => {
+        if (mode === 'look' && !playing && !game.active && !document.hidden) skipper.teach()
+      }, at)
   }
 
   // ── The river: Leaf Hop takes the whole window, and gives it back ──
@@ -539,7 +558,6 @@ async function main() {
   let pressed = false
   let trembleIn = 0
   let hovered: string | null = null
-  const pondEl = document.getElementById('pond')!
 
   let swallowClick = false
   canvas.addEventListener('pointerdown', (event) => {
@@ -594,13 +612,15 @@ async function main() {
       pondEl.classList.toggle('is-sowing', clumps.sowAt(at.x, at.y, sowYear) !== null)
       return
     }
-    const g = life.hit(at.x, at.y)
+    const atBasket = !playing && skipper.hit(at.x, at.y)
+    skipper.point(atBasket)
+    const g = atBasket ? null : life.hit(at.x, at.y)
     const atMouth = !g && mouth.hit(at.x, at.y)
-    const c = g || atMouth ? null : clumps.hit(at.x, at.y)
+    const c = g || atMouth || atBasket ? null : clumps.hit(at.x, at.y)
     const own = c?.own
     const frog = home.hit(at.x, at.y)
     pondEl.classList.toggle('is-pointing', !!g || (atMouth && mouth.open))
-    pondEl.classList.toggle('is-grabbing', skipper.hit(at.x, at.y))
+    pondEl.classList.toggle('is-grabbing', atBasket)
     const keyNow = g
       ? `g${g.guest.id}`
       : atMouth
@@ -643,6 +663,7 @@ async function main() {
   })
   canvas.addEventListener('pointerleave', () => {
     hand.lift()
+    skipper.point(false)
     pressed = false
     hovered = null
     captionAt = null

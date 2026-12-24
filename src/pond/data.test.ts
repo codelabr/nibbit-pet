@@ -12,7 +12,6 @@ const pond = (over: Partial<Pond>): Pond => ({
   pouch: { month: '2026-12', seeds: 0, breaks: 3 },
   pendingTet: null,
   heronBack: 0,
-  bank: [],
   guests: [],
   ...over,
 })

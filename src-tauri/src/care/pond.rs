@@ -3,7 +3,9 @@
 //! The pond grows from breaks and nothing else. There is no function here that
 //! takes "time passing": no tick ever moves a plant, so a pond that does not
 //! wither and a flower that stays open all week are true by construction, not
-//! by a check somewhere.
+//! by a check somewhere. The bank is not here for the same reason: it is no
+//! reward, it is there from the first day and grows with the pond's age, which
+//! the page works out from `born` (`src/pond/age.ts`, 24/12/2026).
 //!
 //! Every change is a [`Change`], and the state only ever moves by applying
 //! one. The rules *decide* changes; `apply` *does* them. That split is what
@@ -41,42 +43,6 @@ pub const FIREFLY_DAYS: u32 = 2;
 /// Rare guests by the count of breaks.
 pub const TURTLE_AT: u32 = 100;
 pub const KINGFISHER_AT: u32 = 500;
-/// The bank's things, each grows to this many stages and then holds.
-pub const BANK_STAGES: usize = 3;
-
-/// The bank, one new thing for each month with a break, in this order.
-pub const BANK: [BankKind; 12] = [
-    BankKind::Reeds,
-    BankKind::Stone,
-    BankKind::Willow,
-    BankKind::Cattail,
-    BankKind::Bridge,
-    BankKind::Pebbles,
-    BankKind::Duckweed,
-    BankKind::WaterLily,
-    BankKind::Fern,
-    BankKind::Driftwood,
-    BankKind::SteppingStones,
-    BankKind::Bamboo,
-];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum BankKind {
-    Reeds,
-    Stone,
-    Willow,
-    Cattail,
-    Bridge,
-    Pebbles,
-    Duckweed,
-    WaterLily,
-    Fern,
-    Driftwood,
-    SteppingStones,
-    Bamboo,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GuestKind {
@@ -137,7 +103,7 @@ pub struct Pouch {
     /// "2026-12".
     pub month: String,
     pub seeds: u32,
-    /// Breaks taken this month: a month with one adds to the bank.
+    /// Breaks taken this month: how far its clump has grown.
     #[serde(default)]
     pub breaks: u32,
 }
@@ -160,16 +126,6 @@ pub struct Clump {
     pub y: f32,
     /// The seed its shape grows from: leaves, stalks, flowers.
     pub shape: u32,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Bank {
-    pub kind: BankKind,
-    pub month: String,
-    /// Months that grew it a stage; at most `BANK_STAGES - 1`.
-    #[serde(default)]
-    pub grown: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -218,7 +174,6 @@ pub struct Pond {
     pub heron_back: i32,
     pub tet: Tet,
     pub pending_tet: Option<i32>,
-    pub bank: Vec<Bank>,
     pub guests: Vec<Guest>,
     /// The Monday of the last week summed up.
     pub weeks_done: NaiveDate,
@@ -263,14 +218,6 @@ pub enum Change {
     /// A clump sown: the month's, at its first break, or a lunar new year's.
     Sow {
         clump: Clump,
-    },
-    BankAdd {
-        kind: BankKind,
-        month: String,
-    },
-    BankGrow {
-        kind: BankKind,
-        month: String,
     },
     Guest {
         guest: Guest,
@@ -357,7 +304,6 @@ impl Pond {
             heron_back: 0,
             tet: Tet::default(),
             pending_tet: None,
-            bank: Vec::new(),
             guests: Vec::new(),
             // The week before the pond began counts as summed up.
             weeks_done: monday_of(born) - Days::new(7),
@@ -441,16 +387,6 @@ impl Pond {
                 };
             }
             Change::Sow { clump } => self.clumps.push(clump.clone()),
-            Change::BankAdd { kind, month } => self.bank.push(Bank {
-                kind: *kind,
-                month: month.clone(),
-                grown: Vec::new(),
-            }),
-            Change::BankGrow { kind, month } => {
-                if let Some(b) = self.bank.iter_mut().find(|b| b.kind == *kind) {
-                    b.grown.push(month.clone());
-                }
-            }
             Change::Guest { guest } => {
                 self.next_id = self.next_id.max(guest.id + 1);
                 self.guests.push(guest.clone());
@@ -654,39 +590,15 @@ impl Pond {
     }
 
     /// The first time anything runs in a new month: the old month's clump is
-    /// done growing, and a month with a break adds to the bank, or grows it.
-    /// Nothing for a month that is not new, including a clock put back.
+    /// done growing, and a new pouch is opened. Nothing for a month that is not new, including a clock put back.
     pub fn new_month(&self, today: NaiveDate) -> Vec<Change> {
         let month = month_of(today);
         if month <= self.pouch.month {
             return Vec::new();
         }
         let mut out: Vec<Change> = self.month_clump().into_iter().collect();
-        let old = &self.pouch;
-        if old.breaks > 0 {
-            out.extend(self.bank_step(&old.month));
-        }
         out.push(Change::Pouch { month });
         out
-    }
-
-    fn bank_step(&self, month: &str) -> Option<Change> {
-        if let Some(kind) = BANK.get(self.bank.len()) {
-            return Some(Change::BankAdd {
-                kind: *kind,
-                month: month.to_string(),
-            });
-        }
-        // All twelve there: the next in line grows a stage, round and round,
-        // until every one has its three.
-        self.bank
-            .iter()
-            .filter(|b| b.grown.len() + 1 < BANK_STAGES)
-            .min_by_key(|b| (b.grown.len(), BANK.iter().position(|k| *k == b.kind)))
-            .map(|b| Change::BankGrow {
-                kind: b.kind,
-                month: month.to_string(),
-            })
     }
 
     /// Sows a lunar new year's clump at (x, y) in its year's band, or where

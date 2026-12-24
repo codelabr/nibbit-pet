@@ -1,15 +1,14 @@
 /**
  * A pond to look at outside the app: `pond.html?years=6&jobs=tet,rewind,guests`
  * in a browser, where there is no Rust to ask. Built the way the real one
- * grows — a clump a month, a bank item a month, a guest most weeks — so the
+ * grows — a clump a month, a guest most weeks — so the
  * page meets the shapes it will meet in the app, and the performance check
  * (M2-22) has something heavy to draw.
  *
  * Never loaded in the app: `bridge.ts` only reaches for it without Tauri.
  */
 
-import { BANK_KINDS } from './bankArt'
-import type { BankItem, Clump, Frame, Guest, Plant, Pod, Pond, Snapshot } from './data'
+import type { Clump, Frame, Guest, Plant, Pod, Pond, Snapshot } from './data'
 import { dice } from './weather'
 
 const KINDS: Guest['kind'][] = ['dragonfly', 'butterfly', 'fish', 'snail', 'firefly', 'tadpole', 'turtle', 'kingfisher']
@@ -33,7 +32,6 @@ export function samplePond(years: number, jobs: string[], today = new Date(), in
   const first = now - years + 1
   const frames: Frame[] = []
   const clumps: Clump[] = []
-  const bank: BankItem[] = []
   const guests: Guest[] = []
   let plants: Plant[] = []
   let pods: Pod[] = []
@@ -42,7 +40,7 @@ export function samplePond(years: number, jobs: string[], today = new Date(), in
   let pouch = { month: '', seeds: 0, breaks: 0 }
   const pond = (): Pond => ({
     seed: 77,
-    born: `${first}-01-04`,
+    born: years ? `${first}-01-04` : `${now}-${pad2(month)}-${pad2(today.getDate())}`,
     breaks,
     plants: plants.map((p) => ({ ...p, log: [...p.log] })),
     pods: pods.map((p) => ({ ...p })),
@@ -50,7 +48,6 @@ export function samplePond(years: number, jobs: string[], today = new Date(), in
     clumps: clumps.map((c) => ({ ...c })),
     pendingTet: null,
     heronBack: 0,
-    bank: bank.map((b) => ({ ...b, grown: [...b.grown] })),
     guests: guests.map((g) => ({ ...g })),
   })
   /** What stands by the home leaf: another stage of each every time it is asked. */
@@ -66,10 +63,6 @@ export function samplePond(years: number, jobs: string[], today = new Date(), in
       const key = `${y}-${pad2(m)}`
       breaks += 20 + Math.floor(r() * 40)
       if (r() < 0.92) clumps.push({ month: key, seeds: 1 + Math.floor(r() * 8), x: r(), y: r(), shape: Math.floor(r() * 1e9) })
-      const kind = BANK_KINDS[(m - 1) % 12]
-      const have = bank.find((b) => b.kind === kind)
-      if (!have) bank.push({ kind, month: key, grown: [] })
-      else if (have.grown.length < 2) have.grown.push(key)
       if (r() < 0.6) {
         guests.push({
           id: id++,

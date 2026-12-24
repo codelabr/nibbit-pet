@@ -295,9 +295,7 @@ mod tests {
         assert_eq!(found, Found::New);
         let p = &s.pond;
         assert_eq!(p.born, today);
-        assert!(
-            p.plants.is_empty() && p.guests.is_empty() && p.clumps.is_empty() && p.bank.is_empty()
-        );
+        assert!(p.plants.is_empty() && p.guests.is_empty() && p.clumps.is_empty());
         let days = super::super::days::read(&dir.join("days.jsonl"));
         assert_eq!(days.len(), 28);
         assert!(p

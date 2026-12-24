@@ -1,5 +1,5 @@
 import { blade, type Ctx, fill, oval, petal, poly, type Pt, rand, type Rand, rim, shade, stroke, TAU, tone, type Trace, within } from './brush.ts'
-import { along, limb, tuft, wet } from './land.ts'
+import { along, limb, moundTop, tuft, wet } from './land.ts'
 import type { Subject } from './plants.ts'
 
 /**
@@ -137,41 +137,47 @@ function pebbles(c: Ctx, stage: number) {
   for (const [i, x, y, rx, ry, l] of all.sort((a, b) => a[2] - b[2])) cobble(c, 60 + i, x, y, rx, ry * 0.96, l, 0.62)
 }
 
-const SLABS: [number, number, number, number][] = [
-  [-36, 12, 17, 6.5],
-  [-10, -4, 14, 5.4],
-  [12, -18, 12, 4.6],
-  [30, -32, 10, 3.8],
-  [44, -44, 8, 3.2],
-  [56, -54, 7, 2.8],
-]
-function slabs(c: Ctx, stage: number) {
-  for (const [i, [x, y, rx, ry]] of [...SLABS.slice(0, 4 + stage).entries()].reverse()) {
-    const r = rand(140 + i)
-    const deep = ry * 0.62
-    for (let k = 4; k > 0; k -= 1) fill(c, oval(x + 0.6, y + deep + 0.5, rx + 0.4 + k * 0.5, ry + k * 0.35), tone(0.04, 0.13))
-    const top = rim(r, rx, ry, 0.05, undefined, 0, 48)
-    // Its side, wet and dark, then the top of it, dry.
-    fill(c, poly(top.map(([a, b]): Pt => [x + a * 1.01, y + b + deep])), tone(0.12))
-    fill(c, poly(top.map(([a, b]): Pt => [x + a * 1.005, y + b + deep * 0.5])), shade(c, x - rx, 0, x + rx, 0, [[0, 0.36], [0.4, 0.24], [1, 0.1]]))
-    const face = poly(top.map(([a, b]): Pt => [x + a, y + b]))
-    fill(c, face, shade(c, x - rx, y - ry, x + rx, y + ry, [[0, 0.74], [0.5, 0.56], [1, 0.4]]))
-    within(c, face, () => {
-      for (let k = 0; k < rx * 9; k += 1) fill(c, oval(x + jig(r, rx), y + jig(r, ry), 0.4 + 1.3 * r(), 0.2 + 0.3 * r()), tone(r() < 0.5 ? 0.2 : 0.92, 0.17))
-      const a = jig(r, 0.5)
-      stroke(
-        c,
-        (p) => {
-          p.moveTo(x - rx * 0.7, y + a * ry)
-          p.lineTo(x - rx * 0.1, y + a * ry * 0.4 + 0.6)
-          p.lineTo(x + rx * 0.5, y - a * ry)
-        },
-        tone(0.16, 0.45),
-        0.5,
-      )
-    })
-    stroke(c, face, tone(0.95, 0.35), 0.45)
-  }
+/** How many different stepping stones there are; each three times over, with none, some and much of the years on it. */
+export const SLAB_SHAPES = 4
+function slab(c: Ctx, v: number) {
+  const r = rand(140 + Math.floor(v / 3))
+  const [rx, ry] = [16 + 2 * r(), 6 + 0.8 * r()]
+  const deep = ry * 0.62
+  for (let k = 4; k > 0; k -= 1) fill(c, oval(0.6, deep + 0.5, rx + 0.4 + k * 0.5, ry + k * 0.35), tone(0.04, 0.13))
+  const top = rim(r, rx, ry, 0.05, undefined, 0, 48)
+  // Its side, wet and dark, then the top of it, dry.
+  fill(c, poly(top.map(([a, b]): Pt => [a * 1.01, b + deep])), tone(0.12))
+  fill(c, poly(top.map(([a, b]): Pt => [a * 1.005, b + deep * 0.5])), shade(c, -rx, 0, rx, 0, [[0, 0.36], [0.4, 0.24], [1, 0.1]]))
+  const face = poly(top.map(([a, b]): Pt => [a, b]))
+  fill(c, face, shade(c, -rx, -ry, rx, ry, [[0, 0.74], [0.5, 0.56], [1, 0.4]]))
+  within(c, face, () => {
+    for (let k = 0; k < rx * 9; k += 1) fill(c, oval(jig(r, rx), jig(r, ry), 0.4 + 1.3 * r(), 0.2 + 0.3 * r()), tone(r() < 0.5 ? 0.2 : 0.92, 0.17))
+    const a = jig(r, 0.5)
+    stroke(
+      c,
+      (p) => {
+        p.moveTo(-rx * 0.7, a * ry)
+        p.lineTo(-rx * 0.1, a * ry * 0.4 + 0.6)
+        p.lineTo(rx * 0.5, -a * ry)
+      },
+      tone(0.16, 0.45),
+      0.5,
+    )
+  })
+  stroke(c, face, tone(0.95, 0.35), 0.45)
+  // The years: moss in patches in from the edge, where no foot goes, and grass in a crack.
+  const old = v % 3
+  const m = rand(620 + v - old)
+  const patches = Array.from({ length: 3 }, () => [m() * TAU, 0.22 + 0.2 * m()])
+  for (const [from, wide] of patches.slice(0, old + (old > 1 ? 1 : 0)))
+    for (let k = 0; k < 46; k += 1) {
+      const a = from + wide * (m() + m() - 1) * 1.6
+      const u = 0.97 - 0.3 * m() ** 1.5
+      const [x, y] = [rx * u * Math.cos(a), ry * u * Math.sin(a)]
+      fill(c, oval(x, y + 0.35, 1 + 0.6 * m(), 0.5 + 0.3 * m()), tone(0.22, 0.35))
+      fill(c, oval(x, y, 0.8 + 0.6 * m(), 0.4 + 0.3 * m()), tone(0.34 + 0.22 * m(), 0.7))
+    }
+  if (old > 1) tuft(c, rx * 0.8 * Math.sign(Math.cos(patches[0][0]) || 1), -ry * 0.1, 5, 31 + v)
 }
 
 function log(c: Ctx, r: Rand) {
@@ -329,14 +335,117 @@ function flint(c: Ctx, r: Rand, v: number) {
   stroke(c, (p) => p.ellipse(0, 0, rx * 0.93, ry * 0.9, 0, Math.PI * 1.02, Math.PI * 1.6), tone(1, 0.45), 0.6)
 }
 
+/** The basket the flat stones are kept in: its mouth, and where it stands, y down from the water's edge. */
+export const BASKET = { mouth: -47, rx: 43, ry: 12.5, foot: -7, base: 33 }
+/** Half its width at `t` down its side: it bellies out a little below the mouth. */
+const girth = (t: number) => BASKET.rx + (BASKET.base - BASKET.rx) * t + 5 * Math.sin(Math.PI * t) * (1 - t * 0.5)
+
+/** Split bamboo, woven: each strip over one stake and under the next, seen from outside, or from inside through the mouth. */
+function weave(c: Ctx, r: Rand, inside: boolean) {
+  const { mouth, foot, ry } = BASKET
+  const [stakes, rows] = [15, inside ? 3 : 10]
+  const tall = (foot - mouth) / 10
+  // Across: a stake's own place round the basket, so they close up towards its sides.
+  const at = (i: number, t: number): Pt => {
+    const a = (i / stakes - 0.5) * Math.PI
+    const bow = ry * (1 - t * 0.35) * Math.cos(a)
+    return [girth(t) * Math.sin(a), mouth + (foot - mouth) * t + (inside ? -bow : bow)]
+  }
+  for (let j = 0; j < rows; j += 1)
+    for (let i = 0; i < stakes; i += 1) {
+      const [t0, t1] = [j / 10, (j + 0.9) / 10]
+      const [a, b, d, e] = [at(i, t0), at(i + 1, t0), at(i + 1, t1), at(i, t1)]
+      const over = (i + j) % 2 === 0
+      // Lit from the left; what goes under is in the shade of what goes over.
+      const turn = 1 - Math.abs((i + 0.5) / stakes - 0.34) * 1.25
+      const l = (over ? 0.66 : 0.34) * (0.42 + 0.68 * turn) * (inside ? 0.5 : 1) + jig(r, 0.035)
+      const strip: Trace = (p) => {
+        p.moveTo(...a)
+        p.quadraticCurveTo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - (over ? tall * 0.14 : 0), ...b)
+        p.lineTo(...d)
+        p.quadraticCurveTo((e[0] + d[0]) / 2, (e[1] + d[1]) / 2 + (over ? tall * 0.14 : 0), ...e)
+        p.closePath()
+      }
+      fill(c, strip, shade(c, 0, a[1], 0, e[1], [[0, l + 0.12], [0.45, l], [1, l - 0.2]]))
+      if (over && !inside)
+        for (const u of [0.3, 0.62]) stroke(c, (p) => { p.moveTo(a[0] + 0.6, a[1] + (e[1] - a[1]) * u); p.lineTo(b[0] - 0.6, b[1] + (d[1] - b[1]) * u) }, tone(l - 0.16, 0.4), 0.35)
+    }
+}
+
+/** Half of its rim, two canes wound about each other. */
+function brim(c: Ctx, front: boolean) {
+  const { mouth, rx, ry } = BASKET
+  const s = front ? 1 : -1
+  const at = (a: number): Pt => [-Math.cos(a) * (rx + 0.8), mouth + s * Math.sin(a) * ry]
+  const line = (dy: number): Trace => (p) => {
+    for (let i = 0; i <= 40; i += 1) {
+      const [x, y] = at((i / 40) * Math.PI)
+      if (i) p.lineTo(x, y + dy)
+      else p.moveTo(x, y + dy)
+    }
+  }
+  stroke(c, line(1.2), tone(0.07, 0.8), 5.4)
+  stroke(c, line(0), tone(front ? 0.44 : 0.32), 4.6)
+  for (let i = 0; i < 26; i += 1) {
+    const a = ((i + 0.5) / 26) * Math.PI
+    const [x, y] = at(a)
+    const l = (front ? 0.82 : 0.6) - (i / 26) * 0.3
+    stroke(c, (p) => { p.moveTo(x - 1.5, y + 1.7); p.quadraticCurveTo(x - 0.4, y - 0.6, x + 1.9, y - 1.7) }, tone(l), 1.7)
+    stroke(c, (p) => { p.moveTo(x + 0.1, y + 2); p.lineTo(x + 2.9, y - 1.2) }, tone(0.1, 0.55), 0.5)
+  }
+}
+
+/** What stands behind the stones: the bank it is on, the inside of it, and the stones underneath. */
+function basket(c: Ctx, r: Rand) {
+  wet(c, 0, 5, 70, 6)
+  const [w, h] = [64, 13]
+  const earth: Trace = (p) => {
+    p.moveTo(-w, 4)
+    for (let x = -w; x <= w; x += 4) p.lineTo(x, moundTop(x, w, h) + Math.sin(x * 0.7) * 0.5)
+    p.quadraticCurveTo(w * 0.5, 8.5, 0, 8.8)
+    p.quadraticCurveTo(-w * 0.5, 8.5, -w, 4)
+  }
+  fill(c, earth, shade(c, 0, -h, 0, 9, [[0, 0.42], [0.5, 0.25], [1, 0.07]]))
+  within(c, earth, () => {
+    for (let i = 0; i < 320; i += 1) fill(c, oval(jig(r, w), -h + (h + 9) * r(), 0.4 + 0.9 * r(), 0.25 + 0.4 * r()), tone(r() < 0.55 ? 0.05 : 0.6, 0.25))
+  })
+  for (const [x, long, seed] of [[-46, 13, 61], [-55, 9, 62], [-30, 10, 63], [44, 12, 64], [54, 9, 65], [30, 9, 66]]) tuft(c, x, moundTop(x, w, h) + 1.5, long, seed)
+  const { mouth, rx, ry } = BASKET
+  fill(c, oval(0, mouth, rx, ry), tone(0.08))
+  within(c, oval(0, mouth, rx, ry), () => {
+    weave(c, r, true)
+    c.fillStyle = shade(c, 0, mouth - ry, 0, mouth + ry, [[0, 0.03, 0.15], [1, 0.03, 0.6]])
+    c.fillRect(-rx, mouth - ry, rx * 2, ry * 2)
+  })
+  brim(c, false)
+  for (const [i, [x, y, a, b, l]] of [[-27, 1, 11, 6.4, 0.44], [27, 1, 12, 6.6, 0.5], [0, -3, 13, 6.6, 0.4], [-12, 6, 13, 7, 0.56], [14, 6.5, 13, 7, 0.46]].entries()) cobble(c, 80 + i, x, mouth + y, a, b, l, 0.9)
+}
+
+/** What stands before them: the near side of it, and the grass that has grown up it. */
+function basketFront(c: Ctx, r: Rand) {
+  const { foot } = BASKET
+  for (let i = 5; i > 0; i -= 1) fill(c, oval(3, foot + 9, BASKET.base + i * 1.6, 4 + i * 0.7), tone(0.03, 0.12))
+  weave(c, r, false)
+  // Its foot is in the damp.
+  c.save()
+  c.globalCompositeOperation = 'source-atop'
+  c.fillStyle = shade(c, 0, foot - 14, 0, foot + 10, [[0, 0.04, 0], [1, 0.03, 0.55]])
+  c.fillRect(-50, foot - 14, 100, 26)
+  c.restore()
+  brim(c, true)
+  for (const [x, long, seed] of [[-32, 13, 71], [-22, 8, 72], [27, 11, 73], [36, 14, 74], [6, 6, 75]]) tuft(c, x, foot + 9 - Math.abs(x) * 0.1, long, seed)
+}
+
 export const THINGS = {
   stone: { box: [-37, -36, 37, 14], variants: 1, paint: (c, r) => boulder(c, r) },
   bridge: { box: [-62, -56, 62, 8], variants: 1, paint: (c, r) => bridge(c, r) },
   pebbles: { box: [-66, -10, 62, 14], variants: 3, paint: (c, _, v) => pebbles(c, v) },
-  slabs: { box: [-56, -59, 66, 25], variants: 3, paint: (c, _, v) => slabs(c, v) },
+  slab: { box: [-22, -18, 22, 14], variants: 3 * SLAB_SHAPES, paint: (c, _, v) => slab(c, v) },
   log: { box: [-58, -41, 58, 6], variants: 1, paint: (c, r) => log(c, r) },
   lily: { box: [-49, -23, 49, 21], variants: 1, paint: (c, r) => lily(c, r) },
   weed: { box: [-4, -2, 4, 3], variants: 4, paint: weed },
   pole: { box: [-6, -POLE - 2, 6, 1], variants: 1, paint: (c, r) => pole(c, r) },
   flint: { box: [-17, -9, 17, 12], variants: 3, paint: flint },
+  basket: { box: [-76, -66, 76, 13], variants: 1, paint: (c, r) => basket(c, r) },
+  basketFront: { box: [-50, -52, 50, 8], variants: 1, paint: (c, r) => basketFront(c, r) },
 } satisfies Record<string, Subject>

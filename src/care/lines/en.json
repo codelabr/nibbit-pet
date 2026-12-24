@@ -114,6 +114,9 @@
   "pond.rewind": [
     "Look back"
   ],
+  "pond.skip": [
+    "Drag a stone, then flick it across the pond"
+  ],
   "quiet.call": [
     "Talking to someone? I’ll wait."
   ],

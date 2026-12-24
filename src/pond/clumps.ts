@@ -9,7 +9,8 @@ import { drawFloats, FORE, growClump } from './clumpArt'
 import { type Clump, clumpKey, clumpYear, type Own, ownKey } from './data'
 import { buildFarYear, type FarYear, flattenClump } from './farYear'
 import { SLANT, type Stroke } from './hand'
-import { type Band, clearOfLeaf, placeIn, tiers } from './tiers'
+import { rightOfPath } from './stepping'
+import { type Band, clearOfLeaf, NEAR_MARGIN, placeIn, tiers } from './tiers'
 import type { Season } from './weather'
 
 /**
@@ -126,7 +127,7 @@ export function createClumps(paints: LotusPaints, calm: boolean): Clumps {
   function place(c: Clump, band: Band) {
     const p = placeIn(band, c.x, c.y, width, horizon)
     // Only the frog's own choice is moved: a Tết seed grows where it was put.
-    const x = band.tier === 'near' && c.month ? clearOfLeaf(p, leaf, width) : p.x
+    const x = band.tier === 'near' && c.month ? clearOfLeaf({ ...p, x: rightOfPath(p.x, p.y / Math.max(1, horizon), width, NEAR_MARGIN) }, leaf, width) : p.x
     return { x, y: horizon - p.y, s: p.scale }
   }
 

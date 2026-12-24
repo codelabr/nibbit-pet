@@ -188,7 +188,7 @@ fn replaying_the_log_gives_the_pond_back() {
         let c = w.pond.new_weeks(t.date(), &days);
         w.take(t, c);
     }
-    assert!(!w.pond.clumps.is_empty() && !w.pond.guests.is_empty() && !w.pond.bank.is_empty());
+    assert!(!w.pond.clumps.is_empty() && !w.pond.guests.is_empty());
     assert_eq!(Pond::replay(&w.log).as_ref(), Some(&w.pond));
     // Through JSON, the way the file holds it.
     let text: Vec<String> = w
@@ -315,10 +315,6 @@ fn a_machine_off_for_the_first_week_of_a_month_still_gets_one_clump() {
         .filter_map(|c| c.month.as_deref())
         .collect();
     assert_eq!(months, vec!["2027-01", "2027-02", "2027-03"]);
-    assert_eq!(
-        w.pond.bank.iter().map(|b| b.kind).collect::<Vec<_>>(),
-        vec![BankKind::Reeds, BankKind::Stone]
-    );
 }
 
 #[test]
@@ -327,11 +323,6 @@ fn a_month_with_no_break_leaves_no_gap() {
     month_of_breaks(&mut w, 2027, 1);
     // Away through February; back in March.
     w.brk(at(2027, 3, 3, 10, 0), true);
-    assert_eq!(
-        w.pond.bank.len(),
-        1,
-        "February had no break: nothing for it"
-    );
     let months: Vec<_> = w.pond.clumps.iter().map(|c| c.month.as_deref()).collect();
     assert_eq!(months, vec![Some("2027-01"), Some("2027-03")]);
 }
@@ -376,30 +367,6 @@ fn a_month_begun_before_the_rule_gets_its_clump_with_the_seeds_it_has() {
     // Or at the turn of the month, if nobody asked before then.
     let c = w.pond.new_month(ymd(2027, 1, 1));
     assert!(matches!(&c[0], Change::Sow { clump } if clump.month.as_deref() == Some("2026-12")));
-}
-
-#[test]
-fn the_bank_fills_to_twelve_then_grows_each_to_three_stages_then_holds() {
-    let mut w = World::new(2, ymd(2027, 1, 4));
-    let mut day = ymd(2027, 1, 5);
-    for _ in 0..40 {
-        w.brk(day.and_hms_opt(10, 0, 0).unwrap(), true);
-        day = day.checked_add_months(Months::new(1)).unwrap();
-    }
-    // 40 breaks in 40 months: 39 months closed.
-    let p = &w.pond;
-    assert_eq!(p.bank.len(), 12);
-    assert_eq!(
-        p.bank.iter().map(|b| b.kind).collect::<Vec<_>>(),
-        BANK.to_vec()
-    );
-    assert!(
-        p.bank.iter().all(|b| b.grown.len() + 1 == BANK_STAGES),
-        "{:?}",
-        p.bank
-    );
-    // Year two grows them in the same order: reeds first.
-    assert_eq!(p.bank[0].grown[0], "2028-01");
 }
 
 #[test]

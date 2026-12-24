@@ -114,6 +114,9 @@
   "pond.rewind": [
     "Guarda indietro"
   ],
+  "pond.skip": [
+    "Trascina un sasso e lancialo sullo stagno"
+  ],
   "quiet.call": [
     "Stai parlando con qualcuno? Aspetto."
   ],

@@ -3,7 +3,6 @@
  * questions the page asks of it. Only the fields the big pond draws.
  */
 
-import type { BankKind } from './bankArt.ts'
 import { BLOOM, type Corner, CORNER_PODS, type CornerPlant, type CornerPod, drawingStage, SLOT_AT } from '../pet/corner.ts'
 import type { OwnFlower } from './clumpArt.ts'
 import type { GuestKind } from '../pet/guestArt.ts'
@@ -22,12 +21,6 @@ export interface Clump {
   grown?: number
   /** Theirs, when some of what grows by the leaf in the corner belongs to this month (`clumpsOf`). */
   own?: Own[]
-}
-
-export interface BankItem {
-  kind: BankKind
-  month: string
-  grown: string[]
 }
 
 export interface Guest {
@@ -65,7 +58,6 @@ export interface Pond {
   clumps: Clump[]
   pendingTet: number | null
   heronBack: number
-  bank: BankItem[]
   guests: Guest[]
 }
 
@@ -176,6 +168,3 @@ export function shownGuests(guests: Guest[], most = 3): Guest[] {
   for (const list of by.values()) out.push(...list.sort((a, b) => (a.week < b.week ? 1 : -1)).slice(0, most))
   return out.sort((a, b) => a.id - b.id)
 }
-
-/** The stage a thing on the bank has grown to: one for every month that grew it, at most two. */
-export const bankStage = (b: BankItem) => Math.min(2, b.grown.length)

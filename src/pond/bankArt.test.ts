@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import type { LotusPaints } from '../pet/lotus.ts'
 import { blankAlbum } from '../pet/paint/blank.ts'
 import { subject } from '../pet/paint/catalog.ts'
-import { BANK_AT, BANK_KINDS, drawBank, DUCKWEED_SPECKS, duckweedAt, perchOn } from './bankArt.ts'
+import { BANK_AT, BANK_KINDS, drawBank, drawStep, DUCKWEED_SPECKS, duckweedAt, perchOn } from './bankArt.ts'
 import { buildStanding } from './bankMesh.ts'
 import { restAt, willowStrands } from './willowArt.ts'
 
@@ -20,11 +20,14 @@ test('all twelve things on the bank are painted, about the size Appendix A draws
 })
 
 test('a stage thickens what grows, and leaves the rest as it was', () => {
-  for (const kind of ['reeds', 'cattail', 'fern', 'bamboo', 'pebbles', 'steppingStones', 'willow'] as const) {
+  for (const kind of ['reeds', 'cattail', 'fern', 'bamboo', 'pebbles', 'willow'] as const) {
     const { name } = drawBank(kind).pictures[0]
     assert.equal(subject(name).variants, 3, kind)
     assert.deepEqual([0, 1, 2, 3].map((n) => drawBank(kind, n).pictures[0].variant), [0, 1, 2, 2])
   }
+  // The stones of the path only get mossier: four of them, three ages each.
+  assert.equal(subject('slab').variants, 12)
+  assert.deepEqual([0, 1, 2, 3].map((n) => drawStep(5, n).pictures[0].variant), [3, 4, 5, 5])
   assert.equal(subject(drawBank('bridge', 2).pictures[0].name).variants, 1)
   for (const [n, many] of DUCKWEED_SPECKS.entries()) assert.equal(duckweedAt(n).length, many)
   assert.deepEqual(duckweedAt(2).slice(0, DUCKWEED_SPECKS[0]), duckweedAt(0))
