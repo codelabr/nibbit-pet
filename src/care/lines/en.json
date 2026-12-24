@@ -1,4 +1,7 @@
 {
+  "game.best": [
+    "Best: {pads, plural, one {# leaf} other {# leaves}}"
+  ],
   "game.howto": [
     "Hold to wind me up, let go to jump."
   ],

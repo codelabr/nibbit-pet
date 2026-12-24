@@ -83,6 +83,12 @@ export function swayAt(n: number, calm: boolean): number {
   return calm ? a / 2 : a
 }
 
+/** How a round's river goes: how far across its middle is, by how far away. It starts straight ahead. */
+export function courseOf(seed: number): (z: number) => number {
+  const bend = dice(seed)() * Math.PI * 2
+  return (z) => 1.4 * (Math.sin(z * 0.11 + bend) - Math.sin(bend) * Math.exp(-Math.max(0, z) / 5))
+}
+
 export function river(o: RiverOptions): Leaf[] {
   const roll = dice(o.seed)
   const bank = new Set(o.bank ?? [])
@@ -98,8 +104,8 @@ export function river(o: RiverOptions): Leaf[] {
     { n: 0, x: 0, z: 0, r: radiusAt(1), kind: 'pad', sway: 0, rate: 0, phase: 0, spin: 0, pond: true },
   ]
   // The river's centre line wanders; leaves stay within its banks.
-  const bend = roll() * Math.PI * 2
-  const centre = (z: number) => 1.4 * Math.sin(z * 0.11 + bend)
+  roll()
+  const centre = courseOf(o.seed)
   const half = 2.2
   let special = false
   for (let n = 1; n < LEAVES; n++) {

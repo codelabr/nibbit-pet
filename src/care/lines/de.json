@@ -1,4 +1,7 @@
 {
+  "game.best": [
+    "Bestleistung: {pads, plural, one {# Blatt} other {# Blätter}}"
+  ],
   "game.howto": [
     "Halt gedrückt, dann hole ich Schwung – lass los, dann springe ich."
   ],

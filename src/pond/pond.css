@@ -107,53 +107,104 @@ body.pond {
 }
 
 /*
- * The way back, said once and quietly, up in the sky where nothing grows: a
- * pebble off the bank with "Esc" cut into it, and the words beside it with no
- * box round them, in the light of the sky they are read against.
+ * What the pond says (`words.ts`): a line standing in the water at the foot of
+ * the screen, darker towards its foot, and broken up below it. The water about
+ * it lies quiet and a little paler, for the line to be read against whatever
+ * grows there. The colours are the stones' numbers' (`--count-*`, `main.ts`).
  */
-.pond-hint {
+.pond-words {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 40px;
+  pointer-events: none;
+}
+
+.pond-line {
   position: absolute;
   left: 50%;
-  top: 24px;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  transform: translate(-50%, -8px);
-  color: var(--hint-ink, var(--text-2));
-  font-size: 15px;
-  letter-spacing: 0.015em;
-  text-shadow:
-    0 0 5px var(--hint-sky, var(--pond-sky)),
-    0 0 12px var(--hint-sky, var(--pond-sky));
+  bottom: 0;
+  width: max-content;
+  max-width: min(860px, 58vw);
+  transform: translateX(-50%);
+  font-family: 'Palatino Linotype', Palatino, 'Sakkal Majalla', 'Nirmala UI', 'Leelawadee UI', 'Times New Roman', serif;
+  font-size: 27px;
+  line-height: 1.32;
+  letter-spacing: 0.005em;
+  text-align: center;
+  text-wrap: balance;
+  animation: pond-line-in 420ms ease-out both;
+  transition: opacity 380ms ease;
+}
+
+.pond-words:lang(ja) .pond-line {
+  font-family: 'Yu Mincho', 'Hiragino Mincho ProN', serif;
+}
+
+.pond-words:lang(zh) .pond-line {
+  font-family: 'Songti SC', 'Songti TC', 'Microsoft YaHei', 'Microsoft JhengHei', serif;
+}
+
+.pond-words:lang(ko) .pond-line {
+  font-family: AppleMyungjo, Batang, 'Malgun Gothic', serif;
+}
+
+.pond-line::before {
+  content: '';
+  position: absolute;
+  inset: -44px -150px -56px;
+  background: radial-gradient(closest-side, var(--words-water) 30%, color-mix(in srgb, var(--words-water) 62%, transparent) 62%, transparent);
+  opacity: 0.86;
+}
+
+.pond-line span {
+  display: block;
+  padding: 0 0.1em 0.08em;
+  color: transparent;
+  background: linear-gradient(var(--count-top), var(--count-foot) 85%);
+  background-clip: text;
+  -webkit-background-clip: text;
+}
+
+.pond-line-face {
+  position: relative;
+  filter: drop-shadow(0 1px 0.5px var(--count-edge));
+  animation: pond-line-rise 620ms cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+
+/* Only the nearest of it is seen in the water, and less the further down. */
+.pond-line .pond-line-below {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  opacity: 0.32;
+  transform: scaleY(-0.72);
+  transform-origin: top;
+  translate: 0 0.74em;
+  filter: blur(0.8px);
+  mask-image: linear-gradient(transparent calc(100% - 1.15em), #000);
+}
+
+.pond-line.is-gone {
   opacity: 0;
-  transition:
-    opacity 700ms ease,
-    transform 900ms cubic-bezier(0.2, 0.8, 0.3, 1);
-  pointer-events: none;
-  white-space: nowrap;
 }
 
-.pond-hint.is-shown {
-  opacity: 1;
-  transform: translate(-50%, 0);
+@keyframes pond-line-in {
+  from {
+    opacity: 0;
+  }
 }
 
-.pond-hint kbd {
-  /* Worn round by the water, and no two sides of it the same. */
-  padding: 6px 15px 7px 14px;
-  border-radius: 46% 54% 52% 48% / 58% 50% 50% 42%;
-  background:
-    radial-gradient(ellipse 62% 52% at 34% 20%, color-mix(in srgb, var(--pet-eye) 62%, transparent), transparent),
-    radial-gradient(ellipse 95% 100% at 40% 26%, var(--pet-belly) 25%, var(--pet-skin) 68%, var(--pet-spot) 100%);
-  box-shadow:
-    inset -3px -4px 6px color-mix(in srgb, var(--pet-shadow) 20%, transparent),
-    0 1px 1px color-mix(in srgb, var(--pet-shadow) 26%, transparent),
-    0 4px 7px color-mix(in srgb, var(--pet-shadow) 24%, transparent);
-  color: color-mix(in srgb, var(--pet-line) 82%, var(--pet-spot));
-  font: 600 13px/1 'Segoe UI', system-ui, sans-serif;
-  letter-spacing: 0.05em;
-  /* Cut in: the light catches the lower lip of it. */
-  text-shadow: 0.5px 1px 0 color-mix(in srgb, var(--pet-eye) 65%, transparent);
+@keyframes pond-line-rise {
+  from {
+    clip-path: inset(0 -20% 100% -20%);
+    translate: 0 0.7em;
+  }
+  to {
+    clip-path: inset(-20%);
+    translate: none;
+  }
 }
 
 .pond-rewind {
@@ -229,13 +280,11 @@ body.pond {
   cursor: grab;
 }
 
-/* Leaf Hop: the score in a corner, the result in the middle, no other words. */
+/* Leaf Hop: the number of leaves standing in the water, like the stones' (`.skip-count`), and the most there ever were on the line below it. */
 .hop-hud {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
 }
 
 /* A new round fades home rather than sliding the whole way back. */
@@ -251,70 +300,31 @@ body.pond {
   display: none;
 }
 
-.hop-score {
-  position: absolute;
-  top: 22px;
-  left: 26px;
-  font-size: 28px;
-  font-weight: 600;
-}
-
-.hop-result {
-  position: absolute;
+.hop-count {
   left: 50%;
-  top: 30%;
-  transform: translate(-50%, -50%);
-  text-align: center;
-  opacity: 0;
-  transition: opacity 300ms ease;
+  top: 80vh;
+  transform: translate(-50%, -100%);
+  font-size: 58px;
+  transition:
+    font-size 700ms cubic-bezier(0.2, 0.9, 0.3, 1),
+    top 700ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 
-.hop-result.is-shown {
-  opacity: 1;
+/* The round is over: this many. */
+.hop-count.is-over {
+  top: 75vh;
+  font-size: 104px;
 }
 
-.hop-pads {
-  font-size: 72px;
-  font-weight: 700;
-  line-height: 1;
-}
-
-.hop-best {
-  margin-top: 6px;
-  font-size: 22px;
-  color: var(--text-3);
-}
-
-.hop-best:empty {
-  display: none;
+.hop-count.is-over.is-record {
+  font-size: 124px;
 }
 
 #pond.is-river .pond-lookback {
   display: none;
 }
 
-/* The basket of stones: how it is played, and the hand that shows it. */
-.skip-how {
-  position: absolute;
-  max-width: 260px;
-  padding: 6px 12px;
-  border-radius: 12px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  color: var(--text);
-  font-size: 14px;
-  line-height: 1.35;
-  opacity: 0;
-  translate: 0 6px;
-  transition: opacity 250ms, translate 250ms;
-  pointer-events: none;
-}
-
-.skip-how.is-shown {
-  opacity: 1;
-  translate: none;
-}
-
+/* The hand that shows how a stone is thrown. */
 .skip-hand {
   position: absolute;
   left: 0;
@@ -427,18 +437,11 @@ body.pond {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pond-hint {
-    transform: translate(-50%, 0);
-    transition: opacity 300ms;
-  }
-
+  .pond-line,
+  .pond-line-face,
   .skip-num,
   .skip-num.is-below {
     animation: none;
-  }
-
-  .skip-how {
-    translate: none;
   }
 
   .pond-leaf,

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { buildLotus, drawLotus, type LotusPaints } from '../pet/lotus'
-import { buildFrog, LID_PARKED, type FrogRig, type PetColors } from '../pet/model'
+import { buildFrog, LID_PARKED, type FrogRig } from '../pet/model'
 import { buildPad, type LilyPad, PAD_R, PAD_Y } from '../pet/pad'
 import { type PoseName, PoseSpring } from '../pet/poses'
 import { drawBank } from './bankArt'
@@ -8,13 +8,17 @@ import { type BankMesh, buildStanding } from './bankMesh'
 import { aim, airtime, distance, height, HOLD_MAX, landOn, streak, strength, type Verdict } from './hop'
 import { HopCam } from './hopcam'
 import { CARRIED, drawPole, POLE } from './poleArt'
-import { type Leaf, leafAt, LOG_LONG, river } from './river'
+import { createCanal } from './canal'
+import { createCanalLife } from './canalLife'
+import type { PondColors } from './palette'
+import { courseOf, type Leaf, leafAt, LOG_LONG, river } from './river'
 import { project, type View } from './tiers'
+import { REST, Turn, viewOf } from './turn'
 
 /**
- * Leaf Hop, drawn (architecture §9, "Vẽ"; UX "Nhảy lá"). The pond's sky and
- * water stay; the clumps, the bank and the guests step aside, and the river
- * runs away from you to the horizon. Everything on it is placed through
+ * Leaf Hop, drawn (architecture §9, "Vẽ"; UX "Nhảy lá"). They turn from the
+ * pond to the canal off its right shore (`turn.ts`), which runs away from you
+ * to the horizon between its banks (`canal.ts`). Everything on it is placed through
  * `project()`, so a hop of the same strength is the same length on screen at
  * any depth once the camera has slid up.
  *
@@ -30,8 +34,6 @@ import { project, type View } from './tiers'
 
 /** Leaf pool: as many as can be on screen at once. */
 const POOL = 16
-/** Things on the banks either side, per side. */
-const BANK_POOL = 9
 /** How far ahead the river is drawn, world units. */
 const AHEAD = 16
 /** Seconds after a miss before a press starts the next round. */
@@ -40,7 +42,7 @@ const AGAIN_S = 1
 const REPORT_S = 5
 
 export interface GameDeps {
-  colors: PetColors
+  colors: PondColors
   paints: LotusPaints
   size: number
   calm: boolean
@@ -48,10 +50,18 @@ export interface GameDeps {
   bank: () => string[]
   /** The day's wind along the river, -0.12..0.12. */
   wind: number
+  /** How it blows just now, for what grows: radians. */
+  breeze: () => number
+  /** How dark it is and how hard it rains, 0..1. */
+  weather: () => { night: number; wet: number }
   /** A ripple on the water at a world point. */
   ripple: (x: number, y: number, strength: number) => void
   plop: (strength: number) => void
   say: (key: string, vars?: Record<string, string | number>) => void
+  /** The most leaves there ever were, on the water; null takes it away. */
+  best: (pads: number | null) => void
+  /** The frog's place in the pond, world px: its leaf comes from there, and goes back. */
+  home: () => { x: number; y: number }
   /** Rust: begin a round (false: no ticket left); time played; a round's result. */
   start: () => Promise<boolean>
   played: (seconds: number) => void
@@ -76,14 +86,19 @@ export interface Game {
   release: () => void
   /** Esc: leave the round; the ticket keeps its time. */
   escape: () => void
+  /** How far they have turned from the pond to the canal, and how far they have gone up to it: 0..1. */
+  readonly pan: number
+  readonly gone: number
+  /** How far the reeds have parted at the canal's mouth, 0..1. */
+  setOpen: (to: number) => void
   step: (dt: number) => void
-  setColors: (c: PetColors) => void
+  setColors: (c: PondColors, night: number) => void
   /** For checking from a console. */
   debug: () => Record<string, unknown>
   dispose: () => void
 }
 
-type State = 'ready' | 'hold' | 'air' | 'ride' | 'sunk' | 'leaving'
+type State = 'coming' | 'ready' | 'hold' | 'air' | 'ride' | 'sunk' | 'leaving'
 
 interface Prop {
   mesh: BankMesh
@@ -112,14 +127,17 @@ function softDisc(rings = 5, around = 28): THREE.BufferGeometry {
 
 export function createGame(d: GameDeps): Game {
   const root = new THREE.Group()
-  root.visible = false
+  /** What there is only while it is played: the leaves, the frog. The canal is there always, off the pond's right shore. */
+  const cast = new THREE.Group()
+  cast.visible = false
+  root.add(cast)
 
   const pads: LilyPad[] = []
   for (let i = 0; i < POOL; i++) {
     const p = buildPad({ water: d.colors.water }, d.paints.album, d.calm)
     p.setShown(true)
     p.root.visible = false
-    root.add(p.root)
+    cast.add(p.root)
     pads.push(p)
   }
   // What a leaf can be instead of a lotus leaf, drawn as the bank draws them.
@@ -130,47 +148,35 @@ export function createGame(d: GameDeps): Game {
     if (!list[i]) {
       const drawing = drawBank(kind === 'bounce' ? 'waterLily' : kind === 'log' ? 'driftwood' : 'stone', 1)
       const mesh = buildStanding(drawing, d.paints, 1.25, 1.25)
-      root.add(mesh.root)
+      cast.add(mesh.root)
       list[i] = { mesh, kind }
     }
     return list[i]
   }
-  // The banks: reeds, or whatever tall things the pond's bank has.
-  const sides: BankMesh[] = []
-  let sideKinds: string[] = []
-  function buildSides() {
-    for (const m of sides) {
-      root.remove(m.root)
-      m.dispose()
-    }
-    sides.length = 0
-    const tall = d.bank().filter((k) => ['reeds', 'willow', 'cattail', 'bamboo'].includes(k))
-    sideKinds = tall.length ? tall : ['reeds']
-    for (let i = 0; i < BANK_POOL * 2; i++) {
-      const kind = sideKinds[i % sideKinds.length] as Parameters<typeof drawBank>[0]
-      const m = buildStanding(drawBank(kind, 2), d.paints, 1.25, 1.25 * 1.1)
-      root.add(m.root)
-      sides.push(m)
-    }
-  }
+  // The banks, and what grows on them.
+  const canal = createCanal(0x51ed, d.calm)
+  root.add(canal.root)
+  let course: (z: number) => number = () => 0
+  const life = createCanalLife(d.paints, d.ripple, d.calm)
+  cast.add(life.root)
 
   // Three perfect landings in a row: the next leaf flowers.
   const bloom = buildLotus(drawLotus(4), d.paints, 1.1)
   bloom.root.visible = false
-  root.add(bloom.root)
+  cast.add(bloom.root)
 
   // The frog, seen from behind.
   const rig: FrogRig = buildFrog(d.colors)
-  root.add(rig.root)
+  cast.add(rig.root)
   const limbs = new PoseSpring('backSit')
   const pose = (p: PoseName) => limbs.set(p)
   // Its shadow on the water: the cue to depth.
   const shadowMat = new THREE.MeshBasicMaterial({ color: d.colors.line, transparent: true, vertexColors: true, depthWrite: false })
   const shadow = new THREE.Mesh(softDisc(), shadowMat)
-  root.add(shadow)
+  cast.add(shadow)
   // The record: a bamboo pole, standing on its leaf or over the frog's shoulder.
   const pole = buildStanding(drawPole(), d.paints, 1, 1)
-  root.add(pole.root)
+  cast.add(pole.root)
   const carried = buildStanding(drawPole(), d.paints, 0.01, 1)
   holdPole(carried)
   rig.body.add(carried.root)
@@ -180,7 +186,7 @@ export function createGame(d: GameDeps): Game {
   const under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }))
   under.renderOrder = 1
   under.visible = false
-  root.add(under)
+  cast.add(under)
   // Painted things have soft edges and go after everything solid, so all of
   // this has to go after them in turn, among what is transparent.
   rig.root.traverse((o) => {
@@ -193,28 +199,35 @@ export function createGame(d: GameDeps): Game {
     if (m) m.transparent = true
   })
 
-  // The words on screen: the score, and the result after a miss.
+  // The score: a number that comes up out of the water before the frog, as the
+  // skipping stones' do, and stands there taller once the round is over.
   const hud = document.createElement('div')
   hud.className = 'hop-hud'
   hud.hidden = true
-  hud.innerHTML = '<div class="hop-score"></div><div class="hop-result"><div class="hop-pads"></div><div class="hop-best"></div></div>'
+  const count = document.createElement('div')
+  count.className = 'skip-count hop-count'
+  hud.append(count)
   document.getElementById('pond')?.append(hud)
-  const scoreEl = hud.querySelector<HTMLDivElement>('.hop-score')!
-  const resultEl = hud.querySelector<HTMLDivElement>('.hop-result')!
-  const padsEl = hud.querySelector<HTMLDivElement>('.hop-pads')!
-  const bestEl = hud.querySelector<HTMLDivElement>('.hop-best')!
 
   let width = 1
   let worldH = 1
   let horizon = 1
   let view: View = { cx: 0, row: 1, unit: 1 }
   const cam = new HopCam(d.calm)
+  const turn = new Turn(d.calm)
+  /** How far the reeds have parted at the canal's mouth. */
+  let open = 0
+  let still = 0
+  let wake = 0
 
   let active = false
   let state: State = 'ready'
   let leaves: Leaf[] = []
   let seed = (Date.now() >>> 0) ^ 0x5eed
+  /** It is the canal they have been looking at from the pond, and not yet played. */
+  let fresh = true
   let t = 0
+  let clock = 0
   let on = 0
   /** World position of the frog: across, away, up. */
   const frog = { x: 0, z: 0, h: 0 }
@@ -236,19 +249,42 @@ export function createGame(d: GameDeps): Game {
   let sunkAt = 0
   let face = Math.PI
 
+  let shownScore = 0
+  /** The round is over: its number tall, and under it the most there ever was, or neither. */
+  function setResult(on: boolean, record = false) {
+    count.classList.toggle('is-over', on)
+    count.classList.toggle('is-record', record)
+    d.best(on && best > 0 && !record ? best : null)
+  }
+
   function setScore(n: number) {
-    scoreEl.textContent = n > 0 ? String(n) : ''
+    if (n === shownScore) return
+    shownScore = n
+    count.replaceChildren(
+      ...(n > 0 ? ['skip-num', 'skip-num is-below'] : []).map((c) => {
+        const el = document.createElement('span')
+        el.className = c
+        el.textContent = String(n)
+        return el
+      }),
+    )
   }
 
   function newRiver() {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     leaves = river({ seed, bank: d.bank(), wind: d.wind, calm: d.calm, pondSteps: 2 })
+    course = courseOf(seed)
+    canal.plant(seed, course)
   }
+
+  newRiver()
 
   async function newRound(): Promise<boolean> {
     if (!(await d.start())) return false
     rounds += 1
-    newRiver()
+    // The first is on the canal that could be seen from the pond.
+    if (!fresh) newRiver()
+    fresh = false
     t = 0
     on = 0
     pads0 = 0
@@ -263,20 +299,41 @@ export function createGame(d: GameDeps): Game {
     face = Math.PI
     pose('backSit')
     state = 'ready'
-    cam.home(0)
-    resultEl.classList.remove('is-shown')
+    if (active) cam.home(0)
+    else cam.set(0)
+    life.settle(0)
+    setResult(false)
     setScore(0)
-    if (rounds <= 3) d.say('game.howto')
+    if (rounds <= 3 && !turn.moving && active) d.say('game.howto')
     return true
   }
 
+  /** Out of the canal, back the way they came. */
   function leave() {
-    if (!active) return
-    active = false
-    root.visible = false
-    hud.hidden = true
+    if (!active || turned) return
     if (unreported > 0) d.played(Math.round(unreported))
     unreported = 0
+    turned = true
+    state = 'leaving'
+    flight = null
+    frog.h = 0
+    carrying = false
+    setScore(0)
+    setResult(false)
+    // From far up it, a blink back to its head: nobody watches the whole way again.
+    if (cam.z > 0.01) cam.home(0)
+    turn.go(0)
+  }
+  let turned = false
+
+  function gone() {
+    active = false
+    turned = false
+    fresh = true
+    turn.set(0)
+    cam.set(0)
+    cast.visible = false
+    hud.hidden = true
     d.exit()
   }
 
@@ -288,10 +345,8 @@ export function createGame(d: GameDeps): Game {
     const pads = pads0
     carrying = false
     const record = await d.round(pads)
-    padsEl.textContent = String(pads)
-    bestEl.textContent = best > 0 && !record ? String(best) : ''
-    resultEl.classList.add('is-shown')
-    resultEl.classList.toggle('is-record', record)
+    setScore(pads)
+    setResult(true, record)
     if (record) {
       best = pads
       d.say('game.record', { pads })
@@ -371,9 +426,23 @@ export function createGame(d: GameDeps): Game {
   }
 
   function toScreen(x: number, z: number) {
-    const p = project(x, z, cam.z, view)
-    return { x: p.x, y: horizon - p.y, scale: p.scale }
+    // The eye goes with the bends of it, a little ahead of the frog.
+    const from = cam.z - turn.back
+    const p = project(x - 0.8 * course(Math.max(0, from + 1.5)), z, from, view)
+    return { x: p.x + (1 - turn.pan) * (REST.x * width - view.cx), y: horizon - p.y, scale: p.scale }
   }
+
+  /** The leaf the frog is on, coming from its place in the pond or going back to it; and anywhere on that leaf. */
+  function onLeaf(x: number, z: number) {
+    if (!turn.moving) return toScreen(x, z)
+    const p = project(x - 0.8 * course(cam.z + 1.5), z, cam.z, view)
+    const h = d.home()
+    const u = turn.ride
+    return { x: h.x + (p.x - h.x) * u, y: h.y + (horizon - p.y - h.y) * u, scale: 1 + (p.scale - 1) * u }
+  }
+
+  /** The rule everything on the pond stands by: as near as it is low on the water. */
+  const deep = (y: number) => -800 + 0.8 * (horizon - y)
 
   function drawLeaves() {
     for (const p of pads) p.root.visible = false
@@ -383,9 +452,9 @@ export function createGame(d: GameDeps): Game {
     for (const l of leaves) {
       if (l.z < cam.z - 1.2 || l.z > cam.z + AHEAD) continue
       const at = leafAt(l, t)
-      const p = toScreen(at.x, at.z)
+      const p = l.n === on ? onLeaf(at.x, at.z) : toScreen(at.x, at.z)
       const s = p.scale * (l.r / 0.5)
-      const depth = -400 - (l.z - cam.z) * 4
+      const depth = deep(p.y)
       const pad = pads[l.n % POOL]
       if (l.kind === 'pad' || l.kind === 'bounce') {
         pad.root.visible = true
@@ -408,27 +477,19 @@ export function createGame(d: GameDeps): Game {
     }
   }
 
-  function drawSides() {
-    const n = sides.length / 2
-    const step = 1.7
-    const first = Math.floor(cam.z / step) - 1
-    for (let i = 0; i < sides.length; i++) {
-      const side = i % 2 === 0 ? -1 : 1
-      const k = first + Math.floor(i / 2)
-      const z = k * step + (side > 0 ? step / 2 : 0)
-      const wob = Math.sin(k * 12.9898 + side) * 0.35
-      const p = toScreen(side * (3.4 + wob) + 1.4 * Math.sin(z * 0.11), z)
-      const m = sides[i]
-      m.root.visible = z > cam.z - 1.5 && z < cam.z + AHEAD && i / 2 < n
-      m.root.position.set(p.x, p.y, -420 - (z - cam.z) * 4)
-      m.root.scale.setScalar(p.scale * 1.1)
-    }
+  function drawBanks() {
+    canal.draw(cam.z - turn.back, onScreen, horizon, width, clock, d.breeze(), open)
+  }
+
+  const onScreen = (x: number, z: number) => {
+    const p = toScreen(x, z)
+    return { x: p.x, y: p.y, px: p.scale * view.unit }
   }
 
   function drawFrog(dt: number) {
     limbs.step(dt)
     rig.applyPose(limbs.now)
-    const p = toScreen(frog.x, frog.z)
+    const p = onLeaf(frog.x, frog.z)
     const size = d.size * p.scale
     const lift = frog.h * view.unit * p.scale
     const sink = state === 'sunk' ? Math.max(0, 1 - sunkAt * 3) * size * 0.9 + size * 0.25 : 0
@@ -436,7 +497,7 @@ export function createGame(d: GameDeps): Game {
     rig.root.scale.setScalar(size)
     // Up again, it shakes the water off its head, laughing.
     const shake = state === 'sunk' && !d.calm ? Math.sin(sunkAt * 17) * 0.4 * Math.exp(-((sunkAt - 0.75) ** 2) / 0.07) : 0
-    rig.turn.rotation.y += (face + shake - rig.turn.rotation.y) * Math.min(1, dt * (shake ? 18 : 10))
+    rig.turn.rotation.y += (face + shake - rig.turn.rotation.y) * Math.min(1, dt * (shake ? 18 : turn.moving ? 2.4 : 10))
     const laugh = state === 'sunk' ? 0.8 * Math.min(1, Math.max(0, (sunkAt - 0.35) * 5)) : 0
     rig.setGape(laugh)
     // From behind it is the backs of its eyes that show.
@@ -462,7 +523,7 @@ export function createGame(d: GameDeps): Game {
     if (!carrying && best > 0 && leaves[best]) {
       const at = leafAt(leaves[best], t)
       const q = toScreen(at.x, at.z)
-      pole.root.position.set(q.x, q.y, -399 - (leaves[best].z - cam.z) * 4)
+      pole.root.position.set(q.x, q.y, deep(q.y) + 1)
       // Never too small to make out: far off, it is the one thing to aim for.
       pole.root.scale.setScalar(Math.max(24 / POLE, (d.size * q.scale) / 100))
       pole.root.visible = leaves[best].z < cam.z + AHEAD
@@ -478,7 +539,6 @@ export function createGame(d: GameDeps): Game {
       best = b
       rounds = r
       budget = left
-      buildSides()
       since = 0
       unreported = 0
       ticketOut = false
@@ -486,12 +546,17 @@ export function createGame(d: GameDeps): Game {
       // and a frame stepped on a river with no leaves throws.
       if (!(await newRound())) return false
       active = true
-      root.visible = true
+      cast.visible = true
       hud.hidden = false
+      // It sits as it sat in the pond, and turns to where they are going.
+      state = 'coming'
+      face = Math.PI
+      rig.turn.rotation.y = 0
+      turn.go(1)
       return true
     },
     anchor() {
-      const p = toScreen(frog.x, frog.z)
+      const p = onLeaf(frog.x, frog.z)
       const top = worldH - (p.y + frog.h * view.unit * p.scale)
       return { x: p.x, y: top - d.size * p.scale * 1.05, feet: top, flying: state === 'air' }
     },
@@ -500,10 +565,11 @@ export function createGame(d: GameDeps): Game {
       worldH = h
       horizon = hz
       // The frog's row: about a third of the way up the screen.
-      view = { cx: width * 0.5, row: Math.max(80, hz - h / 3), unit: PAD_R / 0.5 }
+      view = viewOf(width, h, hz, PAD_R / 0.5)
+      still = 0
     },
     press() {
-      if (!active) return
+      if (!active || turn.moving) return
       if (state === 'ready' || state === 'ride') {
         state = 'hold'
         held = 0
@@ -523,13 +589,59 @@ export function createGame(d: GameDeps): Game {
       hop(on + 1, strength(held))
     },
     escape() {
-      leave()
+      // Twice, and there is nothing left to watch.
+      if (turned) turn.set(0)
+      else leave()
+    },
+    get pan() {
+      return turn.pan
+    },
+    get gone() {
+      return 1 - turn.back / REST.back
+    },
+    setOpen(to) {
+      open = to
     },
     step(dt) {
-      if (!active || !leaves.length) return
+      if (!leaves.length) return
+      clock += dt
+      if (!active) {
+        // From the pond it is a small thing a long way off: a few times a second is often enough.
+        still -= dt
+        if (still <= 0) {
+          still = 0.05
+          drawBanks()
+        }
+        return
+      }
       t += dt
-      since += dt
-      unreported += dt
+      if (turn.moving) {
+        turn.step(dt)
+        // The leaf goes through the water.
+        wake -= dt
+        if (wake <= 0 && !d.calm) {
+          wake = 0.17
+          const p = onLeaf(frog.x, frog.z)
+          d.ripple(p.x, p.y, 0.3)
+        }
+        if (!turn.moving && turned) return gone()
+        if (!turn.moving && state === 'coming') {
+          state = 'ready'
+          if (rounds <= 3) d.say('game.howto')
+        }
+      } else if (turned) return gone()
+      if (turned && cam.z < 0.01 && on !== 0) {
+        on = 0
+        offset = { x: 0, z: 0 }
+      }
+      if (turned) {
+        face = 0
+        pose('sit')
+      }
+      if (!turn.moving) {
+        since += dt
+        unreported += dt
+      }
       if (unreported >= REPORT_S) {
         d.played(Math.round(unreported))
         unreported = 0
@@ -548,7 +660,7 @@ export function createGame(d: GameDeps): Game {
         frog.z = flight.from.z + (flight.to.z - flight.from.z) * u
         frog.h = height(u, flight.d)
         if (u >= 1) landed()
-      } else if (state === 'ride' || state === 'ready' || state === 'hold' || state === 'leaving') {
+      } else if (state === 'ride' || state === 'ready' || state === 'coming' || state === 'hold' || state === 'leaving') {
         const l = leafAt(leaves[on], t)
         frog.x = l.x + offset.x
         frog.z = l.z + offset.z
@@ -559,11 +671,13 @@ export function createGame(d: GameDeps): Game {
       }
       for (const p of pads) if (p.root.visible) p.step(dt, performance.now())
       drawLeaves()
-      drawSides()
+      drawBanks()
+      life.step(dt, { from: cam.z - Math.min(turn.back, 1), at: onScreen, course, horizon, ...d.weather() })
       drawFrog(dt)
-      hud.style.setProperty('--veil', String(cam.veil))
+      hud.style.setProperty('--veil', String(Math.max(cam.veil, turn.veil)))
     },
     debug: () => ({
+      turn: [+turn.pan.toFixed(2), +turn.ride.toFixed(2), +turn.back.toFixed(2)],
       state,
       on,
       pads: pads0,
@@ -576,8 +690,10 @@ export function createGame(d: GameDeps): Game {
       since: +since.toFixed(1),
       budget,
     }),
-    setColors(c) {
+    setColors(c, night) {
       rig.setColors(c)
+      canal.setColors(c, night)
+      life.setColors(new THREE.Color(c.line).lerp(new THREE.Color(c.near), 0.35), c.moon)
       for (const p of pads) p.setColors({ water: c.water })
       shadowMat.color.set(c.line)
     },
@@ -586,7 +702,8 @@ export function createGame(d: GameDeps): Game {
       rig.dispose()
       for (const p of pads) p.dispose()
       for (const list of props.values()) for (const pr of list) pr.mesh.dispose()
-      for (const m of sides) m.dispose()
+      canal.dispose()
+      life.dispose()
       shadow.geometry.dispose()
       shadowMat.dispose()
       pole.dispose()

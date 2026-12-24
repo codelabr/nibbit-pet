@@ -170,6 +170,8 @@ export interface Pieces {
   readonly count: number
   /** Puts piece `i` this far from where it was put down, px, y up. */
   move: (i: number, dx: number, dy: number) => void
+  /** The same, and its right side `across` px higher than its middle, and its far side `along`. */
+  tip: (i: number, dx: number, dy: number, across: number, along: number) => void
 }
 
 /** Pictures laid by `placeSprites`: a piece each, four corners, in the order they were put down. */
@@ -188,6 +190,17 @@ export function piecesIn(meshes: THREE.Object3D[]): Pieces {
       const r = at[i]
       if (!r) return
       for (let v = r.from; v < r.from + 4; v += 1) r.attr.setXY(v, r.base[v * 3] + dx, r.base[v * 3 + 1] + dy)
+      r.attr.needsUpdate = true
+    },
+    tip(i, dx, dy, across, along) {
+      const r = at[i]
+      if (!r) return
+      // Its corners, as `placeSprites` lays them: along the top, and back along the foot.
+      for (let k = 0; k < 4; k += 1) {
+        const v = r.from + k
+        const up = (k === 1 || k === 2 ? across : -across) + (k < 2 ? along : -along)
+        r.attr.setXY(v, r.base[v * 3] + dx, r.base[v * 3 + 1] + dy + up)
+      }
       r.attr.needsUpdate = true
     },
   }

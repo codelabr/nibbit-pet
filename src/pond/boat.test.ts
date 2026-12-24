@@ -1,8 +1,8 @@
 // node --test src/pond/boat.test.ts
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Angler, ROD } from './angler.ts'
-import { Boat, broadside, newPlace, paddleAt, PULL, SHAFT, wrap } from './boat.ts'
+import { Angler, LINE, ROD } from './angler.ts'
+import { Boat, broadside, newPlace, paddleAt, poseAt, PULL, SHAFT, wrap } from './boat.ts'
 import { drawBoat } from './boatArt.ts'
 import { downAt, metreAt, outAt, Tris } from './far.ts'
 import { dice } from './weather.ts'
@@ -67,10 +67,10 @@ test('it does not slide sideways, and the frame rate makes little difference', (
 })
 
 test('the paddle is in the water while it pulls, out of it while it goes forward, and never jumps', () => {
-  let last = paddleAt('stroke', 0)
+  let last = paddleAt(poseAt('stroke', 0, 1))
   for (let i = 1; i <= 400; i += 1) {
     const p = i / 400
-    const now = paddleAt('stroke', p % 1)
+    const now = paddleAt(poseAt('stroke', p % 1, 1))
     for (const k of [0, 1, 2]) assert.ok(Math.abs(now.blade[k] - last.blade[k]) < 0.06, `${p}`)
     const long = Math.hypot(...now.blade.map((v, k) => v - now.top[k]))
     assert.ok(Math.abs(long - SHAFT) < 1e-9, `a shaft of ${long} m`)
@@ -169,4 +169,65 @@ test('metres out over the water and px down it are the same place', () => {
   // Twice as far off, half as big.
   const [near, far] = [outAt(0.3, 640), outAt(0.05, 640)]
   assert.ok(Math.abs(metreAt(0.3) / metreAt(0.05) - far / near) < 1e-9)
+})
+
+test('from the last fish to the first stroke and back, nothing in the boat jumps', () => {
+  for (const seed of [1, 2, 3, 4]) {
+    const a = new Angler(seed)
+    const b = new Boat()
+    Object.assign(b, { x: 0, out: 90, way: seed })
+    // The hand on the shaft, the blade, the back: how fast each goes, and how suddenly that changes.
+    const parts = () => {
+      const p = paddleAt(b.pose)
+      const lean = a.lean + (b.pose.reach - a.lean) * a.oar
+      return [...p.top, ...p.blade, lean * 0.7, a.laid, a.oar, a.reach, ...a.along(0.5)]
+    }
+    let was = parts()
+    let v = was.map(() => 0)
+    let going = 0
+    let trips = 0
+    const doing = (): string => a.act
+    for (let i = 0; i < 260 / DT; i += 1) {
+      if (i === Math.round(20 / DT) || i === Math.round(150 / DT)) a.leave()
+      a.step(DT, () => {})
+      if (doing() === 'row' && !b.going && going === 0) {
+        b.go({ x: b.x + (trips % 2 ? -22 : 22), out: 95 - 8 * (trips % 2) })
+        going = 1
+        trips += 1
+      }
+      if (b.step(DT)) {
+        a.arrive()
+        going = 0
+      }
+      const now = parts()
+      const speed = now.map((n, k) => (n - was[k]) / DT)
+      speed.forEach((s, k) => {
+        assert.ok(Math.abs(s) < 7, `${a.act} ${b.doing} ${b.phase.toFixed(2)}: part ${k} at ${s.toFixed(1)}`)
+        assert.ok(Math.abs(s - v[k]) < 1.6, `${a.act} ${b.doing} ${b.phase.toFixed(2)}: part ${k} jerks by ${(s - v[k]).toFixed(1)}`)
+      })
+      was = now
+      v = speed
+    }
+    assert.equal(trips, 2)
+  }
+})
+
+test('a fish comes to the hand because the rod stands up, on a line that is as long as it is', () => {
+  let caught = 0
+  for (const seed of [3, 7, 11]) {
+    const a = new Angler(seed)
+    for (let i = 0; i < 400 / DT; i += 1) {
+      const was: string = a.act
+      a.step(DT, () => {})
+      const [tx, ty] = a.tip()
+      const far = Math.hypot(a.float[0] - tx, a.float[1] - ty)
+      if (a.act === 'lift' || a.act === 'cast') assert.ok(far < LINE * 1.01, `${a.act}: ${far} m of line`)
+      if (a.act === 'hold' && was === 'take in' && a.fish) {
+        caught += 1
+        assert.ok(a.rod > 1.5, `the rod at ${a.rod}`)
+        assert.ok(Math.abs(a.float[0] + 0.3) < 0.8, `the fish at ${a.float}`)
+      }
+    }
+  }
+  assert.ok(caught >= 3, `${caught} fish`)
 })

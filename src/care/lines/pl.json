@@ -1,4 +1,7 @@
 {
+  "game.best": [
+    "Rekord: {pads, plural, one {# liść} few {# liście} many {# liści} other {# liścia}}"
+  ],
   "game.howto": [
     "Przytrzymaj, a nabiorę rozpędu; puść, a skoczę."
   ],

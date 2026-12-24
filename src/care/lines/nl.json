@@ -1,4 +1,7 @@
 {
+  "game.best": [
+    "Record: {pads, plural, one {# blad} other {# bladeren}}"
+  ],
   "game.howto": [
     "Houd ingedrukt voor een aanloop, laat los en ik spring."
   ],

@@ -9,6 +9,7 @@ import { drawFloats, FORE, growClump } from './clumpArt'
 import { type Clump, clumpKey, clumpYear, type Own, ownKey } from './data'
 import { buildFarYear, type FarYear, flattenClump } from './farYear'
 import { SLANT, type Stroke } from './hand'
+import { Rock, type Sea } from './rock'
 import { rightOfPath } from './stepping'
 import { type Band, clearOfLeaf, NEAR_MARGIN, placeIn, tiers } from './tiers'
 import type { Season } from './weather'
@@ -30,6 +31,8 @@ const GROW_S = 1.5
 /** Where on the way up a clump that has only grown a little starts: a swell, not a sprouting. */
 const SWELL = 0.3
 const MOVE_S = 2.8
+/** How hard a leaf slides down the side of a wave, px a second squared on a slope of one. */
+const SLIDE = 900
 
 const idOf = (o: Own) => (o.kind === 'plant' ? `plant${o.plant.id}` : `pod${o.pod.id}`)
 /** Room about a flower's head that still counts as pointing at it, px. */
@@ -44,7 +47,7 @@ interface Live {
   /** What the water shows of it. */
   mirror: THREE.Group
   /** The floating leaves, each on its own stalk: where it grows and how wide, px at full size. */
-  leaves: { x: number; y: number; r: number; at: Tether }[]
+  leaves: { x: number; y: number; r: number; at: Tether; rock: Rock }[]
   pieces: Pieces
   /** Some leaf is off its place. */
   adrift: boolean
@@ -81,7 +84,7 @@ export interface Clumps {
   set: (clumps: Clump[], now: number, opts?: { grow?: boolean; move?: boolean }) => void
   /** `leaf` is the home leaf's middle, from the left and from the horizon down: nothing grows over it. */
   layout: (width: number, horizon: number, leaf: { x: number; y: number }) => void
-  step: (dt: number, t: number, wind: Wind) => void
+  step: (dt: number, t: number, wind: Wind, sea: Sea) => void
   /** A hand passing over the water: plants near x lean away from it. */
   brush: (x: number, y: number, vx: number) => void
   /** A hand through the water: the floating leaves it goes over are dragged along, as far as their stalks let them. */
@@ -167,7 +170,7 @@ export function createClumps(paints: LotusPaints, calm: boolean): Clumps {
     mirror.visible = mirrors
     group.add(mirror)
     root.add(group)
-    const leaves = parts.flatMap((p) => (p.leaf ? [{ x: p.x * CLUMP_PX, y: -p.dy * FORE * CLUMP_PX, r: p.leaf.rx * CLUMP_PX, at: tether() }] : []))
+    const leaves = parts.flatMap((p) => (p.leaf ? [{ x: p.x * CLUMP_PX, y: -p.dy * FORE * CLUMP_PX, r: p.leaf.rx * CLUMP_PX, at: tether(), rock: new Rock() }] : []))
     const box = { x0: Infinity, x1: -Infinity, top: 16 }
     for (const p of parts) {
       const b = boxOf(p.drawing)
@@ -343,7 +346,7 @@ export function createClumps(paints: LotusPaints, calm: boolean): Clumps {
       for (const l of live.values()) apply(l)
       layFar(false)
     },
-    step(dt, t, wind) {
+    step(dt, t, wind, sea) {
       let arrived = false
       for (const l of [...live.values()]) {
         if (l.grow < 1) l.grow = calm ? 1 : Math.min(1, l.grow + dt / GROW_S)
@@ -358,8 +361,10 @@ export function createClumps(paints: LotusPaints, calm: boolean): Clumps {
         if (calm) continue
         // The leaves ride the water; the stalks take the wind where they stand.
         l.floats.root.position.y = -l.floats.head.position.y + 0.6 * Math.sin(t * 1.4 + l.phase)
-        if (l.adrift) {
+        if (l.adrift || sea.moving) {
           l.adrift = false
+          const { x: gx, y: gy } = l.group.position
+          const s = l.group.scale.x
           l.leaves.forEach((f, i) => {
             if (settled(f.at)) {
               if (f.at.dx || f.at.dy || f.at.dip) Object.assign(f.at, tether())
@@ -368,7 +373,16 @@ export function createClumps(paints: LotusPaints, calm: boolean): Clumps {
               drift(f.at, dt, f.r / 2)
               l.adrift = true
             }
-            l.pieces.move(i, f.at.dx, f.at.dy * SLANT - f.at.dip)
+            // Its middle over the wave, each side of it as high as the water is there.
+            const { rock } = f
+            rock.step(dt, sea, gx + (f.x + f.at.dx) * s, gy + (f.y + f.at.dy * SLANT) * s, f.r * s, SLANT, s)
+            if (rock.busy) {
+              l.adrift = true
+              // It slides a little down whatever it lies on.
+              f.at.vx -= ((rock.across / f.r) * SLIDE * dt) / s
+              f.at.vy -= ((rock.along / f.r) * SLIDE * dt) / s
+            }
+            l.pieces.tip(i, f.at.dx, f.at.dy * SLANT - f.at.dip + rock.lift / s, rock.across / s, rock.along / s)
           })
         }
         const w = wind.at(l.group.position.x, t)

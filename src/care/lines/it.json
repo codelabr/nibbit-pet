@@ -1,4 +1,7 @@
 {
+  "game.best": [
+    "Record: {pads, plural, one {# foglia} other {# foglie}}"
+  ],
   "game.howto": [
     "Tieni premuto per darmi la carica, lascia e salto."
   ],

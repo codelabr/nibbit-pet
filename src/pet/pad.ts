@@ -145,6 +145,8 @@ export interface LilyPad {
    */
   leafPoint: (u: number, v: number, h: number, out: THREE.Vector3) => THREE.Vector3
   /** Something landed: ripples, and the leaf ducks. */
+  /** The pond's own waves under it: how far they lift its middle, and by how much more its right and its far rim, px. */
+  ride: (lift: number, across: number, along: number) => void
   splash: (force: number) => void
   /** Is the frog sitting on it? A loaded leaf floats lower for as long as it is. */
   setLoad: (on: boolean) => void
@@ -244,6 +246,9 @@ export function buildPad(colors: PadColors, album: Album, calm: boolean): LilyPa
   blade.frustumCulled = false
   leaf.add(blade)
 
+  /** Frames so far, from anywhere: so that not all the leaves bend in the same one. */
+  let frame = Math.floor(Math.random() * 4)
+
   function bend() {
     for (let i = 0; i < cells.length; i += 1) sheet.setZ(i, flex.at(cells[i][0], cells[i][1]) / seen)
     sheet.needsUpdate = true
@@ -304,6 +309,7 @@ export function buildPad(colors: PadColors, album: Album, calm: boolean): LilyPa
   let sinkTarget = 0
   let ambientIn = rand(1.4, 3.2)
   let rollNow = 0
+  let sea = { lift: 0, across: 0, along: 0 }
   let bob = 0
   let clock = 0
 
@@ -362,6 +368,10 @@ export function buildPad(colors: PadColors, album: Album, calm: boolean): LilyPa
       return leaf.localToWorld(out.set(u, v, h + flex.at(u, v) / seen))
     },
 
+    ride(lift, across, along) {
+      sea = { lift, across: across / PAD_R, along: along / PAD_R }
+    },
+
     splash(force: number) {
       const strength = Math.min(1, Math.max(0, force))
       sinkVelocity -= 26 + 44 * strength
@@ -396,7 +406,8 @@ export function buildPad(colors: PadColors, album: Album, calm: boolean): LilyPa
     step(dt: number, now: number) {
       const t = now / 1000
       clock = t
-      const s = calm ? FLAT : floatOn(PAD_R, t)
+      const own = calm ? FLAT : floatOn(PAD_R, t)
+      const s = { ...own, bob: own.bob + sea.lift, roll: own.roll + sea.across, pitch: own.pitch + sea.along }
       rollNow = s.roll
       bob = s.bob
       // It tips on the water: across about the line that runs away from you,
@@ -414,7 +425,11 @@ export function buildPad(colors: PadColors, album: Album, calm: boolean): LilyPa
       sinkVelocity += (-210 * (sinkValue - sinkTarget) - 17 * sinkVelocity) * dt
       sinkValue += sinkVelocity * dt
       flex.step(dt, t, s, sinkValue, sinkVelocity)
-      bend()
+      // Drawn small, far off, it bends by a fraction of a pixel in a frame:
+      // every other frame is often enough, or every fourth.
+      const size = root.scale.x
+      frame += 1
+      if (frame % (size > 0.7 ? 1 : size > 0.35 ? 2 : 4) === 0) bend()
 
       if (!calm) {
         ambientIn -= dt

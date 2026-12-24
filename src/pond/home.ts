@@ -3,8 +3,9 @@ import { buildEnvelope } from '../pet/blossom'
 import { GROUND_PX } from '../pet/geometry'
 import type { LotusMesh, LotusPaints } from '../pet/lotus'
 import { buildFrog, LID_PARKED, type FrogRig, type PetColors } from '../pet/model'
-import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_Y } from '../pet/pad'
+import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_RY, PAD_Y } from '../pet/pad'
 import { PoseSpring } from '../pet/poses'
+import { Rock, type Sea } from './rock'
 
 /**
  * The frog at home, in the big pond: the same leaf in the same place as on
@@ -47,7 +48,7 @@ export interface Home {
   setShown: (on: boolean) => void
   hit: (x: number, y: number) => 'frog' | 'envelope' | null
   layout: (width: number, height: number) => void
-  step: (dt: number, now: number) => void
+  step: (dt: number, now: number, sea: Sea) => void
   setColors: (colors: PetColors) => void
   dispose: () => void
 }
@@ -61,6 +62,7 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   rig.root.scale.setScalar(size)
   root.add(rig.root)
   const limbs = new PoseSpring('sit')
+  const rock = new Rock()
   const envelope: LotusMesh = buildEnvelope(paints)
   envelope.root.visible = false
   rig.body.add(envelope.root)
@@ -113,7 +115,12 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       return null
     },
     layout,
-    step(dt, now) {
+    step(dt, now, sea) {
+      if (!calm) {
+        rock.step(dt, sea, pad.x, pad.y + PAD_Y, PAD_R, PAD_RY / PAD_R, 1)
+        // It is a big leaf with a frog on it.
+        pad.ride(rock.lift * 0.7, rock.across * 0.7, rock.along * 0.7)
+      }
       pad.step(dt, now)
       limbs.step(dt)
       rig.applyPose(limbs.now)

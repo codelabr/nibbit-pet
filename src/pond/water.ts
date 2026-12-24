@@ -186,6 +186,18 @@ export class Water {
     }
   }
 
+  /** How high the water stands at (x, y) on the screen. */
+  level(x: number, y: number): number {
+    const { cols, rows, h } = this
+    const c = x / this.cell
+    const r = this.rowAt(Math.max(0, y))
+    if (!(c >= 0 && r >= 0 && c < cols - 1 && r < rows - 1)) return 0
+    const [c0, r0] = [Math.floor(c), Math.floor(r)]
+    const [u, w] = [c - c0, r - r0]
+    const i = r0 * cols + c0
+    return (h[i] * (1 - u) + h[i + 1] * u) * (1 - w) + (h[i + cols] * (1 - u) + h[i + cols + 1] * u) * w
+  }
+
   /** Something `width` px wide, were it at the front, leans on the water at (x, y): a paddle, a hull going by. */
   stir(x: number, y: number, width: number, hard: number) {
     if (this.cols) this.press(x / this.cell, this.rowAt(y), width, hard)

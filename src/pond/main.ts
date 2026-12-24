@@ -26,8 +26,10 @@ import { createMouth } from './mouth'
 import { blend, type PondColors, readBoth } from './palette'
 import { type Job, jobsOf, Queue } from './queue'
 import { createShore } from './shore'
+import { SWEEP } from './turn'
 import { createSkipper } from './skipview'
 import { closeSound, plop } from './sound'
+import { createWords } from './words'
 import { nightness, skyAt, where, shineThrough } from './sky'
 import { frosty, hemisphereOf, luminance, mix, raining, seasonOf, weatherOf } from './weather'
 
@@ -115,13 +117,13 @@ async function main() {
     ripple: (x, y, s) => backdrop.ripple(x, y, s),
     stir: (x, y, wide, hard) => backdrop.stir(x, y, wide, hard),
     // A boat's length to either side; and what stands before it is tall enough to hide it from further off.
-    taken: (x, y) => clumps.spots().some((c) => Math.abs(c.x - x) < c.r + 26 && c.y - y < 12 && c.y - y > -26),
+    taken: (x, y) => mouth.covers(x, y) || clumps.spots().some((c) => Math.abs(c.x - x) < c.r + 26 && c.y - y < 12 && c.y - y > -26),
   })
   const bank = createBank(paints, calm)
   const life = createLife(paints, bank, calm)
   const size = PET_SIZES[prefs.size] ?? PET_SIZES.normal
   const home = createHome(colors, paints, size, calm)
-  scene.add(backdrop.root, shore.root, clumps.root, bank.root, life.root, home.root)
+  scene.add(backdrop.root, shore.root, home.root)
   clumps.setSeason(seasonOf(clock(), hemi))
   const wind = new Wind({ seed: snap.pond.seed, kind: weather.wind, dir: weather.dir, mode: 'pond', span: [0, 1], reduced: calm })
   // What grows by the leaf in the corner stands in its month's clump here, and
@@ -146,7 +148,7 @@ async function main() {
 
   // ── Leaf Hop and the stones (architecture §9) ──
   let hop: HopStatus = await b.hopStatus()
-  const mouth = createMouth(paints, colors, calm)
+  const mouth = createMouth(paints, calm)
   const skipper = createSkipper(paints, {
     horizon: () => horizon,
     ripple: (x, y, s) => backdrop.ripple(x, y, s),
@@ -158,7 +160,7 @@ async function main() {
       return record
     },
     brush: (x, y, vx) => clumps.brush(x, y, vx),
-    howTo: say('pond.skip'),
+    how: (on) => words.say('how', on ? say('pond.skip') : null),
     known: hop.skips > 0,
     calm,
   })
@@ -171,17 +173,26 @@ async function main() {
     calm,
     bank: () => BANK_KINDS,
     wind: riverWind,
+    breeze: () => wind.at(width / 2, performance.now() / 1000),
+    weather: () => ({ night, wet: backdrop.wet }),
     ripple: (x, y, s) => backdrop.ripple(x, y, s),
     plop: (s) => plop(s, sound()),
     say: (key, vars) => speak(say(key, vars)),
+    best: (pads) => words.say('how', pads === null ? null : say('game.best', { pads })),
+    home: () => ({ x: home.pad.x, y: home.pad.surfaceY() }),
     start: () => b.hopStart(),
     played: (s) => void b.hopPlayed(s),
     round: (pads) => b.hopRound(pads),
     exit: () => leaveRiver(),
   })
   const pondEl = document.getElementById('pond')!
+  const words = createWords(pondEl, lang, isRtl(lang))
   const leaves = [leafFace($('.pond-lookback'), 5), leafFace($('.pond-close'), 8)]
-  scene.add(mouth.root, skipper.root, game.root)
+  scene.add(game.root)
+  // What lies on the pond, near enough to go by as they turn away from it.
+  const pondside = new THREE.Group()
+  pondside.add(clumps.root, bank.root, life.root, mouth.root, skipper.root, shore.boat)
+  scene.add(pondside)
 
   let width = 1
   let height = 1
@@ -206,12 +217,12 @@ async function main() {
     camera.bottom = -GROUND_PX
     camera.updateProjectionMatrix()
     backdrop.layout(width, height - GROUND_PX, horizon)
-    shore.layout(width, horizon)
+    shore.layout(width, horizon, height - GROUND_PX)
     home.layout(width, height)
     clumps.layout(width, horizon, { x: home.pad.x, y: horizon - home.pad.surfaceY() })
     bank.layout(width, horizon)
     life.layout(width, horizon)
-    mouth.layout(width, horizon)
+    mouth.layout(width, height - GROUND_PX, horizon)
     game.layout(width, height - GROUND_PX, horizon)
     wind.options.span = [0, width]
     setHaze()
@@ -235,7 +246,7 @@ async function main() {
 
   /** Over the pond, not over the river: that has a camera of its own, and depths that are not the pond's. */
   function setHaze() {
-    const { near, far } = game.active ? { near: 5000, far: 6000 } : hazeOver(horizon)
+    const { near, far } = hazeOver(horizon)
     haze.near = near
     haze.far = far
   }
@@ -246,7 +257,7 @@ async function main() {
     const wet = raining(weather, d)
     backdrop.setSky(now, night)
     backdrop.setRain(wet)
-    shore.setTime(now.sun.alt, d.getHours() + d.getMinutes() / 60, wet ? 1 : 0)
+    shore.setTime(now.sun.alt, d.getHours() + d.getMinutes() / 60, wet ? 1 : 0, { sunday: d.getDay() === 0, breeze: weather.dir })
     sunAlt = now.sun.alt
   }
 
@@ -254,8 +265,8 @@ async function main() {
     colors = tint()
     paints.setColors(colors)
     home.setColors(colors)
-    game.setColors(colors)
-    mouth.setColors(colors)
+    game.setColors(colors, night)
+    mouth.setLamp(colors.moon)
     for (const paintLeaf of leaves) paintLeaf(colors)
     // The stones' numbers: dark on the pale water of a day, pale on a night's.
     const day = luminance(colors.near) > 0.16
@@ -263,10 +274,8 @@ async function main() {
     pondEl.style.setProperty('--count-top', mix(ink, colors.near, day ? 0.3 : 0))
     pondEl.style.setProperty('--count-foot', mix(ink, colors.near, day ? 0 : 0.3))
     pondEl.style.setProperty('--count-edge', mix(edge, colors.near, 0.25))
-    // And the way back, read against the sky as it is now, half dark at dusk too.
-    const bright = luminance(colors.sky) > 0.18
-    pondEl.style.setProperty('--hint-ink', mix(bright ? colors.line : colors.eye, colors.sky, bright ? 0.12 : 0.25))
-    pondEl.style.setProperty('--hint-sky', colors.sky)
+    // Where words stand it lies quiet, and as pale or as dark as it can be there.
+    pondEl.style.setProperty('--words-water', mix(colors.near, day ? colors.eye : colors.line, day ? 0.42 : 0.35))
     backdrop.setColors(colors, night)
     shore.setColors(colors, night)
     haze.color.set(colors.far)
@@ -280,16 +289,9 @@ async function main() {
   resize()
   recolour()
 
-  // ── The bubble: the frog's speech, and captions on whatever is pointed at ──
-  let captionAt: { x: number; y: number } | null = null
+  // ── The bubble: the frog's speech, and only that ──
   const bubble = createBubble({
-    anchor: () => {
-      if (captionAt) {
-        const top = height - GROUND_PX - captionAt.y
-        return { x: captionAt.x, y: top, feet: top + 8, flying: false }
-      }
-      return game.active ? game.anchor() : home.anchor()
-    },
+    anchor: () => (game.active ? game.anchor() : home.anchor()),
     petPx: () => size,
     calm,
     onBeat: () => {},
@@ -297,36 +299,19 @@ async function main() {
   const rtl = isRtl(lang)
   const speak = (text: string | null) => {
     if (!text) return
-    captionAt = null
-    bubble.caption(null)
     bubble.say({ kind: 'speech', text, lang, rtl })
   }
 
   // ── Words on the page ──
-  const hint = $<HTMLDivElement>('.pond-hint')
-  let hintTimer = 0
-  function flashHint(text: string | null, ms = 4500) {
-    if (!text) return
-    // The key is a pebble with its name cut into it; the words stand by it.
-    hint.dir = rtl ? 'rtl' : 'ltr'
-    hint.replaceChildren(
-      ...text.split(/(Esc|Échap)/).map((part, i) => {
-        const el = document.createElement(i % 2 ? 'kbd' : 'span')
-        // What joined the words to the key in a sentence has nothing to join here.
-        el.textContent = part.replace(/^[\s,—–-]+/, '').trim()
-        return el
-      }).filter((el) => el.textContent),
-    )
-    hint.classList.add('is-shown')
-    window.clearTimeout(hintTimer)
-    hintTimer = window.setTimeout(() => hint.classList.remove('is-shown'), ms)
-  }
   const closeBtn = $<HTMLButtonElement>('.pond-close')
   closeBtn.setAttribute('aria-label', say('pond.close') ?? 'Esc')
-  closeBtn.title = say('pond.close') ?? 'Esc'
   const lookBtn = $<HTMLButtonElement>('.pond-lookback')
   lookBtn.setAttribute('aria-label', say('pond.rewind') ?? 'Look back')
-  lookBtn.title = say('pond.rewind') ?? 'Look back'
+  // What a button is for is said where everything is said.
+  for (const [btn, key] of [[closeBtn, 'pond.close'], [lookBtn, 'pond.rewind']] as const) {
+    btn.addEventListener('pointerenter', () => words.say('hover', say(key)))
+    btn.addEventListener('pointerleave', () => words.say('hover', null))
+  }
 
   // ── The rewind bar ──
   const bar = $<HTMLDivElement>('.pond-rewind')
@@ -504,7 +489,7 @@ async function main() {
       void enterRiver()
       return
     }
-    flashHint(say('pond.close'))
+    words.say('hello', say('pond.close'), 5200)
     // Once the pond is theirs, whoever has never thrown a stone is shown how.
     for (const at of [3500, 26000])
       window.setTimeout(() => {
@@ -513,7 +498,6 @@ async function main() {
   }
 
   // ── The river: Leaf Hop takes the whole window, and gives it back ──
-  const pondParts = [clumps.root, bank.root, life.root, mouth.root, shore.boat]
   const mouthState = () => mouth.setOpen(hop.on && hop.left > 0)
   mouthState()
   async function enterRiver() {
@@ -521,25 +505,18 @@ async function main() {
     hop = await b.hopStatus()
     mouthState()
     if (hop.left <= 0) return
-    captionAt = null
-    bubble.caption(null)
+    words.say('hover', null)
     bubble.clear()
-    for (const r of pondParts) r.visible = false
-    home.setShown(false)
-    skipper.setShown(false)
     lookBtn.hidden = true
     pondEl.classList.remove('is-pointing', 'is-grabbing')
     pondEl.classList.add('is-river')
     if (!(await game.enter(hop.best?.pads ?? 0, hop.rounds, hop.left))) return leaveRiver()
-    setHaze()
+    home.setShown(false)
   }
   function leaveRiver() {
     // A line said on the river belongs there; it does not follow the frog home.
     bubble.clear()
-    setHaze()
-    for (const r of pondParts) r.visible = true
     home.setShown(true)
-    skipper.setShown(true)
     pondEl.classList.remove('is-river')
     if (!playing) lookBtn.hidden = false
     void b.hopStatus().then((s) => {
@@ -589,8 +566,7 @@ async function main() {
     const at = toWorld(event)
     if (skipper.grab(at.x, at.y)) {
       canvas.setPointerCapture(event.pointerId)
-      captionAt = null
-      bubble.caption(null)
+      words.say('hover', null)
       return
     }
     pressed = at.y < horizon
@@ -652,40 +628,31 @@ async function main() {
             : null
     if (keyNow === hovered) return
     hovered = keyNow
-    if (bubble.busy() && !captionAt) return
     if (frog || (!g && !c && !atMouth)) {
-      captionAt = null
-      bubble.caption(null)
+      words.say('hover', null)
       return
     }
     let text: string | null = null
     if (atMouth) {
       // Open, it needs no words; shut, it shows the record if there is one.
-      const m = mouth.centre()
-      captionAt = { x: m.x, y: m.y + 24 }
       text = mouth.open ? null : poleCaption()
     } else if (g) {
-      captionAt = { x: g.x, y: g.y }
       text = captionFor({ kind: 'guest', guest: g.guest }, clock(), lang, lines, last)
     } else if (c && own) {
-      captionAt = { x: c.x, y: c.y }
       text = captionFor(own, clock(), lang, lines, last)
     } else if (c?.kind === 'clump' && c.clump) {
-      captionAt = { x: c.x, y: c.y }
       text = clumpCaption(c.clump)
     } else if (c?.kind === 'year') {
-      captionAt = { x: c.x, y: c.y }
       text = say('hover.year', { year: c.year })
     }
-    bubble.caption(text ? { kind: 'caption', text, lang, rtl } : null)
+    words.say('hover', text)
   })
   canvas.addEventListener('pointerleave', () => {
     hand.lift()
     skipper.point(false)
     pressed = false
     hovered = null
-    captionAt = null
-    bubble.caption(null)
+    words.say('hover', null)
     home.look(null)
   })
 
@@ -832,8 +799,12 @@ async function main() {
     backdrop.step(dt, t)
     paints.album.setLight(shineThrough(sunAlt) * (1 - backdrop.wet), t)
     shore.step(dt, t, wind.at(width / 2, t))
-    clumps.step(dt, t, wind)
-    bank.step(dt, t, wind)
+    // In the canal the pond is behind them, and nothing there needs to go on.
+    const here = game.gone < 1
+    if (here) {
+      clumps.step(dt, t, wind, backdrop.sea)
+      bank.step(dt, t, wind, backdrop.sea)
+    }
     // Kept still on the water, a hand is something to come and look at.
     const rest = mode === 'look' && !playing && !game.active && !skipper.holding ? hand.rest(t) : null
     life.rest(rest && rest.for >= CURIOUS_S && rest.y < horizon ? rest : null)
@@ -844,11 +815,20 @@ async function main() {
         backdrop.ripple(rest.x, rest.y, 0.22)
       }
     }
-    life.step(dt, night)
-    home.step(dt, now)
-    mouth.step(dt, (x, y, s) => backdrop.ripple(x, y, s))
-    skipper.step(dt)
+    if (here) {
+      life.step(dt, night)
+      home.step(dt, now, backdrop.sea)
+      mouth.step(dt, night, backdrop.sea, (x, y, s) => backdrop.ripple(x, y, s))
+      skipper.step(dt)
+    }
+    game.setOpen(mouth.parted)
     game.step(dt)
+    // The far bank and the sky go by together, and the pond with them until it is left behind.
+    const far = Math.round(game.pan * SWEEP * width)
+    backdrop.pan(far, far + 0.9 * width * game.gone)
+    shore.root.position.x = -far
+    pondside.position.x = -(far + 1.1 * width * game.gone ** 2)
+    pondside.visible = game.gone < 1
     // Now and then, while the mouth is open, the frog looks at it.
     if (lookingAtMouth > 0) {
       lookingAtMouth -= dt

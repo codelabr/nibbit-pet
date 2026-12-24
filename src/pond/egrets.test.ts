@@ -1,7 +1,7 @@
 // node --test src/pond/egrets.test.ts
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CRUISE, Egrets } from './egrets.ts'
+import { CRUISE, Egrets, outside } from './egrets.ts'
 import { drawEgret } from './egretArt.ts'
 import { Tris } from './far.ts'
 import { Herd } from './herd.ts'
@@ -35,6 +35,9 @@ test('they come, stay and go, one at a time and all together, and never jump', (
       step()
       flock.birds.forEach((b, n) => {
         const w = was[n]
+        // Nobody is there, or gone, in the middle of the sky.
+        if ((w.doing === 'away') !== (b.doing === 'away')) assert.ok(Math.abs(b.x) > outside(FIELD, b.back) - 8, `${w.doing} to ${b.doing} at ${b.x}, ${b.back} back`)
+        if (b.doing === 'away' && w.doing !== 'away') assert.ok(Math.abs(b.x) > outside(FIELD, b.back))
         if (w.doing === 'away' || b.doing === 'away') return
         const v = Math.hypot(b.x - w.x, b.back - w.back, b.up - w.up) / DT
         assert.ok(v < CRUISE * 1.75, `${seed} ${i} ${w.doing} to ${b.doing}: ${v} m/s`)

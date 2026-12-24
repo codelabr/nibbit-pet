@@ -32,6 +32,8 @@ const HOLD = 1.8
 /** A boat to fish from lies about broadside on: this far off it at most, radians. */
 const ASLANT = 0.3
 
+const KEYS = ['fore', 'up', 'wide', 'reach'] as const
+
 export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 
 /** The heading nearest to `way` that shows the boat's side. */
@@ -51,6 +53,13 @@ export class Boat {
   /** How far through a stroke, 0..1, and on which side: 1 is to the left of whoever is paddling. */
   phase = 0
   side: Side = -1
+  /** How the paddle and the back are held now: it goes from one thing to the next, it is not there at once. */
+  pose: Pose = poseAt('rest', 0, -1)
+  /** What is left of the way it was held before, and of how fast that was going. */
+  private rest = KEYS.map(() => 0)
+  private restV = KEYS.map(() => 0)
+  private poseV = KEYS.map(() => 0)
+  private over = 0
   private onSide = 0
   private lay = 0
   private goal: { x: number; out: number } | null = null
@@ -70,9 +79,34 @@ export class Boat {
   go(goal: { x: number; out: number }) {
     this.goal = goal
     this.laying = false
-    this.doing = 'stroke'
-    this.phase = 0
+    // From where it is held the blade goes forward first.
+    this.begin('stroke', PULL[1] + 0.02)
     this.onSide = 0
+  }
+
+  private begin(doing: Doing, phase: number) {
+    this.doing = doing
+    this.phase = phase
+    const to = poseAt(doing, phase, 0)
+    KEYS.forEach((k, i) => {
+      this.rest[i] = this.pose[k] - to[k]
+      this.restV[i] = this.poseV[i]
+    })
+  }
+
+  private hold(dt: number) {
+    const h = Math.min(dt, 0.033)
+    const now = poseAt(this.doing, this.phase, this.side)
+    KEYS.forEach((k, i) => {
+      this.restV[i] -= (this.rest[i] * EASE ** 2 + this.restV[i] * 2 * EASE) * h
+      this.rest[i] += this.restV[i] * h
+      now[k] += this.rest[i]
+      this.poseV[i] = (now[k] - this.pose[k]) / Math.max(dt, 1e-4)
+    })
+    // To the other side it goes over the boat, and so above it.
+    this.over += ((this.side - this.pose.across) * ACROSS ** 2 - this.over * 2 * ACROSS) * h
+    now.across = this.pose.across + this.over * h
+    this.pose = now
   }
 
   /** Lets `dt` go by. True when it has just come to rest where it was going. */
@@ -103,15 +137,15 @@ export class Boat {
             : 'stroke'
       // A stroke that has begun is finished, unless the blade is out of the water.
       if (want !== this.doing && (this.doing !== 'stroke' || this.phase > PULL[1])) {
-        this.doing = want
-        this.phase = 0
+        this.begin(want, want === 'stroke' ? PULL[1] + 0.02 : 0)
       }
       there = this.laying && this.doing === 'rest' && this.v < 0.06 && Math.abs(this.turn) < 0.02
     }
     if (this.doing === 'stroke') {
       const was = this.phase
       this.phase = (this.phase + dt / STROKE) % 1
-      if (this.phase < was) {
+      // Out of the water: now there is time to change sides.
+      if (was <= PULL[1] && this.phase > PULL[1]) {
         this.onSide += 1
         // Swept round on the outer side of the turn; straight on, the arms are changed now and then.
         const need: Side = err > 0 ? -1 : 1
@@ -121,6 +155,7 @@ export class Boat {
         }
       }
     }
+    this.hold(dt)
     const { drive } = this
     // Little of a sweep goes into going: that is for when it points where it is going.
     const ahead = this.laying ? 0.05 : Math.max(0.1, Math.cos(err)) ** 2
@@ -140,8 +175,20 @@ export class Boat {
   }
 }
 
-/** The paddle's blade and the hand at its top, metres in the boat: ahead of its middle, up from the water, and out to the paddle's side. */
-export function paddleAt(doing: Doing, phase: number): { top: readonly [number, number, number]; blade: readonly [number, number, number] } {
+/** How soon the paddle is held another way, and is over on the other side: springs that do not swing back. */
+const EASE = 4.5
+const ACROSS = 5
+
+/** The blade: forward 0..1, up from the water, out to the side; how far the back leans; and which side, -1..1. */
+export interface Pose {
+  fore: number
+  up: number
+  wide: number
+  reach: number
+  across: number
+}
+
+export function poseAt(doing: Doing, phase: number, across: number): Pose {
   const [a, b] = PULL
   // Forward 1 is where the blade goes in, 0 where it comes out.
   let fore = 0.55
@@ -152,7 +199,7 @@ export function paddleAt(doing: Doing, phase: number): { top: readonly [number, 
     if (phase >= a && phase <= b) {
       const u = (phase - a) / (b - a)
       fore = 1 - u * u * (3 - 2 * u)
-      up = 0.05 - 0.34 * Math.sin(Math.PI * u) ** 0.7
+      up = 0.05 - 0.34 * Math.sin(Math.PI * u)
       wide = 0.74
     } else {
       const u = (phase < a ? phase + 1 - b : phase - b) / (1 - b + a)
@@ -161,8 +208,15 @@ export function paddleAt(doing: Doing, phase: number): { top: readonly [number, 
       wide = 0.74 + 0.4 * Math.sin(Math.PI * u)
     }
   }
-  const top = [-0.62 + 0.42 * (fore - 0.4), 1.06 - 0.16 * (0.4 - up), 0.1] as const
-  const to = [BACK + SWING * fore, up, wide] as const
+  // Forward to where the blade goes in, and back with the pull.
+  return { fore, up, wide, reach: doing === 'stroke' ? 0.14 - 0.5 * fore : -0.05, across }
+}
+
+/** The paddle's blade and the hand at its top, metres in the boat: ahead of its middle, up from the water, and to the left. */
+export function paddleAt({ fore, up: low, wide, across }: Pose): { top: readonly [number, number, number]; blade: readonly [number, number, number] } {
+  const up = low + 0.75 * (1 - across * across)
+  const top = [-0.62 + 0.42 * (fore - 0.4), 1.06 - 0.16 * (0.4 - up), 0.1 * across] as const
+  const to = [BACK + SWING * fore, up, wide * across] as const
   // The shaft is as long as it is, wherever the blade is wanted.
   const d = [to[0] - top[0], to[1] - top[1], to[2] - top[2]]
   const k = SHAFT / Math.hypot(d[0], d[1], d[2])

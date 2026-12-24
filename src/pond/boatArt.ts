@@ -6,9 +6,8 @@
  * cattle are (`cattleArt.ts`). Pure.
  */
 
-import type { Angler } from './angler.ts'
-import { ROD } from './angler.ts'
-import { BACK, type Boat, paddleAt, SWING } from './boat.ts'
+import { type Angler, LINE } from './angler.ts'
+import { type Boat, paddleAt } from './boat.ts'
 import { bar, fill, type P, type Tris } from './far.ts'
 
 /** Ahead of the boat's middle, up from the water, and to the left of whoever sits in it, metres. */
@@ -75,11 +74,11 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
   }
 
   // ── The paddle, on whichever side it is: behind everything or before it ──
-  const p = paddleAt(boat.doing, boat.phase)
+  const p = paddleAt(boat.pose)
   const laidTop: V = [-0.5, 0.36, 0.2]
   const laidBlade: V = [1.15, 0.4, 0.2]
-  const top = lerp(laidTop, [p.top[0], p.top[1], p.top[2] * boat.side], a.oar)
-  const blade = lerp(laidBlade, [p.blade[0], p.blade[1], p.blade[2] * boat.side], a.oar)
+  const top = lerp(laidTop, p.top, a.oar)
+  const blade = lerp(laidBlade, p.blade, a.oar)
   const paddle = () => {
     if (o.who <= 0) return
     const neck = lerp(top, blade, 0.72)
@@ -119,12 +118,10 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
   /** Sitting in the stern, knees up. From the hips they lean, with the rod or with the stroke. */
   function rower() {
     const w = o.who
-    // Forward to where the blade goes in, and back with the pull.
-    const reach = boat.doing === 'stroke' ? -0.5 * ((p.blade[0] - BACK) / SWING) + 0.14 : -0.05
-    const lean = a.lean + (reach - a.lean) * a.oar
+    const lean = a.lean + (boat.pose.reach - a.lean) * a.oar
     const hip: V = [-0.8, 0.34, 0]
     const up = (h: number, l = 0): V => [hip[0] - Math.sin(lean) * h, hip[1] + Math.cos(lean) * h, l]
-    const twist = 0.1 * a.oar * boat.side
+    const twist = 0.1 * a.oar * boat.pose.across
     for (const k of [-1, 1]) {
       const knee: V = [-0.36, 0.6, 0.13 * k]
       line([hip[0], hip[1] + 0.04, 0.1 * k], knee, 0.2, 0.15, 0.1, w)
@@ -132,14 +129,18 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
     }
     line(up(-0.06), up(0.34), 0.34 + 0.06 * Math.abs(s), 0.36 + 0.08 * Math.abs(s), 0.3, w)
     line(up(0.34), up(0.56), 0.36 + 0.08 * Math.abs(s), 0.2, 0.32, w)
-    // Both hands on the rod, or one at the paddle's top and one down its shaft.
+    // Both hands on the rod, or one of them at the line; or one at the paddle's top and one down its shaft.
     const g = a.grip()
     const hold: V = [g[0], g[1], 0]
+    const line2: V = [a.float[0], a.float[1], 0.05]
     const low = lerp(top, blade, 0.42)
     for (const k of [-1, 1]) {
       const shoulder = up(0.47, 0.17 * k)
-      const over = k === boat.side ? low : top
-      const hand = lerp(lerp(hold, [-0.42, 0.56, 0.1 * k], a.laid), over, a.oar)
+      const over = lerp(top, low, 0.5 + 0.5 * k * boat.pose.across)
+      // As far as an arm goes, and no further.
+      const far = Math.hypot(line2[0] - shoulder[0], line2[1] - shoulder[1])
+      const at = k > 0 ? lerp(hold, lerp(shoulder, line2, Math.min(1, 0.66 / Math.max(0.01, far))), a.reach) : hold
+      const hand = lerp(lerp(at, [-0.42, 0.56, 0.1 * k], a.laid), over, a.oar)
       const mid = lerp(shoulder, hand, 0.5)
       const elbow: V = [mid[0], mid[1] - 0.08, mid[2] + 0.06 * k]
       line(shoulder, elbow, 0.13, 0.11, 0.26, w)
@@ -161,17 +162,16 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
   /** The rod bends at the end, more with something on it. */
   function tackle() {
     const w = o.who
-    const bend = (a.fish ? 0.5 : a.act === 'cast' || a.act === 'back' ? 0.24 : 0.12) * (1 - a.laid)
-    const [gx, gy] = a.grip()
     const on = (u: number): V => {
-      const k = a.rod - bend * u * u
-      return [gx + Math.cos(k) * ROD * u - 0.25 * (1 - u), gy + Math.sin(k) * ROD * u - 0.12 * (1 - u) * (1 - a.laid), -0.12 * a.laid]
+      const [x, y] = a.along(u)
+      const butt = 0.28 * (1 - u) * (1 - u)
+      return [x - butt * Math.cos(a.rod), y - butt * Math.sin(a.rod), -0.12 * a.laid]
     }
     for (let i = 0; i < 5; i += 1) bar(out, put(on(i / 5)), put(on((i + 1) / 5)), 1.15 - 0.12 * i, 1.05 - 0.12 * i, 0, alpha * 0.9 * w)
     const tip = on(1)
     const [fx, fy] = a.float
     // Slack while it waits, straight with something hanging on it.
-    const sag = a.act === 'wait' ? 0.35 : 0.04
+    const sag = 0.02 + 0.5 * Math.max(0, 1 - Math.hypot(fx - tip[0], fy - tip[1]) / LINE) * (1 - a.laid)
     const thread = (u: number): V => [tip[0] + (fx - tip[0]) * u, tip[1] + (fy - tip[1]) * u - sag * 2 * u * (1 - u), 0]
     if (m === undefined && a.laid < 0.98) for (let i = 0; i < 5; i += 1) bar(out, put(thread(i / 5)), put(thread((i + 1) / 5)), 0.5, 0.5, 0.1, 0.5 * w * (1 - a.laid))
     if (a.fish) {

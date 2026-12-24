@@ -1,4 +1,7 @@
 {
+  "game.best": [
+    "Recorde: {pads, plural, one {# folha} other {# folhas}}"
+  ],
   "game.howto": [
     "Segure para eu pegar impulso, solte e eu pulo."
   ],

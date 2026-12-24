@@ -16,7 +16,7 @@ import { SLANT } from './hand.ts'
 export const METRE = 36
 
 /** How far away the far bank is, metres: how quickly the meadow behind it closes up. */
-const AWAY = 150
+export const AWAY = 150
 
 /** Where a place `back` metres behind the water's edge is: px above the edge, and px to a metre there. */
 export function ashore(back: number, water: number): { up: number; metre: number } {

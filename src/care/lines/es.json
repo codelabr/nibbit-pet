@@ -1,4 +1,7 @@
 {
+  "game.best": [
+    "Récord: {pads, plural, one {# hoja} other {# hojas}}"
+  ],
   "game.howto": [
     "Mantén pulsado para que tome impulso; suelta y salto."
   ],

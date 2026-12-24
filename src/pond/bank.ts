@@ -11,6 +11,7 @@ import { type BankMesh, buildStanding } from './bankMesh'
 import { part, scatter, type Speck, speck, step as weedStep } from './duckweed'
 import { sizeAt } from './depth'
 import { SLANT, type Stroke } from './hand'
+import { LIFT, Rock, type Sea } from './rock'
 import { steppingStones } from './stepping'
 
 /**
@@ -49,7 +50,8 @@ interface Live {
   sway: Sway | null
   grow: number
   float: Tether | null
-  weed: { specks: Speck[]; pieces: Pieces; moving: boolean } | null
+  rock: Rock
+  weed: { specks: Speck[]; pieces: Pieces; moving: boolean; lifted: boolean } | null
   curtain: Curtain | null
 }
 
@@ -58,7 +60,7 @@ export interface Bank {
   /** As it is on day `at` of a pond born on `born`; `grow` to have what changes swell into it. */
   set: (born: string, at: string, opts?: { grow?: boolean }) => void
   layout: (width: number, horizon: number) => void
-  step: (dt: number, t: number, wind: Wind) => void
+  step: (dt: number, t: number, wind: Wind, sea: Sea) => void
   /** Where something stands, for a guest that sits on it. */
   spot: (kind: BankKind) => { x: number; y: number; s: number } | null
   /** How far something floating is off its place now, for whoever sits on it. */
@@ -73,7 +75,7 @@ export interface Bank {
 /** The duckweed's specks where they were drawn, on the water's plane. */
 function weedOf(mesh: BankMesh, stage: number): Live['weed'] {
   const specks = duckweedAt(stage).map(({ x, y }) => speck(x * BANK_PX, (-y * BANK_PX) / WEED_SLANT))
-  return { specks, pieces: piecesIn(mesh.meshes), moving: false }
+  return { specks, pieces: piecesIn(mesh.meshes), moving: false, lifted: false }
 }
 
 export function createBank(paints: LotusPaints, calm: boolean): Bank {
@@ -95,14 +97,15 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
     return { x: at.x * width, y: horizon - depth, s }
   }
 
-  const offsetOf = (l: Live) => (l.float ? { x: l.float.dx, y: l.float.dy * SLANT - l.float.dip } : { x: 0, y: 0 })
+  const offsetOf = (l: Live) => (l.float ? { x: l.float.dx, y: l.float.dy * SLANT - l.float.dip + l.rock.lift } : { x: 0, y: 0 })
 
   function place(l: Live) {
     const p = where(l.kind)
     const g = l.grow >= 1 ? 1 : 1 - (1 - l.grow) ** 3
     const at = offsetOf(l)
     // A log nudged at one end turns a little as it goes.
-    if (l.kind === 'driftwood') l.mesh.root.rotation.z = at.x * -0.004
+    const afloat = AFLOAT[l.kind]
+    if (afloat) l.mesh.root.rotation.z = (l.kind === 'driftwood' ? at.x * -0.004 : 0) + Math.atan(l.rock.across / (afloat.r * p.s))
     l.mesh.root.position.set(p.x + at.x, p.y + at.y, -800 + (horizon - p.y) * 0.8 + (BANK_AT[l.kind].flat ? -2 : 2))
     l.mesh.root.scale.setScalar(p.s * g)
   }
@@ -173,6 +176,7 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
           sway: STILL.has(kind) ? null : swayOf('leaf', mesh.height, kind.length / 14),
           grow: was && opts.grow && !calm ? SWELL : 1,
           float: AFLOAT[kind] ? tether() : null,
+          rock: new Rock(),
           weed: kind === 'duckweed' ? weedOf(mesh, stage) : null,
           curtain,
         }
@@ -186,21 +190,31 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
       for (const l of live.values()) place(l)
       layPath()
     },
-    step(dt, t, wind) {
+    step(dt, t, wind, sea) {
       for (const l of live.values()) {
         if (l.grow < 1) {
           l.grow = Math.min(1, l.grow + dt / 1.4)
           place(l)
         }
         if (calm) continue
-        if (l.float && !settled(l.float)) {
-          drift(l.float, dt, AFLOAT[l.kind]!.slack * where(l.kind).s)
+        if (l.float && (!settled(l.float) || sea.moving || l.rock.busy)) {
+          const p = where(l.kind)
+          const { r, slack, y } = AFLOAT[l.kind]!
+          drift(l.float, dt, slack * p.s)
+          l.rock.step(dt, sea, p.x + l.float.dx, p.y + l.float.dy * SLANT + y * p.s, r * p.s, SLANT, sizeAt(BANK_AT[l.kind].y))
           if (settled(l.float)) Object.assign(l.float, tether())
           place(l)
         }
-        if (l.weed?.moving) {
+        if (l.weed && (l.weed.moving || l.weed.lifted || sea.moving)) {
           l.weed.moving = weedStep(l.weed.specks, dt)
-          l.weed.specks.forEach((s, i) => l.weed!.pieces.move(i, s.dx, s.dy * WEED_SLANT))
+          // A speck weighs nothing: it is where the water is.
+          l.weed.lifted = sea.moving
+          const p = where(l.kind)
+          const high = (LIFT * sizeAt(BANK_AT[l.kind].y)) / p.s
+          l.weed.specks.forEach((s, i) => {
+            const up = sea.moving ? high * sea.level(p.x + (s.x + s.dx) * p.s, p.y + (s.y + s.dy) * WEED_SLANT * p.s) : 0
+            l.weed!.pieces.move(i, s.dx, s.dy * WEED_SLANT + up)
+          })
         }
         if (l.curtain) {
           const { x, s } = where(l.kind)

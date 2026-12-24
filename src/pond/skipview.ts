@@ -61,8 +61,8 @@ export interface SkipDeps {
   sank: (bounces: number) => Promise<boolean>
   /** Bumps whatever a stone passes over (clumps, guests). */
   brush: (x: number, y: number, vx: number) => void
-  /** How it is played, in a line. */
-  howTo: string | null
+  /** Time to say how it is played, or no longer. */
+  how: (on: boolean) => void
   /** They have thrown one before, some other day. */
   known: boolean
   calm: boolean
@@ -132,12 +132,11 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
   const page = document.getElementById('pond')
   const counts = document.createElement('div')
   counts.className = 'skip-counts'
-  const label = document.createElement('div')
-  label.className = 'skip-how'
-  label.dir = 'auto'
-  label.textContent = d.howTo ?? ''
-  label.style.left = `${AT.x - BASKET.rx - 20}px`
-  label.style.bottom = `${AT.y + GROUND_PX - BASKET.mouth + 44}px`
+  let telling = false
+  const tell = (on: boolean) => {
+    if (on !== telling) d.how(on)
+    telling = on
+  }
   const finger = document.createElement('div')
   finger.className = 'skip-hand'
   // Two hands in one: open as it comes and goes, closed on the stone between.
@@ -146,7 +145,7 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
     '<path class="is-open" d="M9 11.5V5a1.6 1.6 0 0 1 3.2 0v5.2l5.3 1.1a2.4 2.4 0 0 1 1.9 2.7l-.6 4a4 4 0 0 1-4 3.4h-2.6a4 4 0 0 1-3-1.4L4.7 15.2a1.5 1.5 0 0 1 2.2-2z"/>' +
     '<path class="is-shut" d="M7.5 12.5v-2.3a1.5 1.5 0 0 1 3 0v-.7a1.5 1.5 0 0 1 3 0v.5a1.5 1.5 0 0 1 3 0v.9a1.4 1.4 0 0 1 2.8 0v5.1a5.4 5.4 0 0 1-5.4 5.4h-1.5a5.4 5.4 0 0 1-4.5-2.4l-2-3a1.5 1.5 0 0 1 1.6-2.3z"/>' +
     '</svg>'
-  page?.append(counts, label, finger)
+  page?.append(counts, finger)
 
   let held: { i: number; x: number; y: number; vx: number; vy: number; t: number } | null = null
   let shown = true
@@ -327,7 +326,7 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
     step(dt) {
       stepDemo(dt)
       line = Math.max(0, line - dt)
-      label.classList.toggle('is-shown', shown && !held && !!d.howTo && (pointed || line > 0))
+      tell(shown && !held && (pointed || line > 0))
       if (pointed && !held) {
         wondering += dt
         if (wondering > WONDER_S) {
@@ -403,13 +402,13 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
       line = 0
       endDemo()
       for (const s of ready) s.dx = s.dy = 0
-      if (!on) label.classList.remove('is-shown')
+      if (!on) tell(false)
       root.visible = on
       place()
     },
     dispose() {
       for (const s of [basket, front, ...ready.map((r) => r.mesh), ...flying.map((f) => f.mesh)]) s.dispose()
-      for (const el of [counts, label, finger]) el.remove()
+      for (const el of [counts, finger]) el.remove()
     },
   }
 }

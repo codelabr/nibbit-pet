@@ -1,4 +1,7 @@
 {
+  "game.best": [
+    "Record : {pads, plural, one {# feuille} other {# feuilles}}"
+  ],
   "game.howto": [
     "Maintiens pour que je prenne mon élan, lâche et je saute."
   ],

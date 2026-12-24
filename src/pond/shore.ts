@@ -5,8 +5,10 @@ import { drawBoat as paintBoat, onWater } from './boatArt'
 import { drawBeast } from './cattleArt'
 import { sizeAt, slantAt } from './depth'
 import { drawEgret } from './egretArt'
-import { Egrets } from './egrets'
+import { Egrets, outside } from './egrets'
 import { ashore, bar, downAt, METRE, metreAt, outAt, PASTURE, type Put, Tris } from './far'
+import { type Body, Folk, PATH } from './folk'
+import { drawFisher, drawKite, drawPerson } from './folkArt'
 import { Herd } from './herd'
 import type { PondColors } from './palette'
 import { paintShore, STRIP } from './shoreArt'
@@ -14,8 +16,9 @@ import { paintShore, STRIP } from './shoreArt'
 /**
  * The far bank and what goes on there: the painting of it (`shoreArt.ts`)
  * coloured by the hour, with mist along its foot and itself in the water; the
- * cattle on the meadow (`herd.ts`), the egrets that come to them (`egrets.ts`), and somebody fishing (`angler.ts`) who now
- * and then paddles over to another place (`boat.ts`).
+ * cattle on the meadow (`herd.ts`), the egrets that come to them (`egrets.ts`),
+ * the people who pass and who stay a while (`folk.ts`), and somebody fishing
+ * (`angler.ts`) who now and then paddles over to another place (`boat.ts`).
  *
  * All of it is flat shapes that are only light or dark, coloured in one place
  * here, so that a cow and the tree behind it are in the same air.
@@ -122,10 +125,10 @@ export interface Shore {
   root: THREE.Group
   /** The boat, which is on the pond and so not on the river. */
   boat: THREE.Object3D
-  layout: (width: number, horizon: number) => void
+  layout: (width: number, horizon: number, height: number) => void
   setColors: (c: PondColors, night: number) => void
   /** The sun's height and the hour, for who is out; and how damp it is, 0..1. */
-  setTime: (sun: number, hour: number, damp: number) => void
+  setTime: (sun: number, hour: number, damp: number, day?: { sunday: boolean; breeze: 1 | -1 }) => void
   step: (dt: number, t: number, wind: number) => void
   /** Where things are, for checking from a console; and the boat, told to go. */
   debug: () => unknown
@@ -147,8 +150,14 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
   const herd = new Herd(seed)
   const angler = new Angler(seed)
   const egrets = new Egrets(Math.floor(Math.random() * 1e9), herd.beasts)
+  const folk = new Folk(seed, Math.random, (x, back, s) => {
+    const at = seen(x, outAt(0, horizon) + Math.min(0, back))
+    surface.ripple(at.x, at.y, s)
+  })
   let width = 1
   let horizon = 1
+  /** How dark the sky is, 0..1, for what is seen against it. */
+  let dim = 0
   let there = true
   let lamp = 0
   let time = 0
@@ -206,7 +215,9 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       },
     }
   }
-  const cattle = lively(12500, 0.2)
+  const cattle = lively(26000, 0.2)
+  // In the water at the bank's foot: who wades there, and who passes, upside down.
+  const edge = lively(12000, 0.12)
   const boat = lively(4200, 0.1)
 
   const middle = () => width / 2
@@ -225,8 +236,13 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       const sky = Math.min(1, Math.max(0, (high - 38) / 26))
       drawEgret(tris, b, [x, horizon + high], metre, slant, 1.85 - 1.5 * sky * sky * (3 - 2 * sky))
     }
-    const all = [...herd.beasts, ...grounded].sort((p, q) => q.back + ('kind' in q ? 0.05 : 0) - p.back - ('kind' in p ? 0.05 : 0))
+    const flying = folk.fliers.flatMap((f) => (f.friend ? [f, f.friend] : [f]))
+    const all = [...herd.beasts, ...grounded, ...flying].sort((p, q) => q.back + ('kind' in q ? 0.05 : 0) - p.back - ('kind' in p ? 0.05 : 0))
     for (const b of all) {
+      if ('hat' in b) {
+        person(b)
+        continue
+      }
       if (!('kind' in b)) {
         bird(b)
         continue
@@ -241,7 +257,41 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       drawBeast(tris, b, put, metre)
     }
     for (const b of flock) if (b.up >= 1.5) bird(b)
+    drawFolk()
     cattle.send()
+    edge.send()
+  }
+  /** Whoever is on the grass, their feet where they stand. */
+  function person(b: Body) {
+    const { up, metre } = ashore(b.back, horizon)
+    const x = middle() + b.x * metre
+    if (x < -30 || x > width + 30) return
+    drawPerson(cattle.tris, b, (px, py) => [x + px * metre, horizon + up + py * metre], metre, { dark: lamp })
+  }
+  function drawFolk() {
+    const low = edge.tris
+    low.clear()
+    const path = folk.groups.flatMap((g) => g.who).sort((p, q) => q.back - p.back)
+    for (const b of [...path, ...folk.fishers.filter((f) => f.back > 0)]) {
+      person(b)
+      // And in the water, where it is near enough: paler, and broken.
+      const { up, metre } = ashore(b.back, horizon)
+      const x = middle() + b.x * metre
+      if (b.back > PATH + 0.8 || x < -30 || x > width + 30) continue
+      drawPerson(low, b, (px, py) => [x + px * metre + 0.6 * Math.sin(py * 5 + time * 1.7), horizon - up * 0.4 - py * metre * 0.9], metre, { alpha: 0.2 })
+    }
+    for (const f of folk.fliers) {
+      const { up, metre } = ashore(f.back, horizon)
+      // A shape against the sky by day, and what light there is on it by night.
+      drawKite(cattle.tris, f, (x, y) => [middle() + x * metre, horizon + up + y * metre], metre, 0.12 + 0.75 * dim)
+    }
+    for (const f of folk.fishers) {
+      if (f.back > 0) continue
+      const at = seen(f.x, outAt(0, horizon) + f.back)
+      drawFisher(low, f, (x, y) => [at.x + x * at.metre, at.y + y * at.metre], at.metre, slantAt(at.d), time)
+    }
+    edge.mesh.position.z = -796
+    edge.mesh.visible = boat.mesh.visible
   }
   /** Where a place on the water is on the screen, and what a metre is there. */
   const seen = (x: number, out: number) => {
@@ -350,7 +400,7 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
   return {
     root,
     boat: boat.mesh,
-    layout(w, hz) {
+    layout(w, hz, high) {
       // The same place on another size of screen.
       if (placed) {
         const was = seen(craft.x, craft.out)
@@ -374,8 +424,9 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       cattle.mesh.position.z = -966
       const m = METRE * sizeAt(0)
       const field = { from: (PASTURE.from - 0.5) * (w / m), to: (PASTURE.to - 0.5) * (w / m), deep: PASTURE.deep, edge: w / m / 2 + 3 }
-      herd.layout(field)
+      herd.layout({ ...field, edge: outside(field, field.deep) })
       egrets.layout(field)
+      folk.layout({ edge: (back) => outside({ edge: w / m / 2 }, back), from: field.from, to: field.to, sky: (high - hz) / m })
       drawHerd()
       drawBoat()
     },
@@ -385,8 +436,10 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       shared.uLight.value.set(c.bank).lerp(new THREE.Color(c.skyLow), 0.5 - 0.2 * night)
       shared.uAir.value.set(c.skyLow)
       shared.uLamp.value.set(c.moon)
+      dim = night
     },
-    setTime(sun, hour, damp) {
+    setTime(sun, hour, damp, day) {
+      folk.hours(hour, { ...day, wet: damp > 0.5 })
       herd.hours(sun, sun > 15 && hour >= 10.5 && hour < 15 ? 1 : 0)
       egrets.hours(sun, damp > 0.5)
       there = sun > -5 || (hour > 12 && hour < 22) || (hour >= 4 && hour < 12)
@@ -407,6 +460,7 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       shared.uWind.value = Math.min(1.4, 0.3 + 14 * Math.abs(wind))
       herd.step(dt)
       egrets.step(dt)
+      folk.step(dt)
       drawHerd()
       if (!boat.mesh.visible) return
       if (who > 0)
@@ -423,6 +477,12 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       angler: { act: angler.act, t: +angler.t.toFixed(1), long: +angler.long.toFixed(1), there, lamp, lean: +angler.lean.toFixed(2) },
       boat: { ...seen(craft.x, craft.out), way: +craft.way.toFixed(2), v: +craft.v.toFixed(2), doing: craft.doing, going: craft.going, who, stay: +stay.toFixed(0), corners: boat.tris.n },
       egrets: { mode: egrets.mode, wait: +egrets.wait.toFixed(0), corners: cattle.tris.n, birds: egrets.birds.map((b) => ({ doing: b.doing, x: Math.round(middle() + b.x * ashore(b.back, horizon).metre), up: +b.up.toFixed(1), on: !!b.spot.on })) },
+      folk: {
+        path: folk.groups.map((g) => g.who.map((b) => ({ x: Math.round(middle() + b.x * METRE * sizeAt(0)), v: +b.v.toFixed(2), load: b.load, bike: !!b.bike }))),
+        kites: folk.fliers.map((f) => ({ doing: f.doing, x: Math.round(middle() + f.x * METRE * sizeAt(0)), kite: [Math.round(middle() + f.kite.x * METRE * sizeAt(0)), Math.round(f.kite.y * METRE * sizeAt(0))], shape: f.kite.shape })),
+        lamps: folk.fishers.map((f) => ({ doing: f.doing, x: Math.round(middle() + f.x * METRE * sizeAt(0)), back: +f.back.toFixed(1) })),
+        corners: [cattle.tris.n, edge.tris.n],
+      },
       metre: METRE * sizeAt(0),
     }),
     callEgrets: () => egrets.call(),
@@ -432,8 +492,9 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
     dispose() {
       map?.dispose()
       plane.dispose()
-      for (const m of [bank, mirror, cattle.mesh, boat.mesh]) (m.material as THREE.Material).dispose()
+      for (const m of [bank, mirror, cattle.mesh, edge.mesh, boat.mesh]) (m.material as THREE.Material).dispose()
       cattle.mesh.geometry.dispose()
+      edge.mesh.geometry.dispose()
       boat.mesh.geometry.dispose()
     },
   }

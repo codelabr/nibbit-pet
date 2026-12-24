@@ -14,6 +14,7 @@
  * away from the water, `up` from the ground. Pure; `egretArt.ts` draws them.
  */
 
+import { AWAY } from './far.ts'
 import { type Beast } from './herd.ts'
 import { perchOf } from './cattleArt.ts'
 import { dice } from './weather.ts'
@@ -69,8 +70,12 @@ export interface Meadow {
   from: number
   to: number
   deep: number
+  /** Half of what can be seen of the bank, at the water, and a bird's length. */
   edge: number
 }
+
+/** The same `back` from the water: the further off, the more of it there is between the two sides of the screen. */
+export const outside = (field: Pick<Meadow, 'edge'>, back: number) => (field.edge * (AWAY + Math.max(0, back))) / AWAY
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v))
@@ -191,15 +196,15 @@ export class Egrets {
 
   private come() {
     const { r } = this
-    const { from, to, edge } = this.field
+    const { from, to } = this.field
     this.mode = 'coming'
     this.broken = false
     const dir = r() < 0.5 ? 1 : -1
     const mid = from + (to - from) * (0.3 + 0.4 * r())
     const high = 12 + 5 * r()
     const f = this.first
-    f.x = -dir * (edge + 8)
     f.back = 34 + 14 * r()
+    f.x = -dir * (outside(this.field, f.back) + 4)
     f.up = high + 2
     f.v = [dir * CRUISE, 0, 0]
     // Along behind the trees, past the meadow, and round over it with the way still on.
@@ -218,7 +223,6 @@ export class Egrets {
   /** All of them, the nearest to the first one's fright first. */
   private go() {
     const { r } = this
-    const { edge } = this.field
     this.mode = 'going'
     const here = this.birds.filter((b) => b.doing !== 'away' && b.doing !== 'leave')
     if (!here.length) return
@@ -228,7 +232,7 @@ export class Egrets {
     Object.assign(f, { x: start.x, back: start.back, up: 1, v: [dir * 2, 1, 1] })
     this.route = [
       [start.x + dir * 22, 14, 9],
-      [dir * (edge + 40), 34 + 20 * r(), 17],
+      [dir * (outside(this.field, 54) + 60), 34 + 20 * r(), 17],
     ]
     for (const b of here) {
       b.doing = 'leave'
@@ -241,7 +245,7 @@ export class Egrets {
     b.doing = 'leave'
     b.left = 0
     // Its own way out: `first` is for those that go together.
-    b.spot = { x: (this.r() < 0.5 ? -1 : 1) * (this.field.edge + 30), back: 24 + 20 * this.r(), on: null, along: 1 }
+    b.spot = { x: (this.r() < 0.5 ? -1 : 1) * (outside(this.field, 44) + 30), back: 24 + 20 * this.r(), on: null, along: 1 }
   }
 
   step(dt: number) {
@@ -355,7 +359,7 @@ export class Egrets {
       const d = [to[0] - b.x, to[1] - b.back, to[2] - b.up]
       if (alone) steer(b.v, [d[0], d[1], clamp(d[2], -3, 3) * 6], CRUISE, 4 * dt)
       else push(b.v, [clamp(f.v[0] + d[0] * 0.8, -11, 11), clamp(f.v[1] + d[1] * 0.8, -6, 6), clamp(f.v[2] + d[2] * 0.9, -2.5, 2.6)], 6 * dt)
-      if (Math.abs(b.x) > this.field.edge + 6 && b.doing === 'leave') {
+      if (Math.abs(b.x) > outside(this.field, b.back) + 1 && b.doing === 'leave') {
         b.doing = 'away'
         return
       }

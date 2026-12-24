@@ -3,6 +3,7 @@ import { BEYOND, slantAt } from './depth'
 import type { PondColors } from './palette'
 import { heightAt, type Sky } from './sky'
 import { Water } from './water'
+import type { Sea } from './rock'
 import { dice } from './weather.ts'
 
 /**
@@ -62,6 +63,8 @@ uniform float uGleam;
 uniform float uSwell;
 /** Half way across, which is where the pond is looked at from. */
 uniform float uMiddle;
+/** How far the whole of it has gone by, px at the front: further off it goes by more slowly. */
+uniform float uPan;
 /** The sun's or the moon's light on it: where across, how far down from the horizon, and how much. */
 uniform vec3 uGlint;
 varying vec2 vWorld;
@@ -101,7 +104,7 @@ void main() {
   float depth = min(down / uHorizon, 1.2);
   // How big things are here, how flat the water lies, and where on the pond this is.
   float size = (depth + BEYOND) / (1.0 + BEYOND);
-  vec2 at = vec2((vWorld.x - uMiddle) / size, uHorizon * (1.0 + BEYOND) / (SLANT * size));
+  vec2 at = vec2((vWorld.x - uMiddle) / size + uPan, uHorizon * (1.0 + BEYOND) / (SLANT * size));
   vec3 c = mix(uFar, uNear, smoothstep(0.0, 1.0, depth));
   float lie = SLANT * size * size;
   // What has been thrown or dragged through it. Far off it is seen edge on,
@@ -233,11 +236,15 @@ export interface Backdrop {
   setColors: (c: PondColors, night: number) => void
   /** Puts the sun and the moon where they are now (`sky.ts`). */
   setSky: (sky: Sky, night: number) => void
+  /** Turned to the right: the sky has gone by `far` px, and the water at the front `near`. */
+  pan: (far: number, near: number) => void
   ripple: (x: number, y: number, strength?: number) => void
   /** A hand went through the water from a to b in `seconds`. */
   push: (a: { x: number; y: number }, b: { x: number; y: number }, seconds: number) => void
   /** Something `width` px wide, were it at the front, leans on the water there (`water.ts`). */
   stir: (x: number, y: number, width: number, hard: number) => void
+  /** The water itself, for whatever lies on it. */
+  readonly sea: Sea
   setRain: (on: boolean) => void
   /** 0..1, how rainy it is now: it comes over and it clears. */
   readonly wet: number
@@ -253,6 +260,8 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
   let raining = false
   let wet = 0
   let known = false
+  /** How far the sky has gone by, px. */
+  let gone = 0
   /** What the sky was last told, for when the clouds move. */
   let told: { sky: Sky; night: number } | null = null
   let nextDrop = 0
@@ -344,6 +353,7 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
     uGleam: { value: 0.66 },
     uSwell: { value: 0.026 },
     uMiddle: { value: 0.5 },
+    uPan: { value: 0 },
     uGlint: { value: new THREE.Vector3(0, 0, 0) },
   }
   const water = new THREE.Mesh(
@@ -399,7 +409,7 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
 
   function light({ sky, night }: { sky: Sky; night: number }) {
     const room = height - 70 - horizon
-    const at = (b: { alt: number; across: number }, r: number) => ({ x: width * (0.12 + 0.76 * b.across), y: heightAt(b.alt, r, room) })
+    const at = (b: { alt: number; across: number }, r: number) => ({ x: width * (0.12 + 0.76 * b.across) - gone, y: heightAt(b.alt, r, room) })
     const s = at(sky.sun, SUN_R)
     const m = at(sky.moon, MOON_R)
     // Rain comes out of a grey sky: the same all over, and no sun in it but a lighter place.
@@ -487,12 +497,25 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
       told = { sky, night }
       light(told)
     },
+    pan(far, near) {
+      waterUniforms.uPan.value = near
+      if (far === gone) return
+      gone = far
+      stars.position.x = -far
+      if (told) light(told)
+    },
     ripple,
     push(a, b, seconds) {
       sheet.push(a.x, a.y, b.x, b.y, seconds)
     },
     stir(x, y, wide, hard) {
       sheet.stir(x, y, wide, hard)
+    },
+    sea: {
+      get moving() {
+        return sheet.moving
+      },
+      level: (x, y) => sheet.level(x, y),
     },
     setRain(on) {
       raining = on
