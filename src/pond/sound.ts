@@ -54,6 +54,33 @@ export function plop(strength = 1, enabled = true) {
   noise.start(t)
 }
 
+/**
+ * A stone on something: a click with a short ring to it, high for another
+ * stone, low and hollow for wood, and for a leaf only the pat of it.
+ */
+export function knock(on: 'stone' | 'wood' | 'leaf', strength = 1, enabled = true) {
+  if (!enabled) return
+  const c = context()
+  if (!c) return
+  void c.resume()
+  const t = c.currentTime + 0.005
+  const level = 0.045 * Math.min(1, Math.max(0.25, strength))
+  const rings = { stone: [2300, 3700], wood: [430, 910], leaf: [210] }[on]
+  const last = { stone: 0.05, wood: 0.09, leaf: 0.05 }[on]
+  const pitch = 0.92 + 0.16 * Math.random()
+  rings.forEach((f, i) => {
+    const osc = c.createOscillator()
+    osc.type = 'sine'
+    osc.frequency.value = f * pitch
+    const gain = c.createGain()
+    gain.gain.setValueAtTime(level / (1 + i), t)
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + last / (1 + 0.6 * i))
+    osc.connect(gain).connect(c.destination)
+    osc.start(t)
+    osc.stop(t + last + 0.02)
+  })
+}
+
 export function closeSound() {
   void ctx?.close()
   ctx = null

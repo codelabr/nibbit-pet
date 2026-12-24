@@ -55,14 +55,15 @@ void main() {
   vY = position.y;
   float t = uTime;
   float side = sign(aSway.w);
+  // A light air and no more: it is there to be hopped along, and the banks are only to be alive.
   // The wind comes up the canal in gusts, and each bends to it as it gets there, and swings back after.
   float gust = max(0.0, sin(aSway.y * 0.55 - t * 1.15 + 1.4 * sin(t * 0.21)) + 0.45 * sin(aSway.y * 0.21 - t * 0.7 + side));
   gust *= gust;
-  float beat = t * (1.7 + 0.5 * sin(aSway.z)) + aSway.z;
+  float beat = t * (1.05 + 0.3 * sin(aSway.z)) + aSway.z;
   // Which way it blows: turning about, it passes through a calm.
   float way = uWind / (abs(uWind) + 0.03);
   vec3 p = position;
-  p.x += aSway.x * (uWind * 1.4 + way * 0.075 * gust + (0.022 + 0.045 * gust + 0.2 * abs(uWind)) * sin(beat) + 0.012 * sin(beat * 2.3));
+  p.x += aSway.x * (uWind * 0.8 + way * 0.018 * gust + (0.005 + 0.009 * gust + 0.03 * abs(uWind)) * sin(beat) + 0.002 * sin(beat * 2.3));
   #ifndef MIRROR
   p.y += (abs(aSway.w) - 1.0) * sin(t * 1.4 + aSway.z);
   #endif

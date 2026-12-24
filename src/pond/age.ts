@@ -30,7 +30,7 @@ export function stageAt(kind: BankKind, years: number): number {
 }
 
 /** How big what is alive starts, against what it comes to: a tree has further to go than a reed. */
-const YOUNG: Partial<Record<BankKind, number>> = { willow: 0.6, bamboo: 0.66, fern: 0.7, waterLily: 0.74, reeds: 0.78, cattail: 0.78 }
+const YOUNG: Partial<Record<BankKind, number>> = { willow: 0.68, bamboo: 0.66, fern: 0.7, waterLily: 0.74, reeds: 0.78, cattail: 0.78 }
 /** Years to get about two thirds of the way. */
 const SLOW = 1.8
 

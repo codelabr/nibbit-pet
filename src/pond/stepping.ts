@@ -12,9 +12,11 @@ import { sizeAt } from './depth.ts'
 /** Where the path leaves the near bank: px from the left, clear of the basket, which stands on px too. */
 const FROM = { x: 272, d: 0.985 }
 /** The hump's near edge: a share of the water down, and px right of the tree at full size. */
-const TO = { d: 0.555, x: 46 }
+const TO = { d: 0.565, x: 66 }
 /** A stride at the front of the water, px down the screen: a taller screen has more stones, not wider gaps. */
-const STRIDE = 41
+const STRIDE = 42
+/** How big a stone is there, against its drawing: room for two feet. */
+export const STONE = 1.5
 
 const endX = (width: number) => BANK_AT.willow.x * width + TO.x * sizeAt(TO.d)
 

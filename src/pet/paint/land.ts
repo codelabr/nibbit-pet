@@ -132,6 +132,40 @@ export function tuft(c: Ctx, x: number, y: number, h: number, seed: number) {
   }
 }
 
+/** Grass that has come up at the water's edge by itself: long blades that bend over, and on some of them the seed. */
+function sedge(c: Ctx, v: number) {
+  const r = rand(880 + v)
+  const seeds = v > 3
+  fill(c, oval(0.8, 0.6, 6.5, 1.5), tone(0.04, 0.35))
+  tuft(c, -2.4, -0.2, 9 + 3 * r(), 90 + v)
+  for (let i = 0; i < 11 + (v % 3) * 2; i += 1) {
+    const side = i % 2 ? 1 : -1
+    const a = side * (0.06 + 0.5 * r() ** 1.3)
+    const long = 13 + 8 * r()
+    const l = 0.2 + 0.34 * r()
+    leaf(c, jig(r, 3.4), 0.6 * r(), a, long, 1.25, shade(c, 0, 0, 0, -long, [[0, l * 0.4, 1, 0.2], [0.5, l, 1, 0.5], [1, l + 0.24, 1, 0.8]]), side * (0.12 + 0.3 * r()))
+  }
+  tuft(c, 3, 0.4, 7 + 3 * r(), 96 + v)
+  if (seeds)
+    for (let i = 0; i < 3 + (v % 2); i += 1) {
+      const [x, a, long] = [jig(r, 2.6), jig(r, 0.3), 19 + 5 * r()]
+      const at = (t: number): Pt => [x + Math.sin(a) * long * t + a * 5 * t * t, -long * t]
+      stroke(
+        c,
+        (p) => {
+          p.moveTo(...at(0))
+          p.quadraticCurveTo(...at(0.5), ...at(1))
+        },
+        tone(0.3, 0.9),
+        0.5,
+      )
+      for (let k = 0; k < 9; k += 1) {
+        const [px, py] = at(0.72 + 0.031 * k)
+        fill(c, oval(px + (k % 2 ? 0.55 : -0.55), py, 0.55, 1.05), tone(0.5 + 0.2 * r(), 0.95))
+      }
+    }
+}
+
 /**
  * A heap of small leaves: `heaps` of `[x, y, rx, ry]`, dark inside and under,
  * light where each stands up towards the sun.
@@ -512,6 +546,7 @@ function cattail(c: Ctx, stage: number) {
 export const LAND = {
   willow: { box: [-68, -110, 68, 12], variants: 3, paint: (c, _, v) => willow(c, v) },
   strand: { box: [-8, -STRAND, 8, 1], variants: 4, paint: (c, r) => strand(c, r) },
+  sedge: { box: [-16, -27, 16, 4], variants: 6, paint: (c, _, v) => sedge(c, v) },
   fern: { box: [-62, -86, 64, 10], variants: 3, paint: (c, _, v) => fern(c, v) },
   bamboo: { box: [-70, -114, 71, 12], variants: 3, paint: (c, _, v) => bamboo(c, v) },
   reeds: { box: [-62, -112, 62, 9], variants: 3, paint: (c, _, v) => reeds(c, v) },

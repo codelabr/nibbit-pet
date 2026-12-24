@@ -9,10 +9,14 @@ import { sizeAtAge, stageAt, yearsOld } from './age'
 import { BANK_AT, BANK_KINDS, type BankKind, drawBank, drawStep, duckweedAt } from './bankArt'
 import { type BankMesh, buildStanding } from './bankMesh'
 import { part, scatter, type Speck, speck, step as weedStep } from './duckweed'
-import { sizeAt } from './depth'
+import { livesAt, sizeAt } from './depth'
+import { metreAt } from './far'
 import { SLANT, type Stroke } from './hand'
+import { Log, type Round } from './log'
 import { LIFT, Rock, type Sea } from './rock'
-import { steppingStones } from './stepping'
+import type { Blow, Solid } from './skip'
+import { type By, grassBy, NEAR } from './verge'
+import { steppingStones, STONE } from './stepping'
 
 /**
  * The bank: twelve things, each in its fixed place from the day the pond is
@@ -22,7 +26,7 @@ import { steppingStones } from './stepping'
  *
  * A hand gets the same answers (UX "Chạm vào ao"): what is rooted bows and
  * comes back, what floats is dragged and drifts home, the duckweed parts, and
- * a stone is a stone.
+ * a stone is a stone. The log is nobody's: it drifts (`log.ts`).
  */
 
 const STILL = new Set<BankKind>(['willow', 'stone', 'bridge', 'pebbles', 'duckweed', 'waterLily', 'driftwood', 'steppingStones'])
@@ -30,7 +34,10 @@ export const BANK_PX = 1.25
 /** A stage more swells out of the one before it: how much of `grow` that one already was. */
 const SWELL = 0.5
 /** Drawn to about one size, and made as big as they are, against a boat of four and a half metres: a willow of seven, bamboo of six, a bridge to walk over, a fern to the waist. */
-const BIG: Partial<Record<BankKind, number>> = { willow: 1.5, bamboo: 1.55, bridge: 1.25, waterLily: 0.8, fern: 0.6 }
+const BIG: Partial<Record<BankKind, number>> = { willow: 2.1, bamboo: 1.55, bridge: 1.25, waterLily: 0.8, fern: 0.6 }
+
+/** The log is beside the lotus and has turtles on it, and goes near and far: as big as they are, wherever it has got to. */
+const LOG = 1.38
 
 /** The duckweed's plane is tipped less than the water's: at its true slant a lane drawn across it is four pixels wide, and nobody would see it part. */
 const WEED_SLANT = 0.6
@@ -42,6 +49,26 @@ const AFLOAT: Partial<Record<BankKind, { r: number; slack: number; y: number }>>
   waterLily: { r: 58, slack: 26, y: -8 },
   driftwood: { r: 58, slack: 16, y: 4 },
 }
+
+/** What a thrown stone runs into, in the thing's own drawing: units, y down (`Solid`). */
+type Bulk = Omit<Solid, 'id' | 'hit'>
+const BULK: Partial<Record<BankKind, Bulk[]>> = {
+  stone: [{ x: 0, y: 3, rx: 32, ry: 10, top: 31, kind: 'hard', sound: 'stone', keep: 0.45 }],
+  pebbles: [{ x: -2, y: 3, rx: 52, ry: 9, top: 5, kind: 'hard', sound: 'stone', keep: 0.3 }],
+  willow: [
+    { x: -9, y: -11, rx: 7, ry: 4, top: 66, kind: 'hard', sound: 'wood', keep: 0.4 },
+    { x: 0, y: -4, rx: 58, ry: 9, top: 11, kind: 'land', sound: 'leaf', keep: 0 },
+  ],
+  driftwood: [{ x: -2, y: -4, rx: 42, ry: 9, top: 22, kind: 'hard', sound: 'wood', keep: 0.35 }],
+  waterLily: [{ x: 0, y: 0, rx: 44, ry: 15, top: 4, kind: 'leaf', sound: 'leaf', keep: 0.6 }],
+  duckweed: [{ x: 0, y: 0, rx: 44, ry: 18, top: 1, kind: 'weed', sound: 'leaf', keep: 0.9 }],
+  reeds: [{ x: 0, y: 0, rx: 34, ry: 7, top: 84, kind: 'stalks', sound: 'leaf', keep: 0.5 }],
+  cattail: [{ x: 0, y: 0, rx: 30, ry: 7, top: 80, kind: 'stalks', sound: 'leaf', keep: 0.5 }],
+  fern: [{ x: 0, y: 0, rx: 34, ry: 7, top: 36, kind: 'stalks', sound: 'leaf', keep: 0.5 }],
+  bamboo: [{ x: 0, y: 0, rx: 26, ry: 6, top: 100, kind: 'stalks', sound: 'wood', keep: 0.35 }],
+  bridge: [{ x: 0, y: 0, rx: 56, ry: 4, top: 8, kind: 'stalks', sound: 'wood', keep: 0.4 }],
+}
+const SLAB: Bulk = { x: 0, y: 1, rx: 17, ry: 7, top: 6, kind: 'hard', sound: 'stone', keep: 0.45 }
 
 interface Live {
   kind: BankKind
@@ -61,10 +88,14 @@ export interface Bank {
   set: (born: string, at: string, opts?: { grow?: boolean }) => void
   layout: (width: number, horizon: number) => void
   step: (dt: number, t: number, wind: Wind, sea: Sea) => void
-  /** Where something stands, for a guest that sits on it. */
+  /** Where something stands, for a guest that sits on it: for the log, where it has got to. */
   spot: (kind: BankKind) => { x: number; y: number; s: number } | null
-  /** How far something floating is off its place now, for whoever sits on it. */
-  offset: (kind: BankKind) => { x: number; y: number }
+  /** How far the water has something lifted now, for whoever sits on it. */
+  lift: (kind: BankKind) => number
+  /** Everything a thrown stone can run into. */
+  solids: () => Solid[]
+  /** The stones of the path, and the willow's hump they lead to, for whoever runs on them. */
+  path: () => { stones: { x: number; y: number; s: number }[]; hump: { x: number; y: number; s: number } }
   drag: (s: Stroke) => void
   tap: (x: number, y: number) => void
   /** Whether the water shows them upside down. */
@@ -78,7 +109,8 @@ function weedOf(mesh: BankMesh, stage: number): Live['weed'] {
   return { specks, pieces: piecesIn(mesh.meshes), moving: false, lifted: false }
 }
 
-export function createBank(paints: LotusPaints, calm: boolean): Bank {
+/** `drive`: which way the day's wind takes what drifts, and how hard; `clear`: what else is on the water, for it to go round. */
+export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear: () => Round[] = () => []): Bank {
   const root = new THREE.Group()
   const live = new Map<BankKind, Live>()
   /** The path to the willow, stone by stone. */
@@ -88,8 +120,18 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
   let width = 1
   let horizon = 1
   let mirrors = true
+  const log = new Log(Math.random)
+  /** The grass that comes by itself: a group of it by each thing it grows by. */
+  const grass = new Map<string, { mesh: BankMesh; key: string; sway: Sway }>()
+  /** What the log goes round, and seconds until that is looked at again. */
+  let round: Round[] = []
+  let lookIn = 0
 
   const where = (kind: BankKind) => {
+    if (kind === 'driftwood') {
+      const at = log.at(width, horizon)
+      return { x: at.x, y: at.y, s: LOG * livesAt(at.d) }
+    }
     const at = BANK_AT[kind]
     const depth = at.y * horizon
     // As big as a lotus would be there, and a little over: these are the pond's landmarks.
@@ -99,15 +141,26 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
 
   const offsetOf = (l: Live) => (l.float ? { x: l.float.dx, y: l.float.dy * SLANT - l.float.dip + l.rock.lift } : { x: 0, y: 0 })
 
+  /** The rest of the pond's things, as the log sees them: circles on the water. */
+  function lookRound() {
+    const own = [...live.values()].flatMap((l) => {
+      if (l.kind === 'driftwood' || l.kind === 'duckweed') return []
+      const p = where(l.kind)
+      return (BULK[l.kind] ?? []).map((b) => ({ x: p.x + b.x * BANK_PX * p.s, y: p.y - b.y * BANK_PX * p.s, r: b.rx * BANK_PX * p.s }))
+    })
+    const path = steppingStones(width, horizon).map(({ x, d }) => ({ x, y: horizon * (1 - d), r: 26 * sizeAt(d) }))
+    round = [...own, ...path, ...clear()]
+  }
+
   function place(l: Live) {
     const p = where(l.kind)
     const g = l.grow >= 1 ? 1 : 1 - (1 - l.grow) ** 3
     const at = offsetOf(l)
-    // A log nudged at one end turns a little as it goes.
     const afloat = AFLOAT[l.kind]
-    if (afloat) l.mesh.root.rotation.z = (l.kind === 'driftwood' ? at.x * -0.004 : 0) + Math.atan(l.rock.across / (afloat.r * p.s))
+    const turned = l.kind === 'driftwood' ? log.at(width, horizon) : null
+    if (afloat) l.mesh.root.rotation.z = (turned?.lean ?? 0) + Math.atan(l.rock.across / (afloat.r * p.s))
     l.mesh.root.position.set(p.x + at.x, p.y + at.y, -800 + (horizon - p.y) * 0.8 + (BANK_AT[l.kind].flat ? -2 : 2))
-    l.mesh.root.scale.setScalar(p.s * g)
+    l.mesh.root.scale.set(p.s * g * (turned?.long ?? 1), p.s * g, p.s * g)
   }
 
   function layPath() {
@@ -115,13 +168,47 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
     while (steps.length > path.length) unlay(steps.pop()!)
     path.forEach(({ x, d }, i) => {
       if (!steps[i]) {
-        steps[i] = buildStanding(drawStep(i, stepStage), paints, BANK_PX, BANK_PX * 1.15)
+        steps[i] = buildStanding(drawStep(i, stepStage), paints, BANK_PX, BANK_PX * STONE)
         root.add(steps[i].root)
       }
       const y = horizon * (1 - d)
       steps[i].root.position.set(x, y, -800 + (horizon - y) * 0.8 - 2)
-      steps[i].root.scale.setScalar(1.15 * sizeAt(d))
+      steps[i].root.scale.setScalar(STONE * sizeAt(d))
     })
+  }
+
+  /** The grass there is at this age, by every stone, round the hump and along the near bank. */
+  function sow() {
+    const here = new Set<string>()
+    const at = (by: By, i: number, x: number, y: number, s: number, dz: number) => {
+      const name = `${by} ${i}`
+      const tufts = grassBy(by, i, years)
+      if (!tufts.length) return
+      here.add(name)
+      const key = tufts.map((t) => `${t.variant} ${t.size.toFixed(2)}`).join()
+      let g = grass.get(name)
+      if (g?.key !== key) {
+        if (g) unlay(g.mesh)
+        const pictures = tufts.map((t) => ({ name: 'sedge' as const, variant: t.variant, x: t.x, y: t.y, scale: t.size }))
+        const mesh = buildStanding({ pictures, sway: { ground: 0, tall: 24 }, foot: 4 }, paints, BANK_PX, BANK_PX * s)
+        mesh.setMirror(mirrors)
+        root.add(mesh.root)
+        g = { mesh, key, sway: g?.sway ?? swayOf('leaf', mesh.height, (i * 0.37) % 1) }
+        grass.set(name, g)
+      }
+      g.mesh.root.position.set(x, y, -800 + (horizon - y) * 0.8 + dz)
+      g.mesh.root.scale.setScalar(s)
+    }
+    steps.forEach((m, i) => at('stone', i, m.root.position.x, m.root.position.y, m.root.scale.x, 1))
+    const hump = where('willow')
+    at('hump', 0, hump.x, hump.y, hump.s, 4)
+    // Down at the very front, their feet out of sight.
+    NEAR.forEach((x, i) => at('near', i, x * width, -2, 1.3, 6))
+    for (const [name, g] of grass)
+      if (!here.has(name)) {
+        unlay(g.mesh)
+        grass.delete(name)
+      }
   }
 
   function unlay(m: BankMesh) {
@@ -134,6 +221,27 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
     l.mesh.dispose()
     root.remove(l.mesh.root)
     live.delete(l.kind)
+  }
+
+  /** A stone has struck it. */
+  function struck(l: Live, { hard, vx, vo, x, y }: Blow) {
+    if (calm) return
+    const p = where(l.kind)
+    if (l.kind === 'driftwood') {
+      // A stone weighs nothing to a log; but it rolls and dips where it was struck.
+      log.shove(vx * 0.02, vo * 0.02, (x - p.x) / (50 * p.s))
+      if (l.float) l.float.dipV += 12 + 26 * hard
+    } else if (l.float) {
+      l.float.dipV += 20 + 40 * hard
+      push(l.float, vx * metreAt(1 - p.y / horizon), vo * metreAt(1 - p.y / horizon), 0.7)
+    } else if (l.weed) {
+      if (scatter(l.weed.specks, (x - p.x) / p.s, (y - p.y) / p.s / WEED_SLANT)) l.weed.moving = true
+    } else if (l.sway) l.sway.bendV += Math.sign(vx || 1) * (0.25 + 0.5 * hard) * (GIVE[l.kind] ?? 1)
+    else if (l.curtain) {
+      // The tree shakes, and its strands with it.
+      const at = within(p, { x, y: y + 40 * p.s })
+      l.curtain.brush({ x: at.x - 8, y: at.y }, { x: at.x + 8, y: at.y }, 160 * Math.sign(vx || 1), 0)
+    }
   }
 
   /** A point of the pond in something's own drawing: units, y down. */
@@ -183,25 +291,43 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
         live.set(kind, l)
         place(l)
       }
+      sow()
     },
     layout(w, hz) {
       width = w
       horizon = hz
-      for (const l of live.values()) place(l)
       layPath()
+      // Another size of water is another pond to it: somewhere on that.
+      lookRound()
+      log.place(width, horizon, round)
+      for (const l of live.values()) place(l)
+      if (stepStage >= 0) sow()
     },
     step(dt, t, wind, sea) {
+      if (!calm) {
+        lookIn -= dt
+        if (lookIn <= 0) {
+          lookIn = 0.4
+          lookRound()
+        }
+        log.step(dt, drive, width, horizon, round)
+      }
+      if (!calm)
+        for (const g of grass.values()) {
+          swayStep(g.sway, wind.at(g.mesh.root.position.x, t) * 0.8, dt)
+          g.mesh.pose(g.sway.bend)
+        }
       for (const l of live.values()) {
         if (l.grow < 1) {
           l.grow = Math.min(1, l.grow + dt / 1.4)
           place(l)
         }
         if (calm) continue
-        if (l.float && (!settled(l.float) || sea.moving || l.rock.busy)) {
+        if (l.float && (l.kind === 'driftwood' || !settled(l.float) || sea.moving || l.rock.busy)) {
           const p = where(l.kind)
           const { r, slack, y } = AFLOAT[l.kind]!
           drift(l.float, dt, slack * p.s)
-          l.rock.step(dt, sea, p.x + l.float.dx, p.y + l.float.dy * SLANT + y * p.s, r * p.s, SLANT, sizeAt(BANK_AT[l.kind].y))
+          l.rock.step(dt, sea, p.x + l.float.dx, p.y + l.float.dy * SLANT + y * p.s, r * p.s, SLANT, sizeAt(1 - p.y / horizon))
           if (settled(l.float)) Object.assign(l.float, tether())
           place(l)
         }
@@ -229,10 +355,26 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
     spot(kind) {
       return live.has(kind) ? where(kind) : null
     },
-    offset(kind) {
+    lift(kind) {
       const l = live.get(kind)
-      return l ? offsetOf(l) : { x: 0, y: 0 }
+      return l ? offsetOf(l).y : 0
     },
+    solids() {
+      const out: Solid[] = []
+      for (const l of live.values()) {
+        const p = where(l.kind)
+        const at = offsetOf(l)
+        const k = BANK_PX * p.s
+        for (const b of BULK[l.kind] ?? [])
+          out.push({ ...b, id: b, x: p.x + at.x + b.x * k, y: p.y + at.y - b.y * k, rx: b.rx * k * (l.kind === 'driftwood' ? log.at(width, horizon).long : 1), ry: b.ry * k, top: b.top * k, hit: (blow) => struck(l, blow) })
+      }
+      for (const m of steps) {
+        const k = BANK_PX * m.root.scale.x
+        out.push({ ...SLAB, id: m, x: m.root.position.x, y: m.root.position.y - SLAB.y * k, rx: SLAB.rx * k, ry: SLAB.ry * k, top: SLAB.top * k })
+      }
+      return out
+    },
+    path: () => ({ stones: steps.map((m) => ({ x: m.root.position.x, y: m.root.position.y, s: m.root.scale.x })), hump: where('willow') }),
     drag(stroke) {
       if (calm) return
       const { a, b, vx, vy } = stroke
@@ -254,7 +396,14 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
         } else if (l.float && afloat) {
           const at = offsetOf(l)
           const d = toSegment(p.x + at.x, (p.y + at.y + afloat.y * p.s) / SLANT, a.x, a.y / SLANT, b.x, b.y / SLANT)
-          push(l.float, vx, vy / SLANT, 1 - Math.max(0, d - afloat.r * p.s * 0.5) / (afloat.r * p.s * 0.5 + 10))
+          const reach = 1 - Math.max(0, d - afloat.r * p.s * 0.5) / (afloat.r * p.s * 0.5 + 10)
+          if (l.kind === 'driftwood') {
+            // Sent off, and not to come back.
+            const metre = metreAt(1 - p.y / horizon)
+            const now = { ...tether(), vx: log.vx * metre, vy: log.vo * metre }
+            push(now, vx, vy / SLANT, reach)
+            log.shove(now.vx / metre - log.vx, now.vy / metre - log.vo, (b.x - p.x) / (50 * p.s))
+          } else push(l.float, vx, vy / SLANT, reach)
         } else if (l.weed) {
           const to = (q: { x: number; y: number }) => [(q.x - p.x) / p.s, (q.y - p.y) / p.s / WEED_SLANT] as const
           if (part(l.weed.specks, ...to(a), ...to(b))) l.weed.moving = true
@@ -284,9 +433,11 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
     setMirror(on) {
       mirrors = on
       for (const l of live.values()) l.mesh.setMirror(on)
+      for (const g of grass.values()) g.mesh.setMirror(on)
     },
     dispose() {
       for (const l of [...live.values()]) drop(l)
+      for (const g of grass.values()) unlay(g.mesh)
       for (const m of steps) unlay(m)
       steps = []
     },

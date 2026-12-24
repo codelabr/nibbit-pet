@@ -27,8 +27,11 @@ import { blend, type PondColors, readBoth } from './palette'
 import { type Job, jobsOf, Queue } from './queue'
 import { createShore } from './shore'
 import { SWEEP } from './turn'
+import { SHOWCASE } from './showcase'
 import { createSkipper } from './skipview'
-import { closeSound, plop } from './sound'
+import { closeSound, knock, plop } from './sound'
+import { dayOf } from './lives'
+import { createVisitors } from './visitors'
 import { createWords } from './words'
 import { nightness, skyAt, where, shineThrough } from './sky'
 import { frosty, hemisphereOf, luminance, mix, raining, seasonOf, weatherOf } from './weather'
@@ -62,7 +65,10 @@ async function main() {
   }
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
   const query = new URLSearchParams(location.search)
+  /** A pond that is only for trying things out on (`show.ts`): its hour, its weather and who is there are chosen. */
+  const show_ = SHOWCASE && query.has('show') ? await import('./show').then((m) => m.createShow(m.showQuery(query))) : null
   const clock = () => {
+    if (show_) return show_.clock()
     if (b.inApp || !query.get('today')) return new Date()
     const [h, m] = (query.get('hour') ?? '12').split(':')
     return new Date(`${query.get('today')}T${h.padStart(2, '0')}:${m ?? '00'}:00`)
@@ -74,7 +80,8 @@ async function main() {
   const hemi = hemisphereOf(zone)
   const place = where((!b.inApp && query.get('zone')) || zone, clock(), hemi)
   const nightTheme = resolveTheme(prefs.theme) === 'dark'
-  const weather = weatherOf(snap.pond.seed, clock(), hemi)
+  const weather = show_?.weather ?? weatherOf(snap.pond.seed, clock(), hemi)
+  const cast = show_?.cast(snap.pond.seed, snap.pond.born) ?? null
 
   // ── Colour: noon's and midnight's, mixed by the hour ──
   const both = readBoth()
@@ -119,7 +126,12 @@ async function main() {
     // A boat's length to either side; and what stands before it is tall enough to hide it from further off.
     taken: (x, y) => mouth.covers(x, y) || clumps.spots().some((c) => Math.abs(c.x - x) < c.r + 26 && c.y - y < 12 && c.y - y > -26),
   })
-  const bank = createBank(paints, calm)
+  /** Which way the day's wind takes what drifts, and how hard. */
+  const drive = (weather.wind === 'calm' ? 0.35 : weather.wind === 'breezy' ? 0.8 : 1.3) * weather.dir
+  // The log goes round the clumps, the frog's leaf and the boats.
+  const bank = createBank(paints, calm, drive, () => {
+    return [...clumps.spots().map((c) => ({ ...c, r: c.r * 0.9 })), { x: home.pad.x, y: home.pad.surfaceY(), r: 96 }, ...shore.afloat().map((at) => ({ x: at.x, y: at.y, r: 2.6 * at.metre }))]
+  })
   const life = createLife(paints, bank, calm)
   const size = PET_SIZES[prefs.size] ?? PET_SIZES.normal
   const home = createHome(colors, paints, size, calm)
@@ -148,9 +160,18 @@ async function main() {
 
   // ── Leaf Hop and the stones (architecture §9) ──
   let hop: HopStatus = await b.hopStatus()
+  // Who comes down to the stones: the children, and years on, two who are not.
+  const visitors = createVisitors(colors, calm, {
+    path: () => bank.path(),
+    view: () => ({ middle: width / 2, horizon }),
+    ripple: (x, y, s) => backdrop.ripple(x, y, s),
+    plop: (s) => plop(s, sound()),
+  })
   const mouth = createMouth(paints, calm)
   const skipper = createSkipper(paints, {
-    horizon: () => horizon,
+    view: () => ({ middle: width / 2, horizon }),
+    solids: () => [...bank.solids(), ...clumps.solids(), ...home.solids()],
+    knock: (on, s) => knock(on, s, sound()),
     ripple: (x, y, s) => backdrop.ripple(x, y, s),
     plop: (s) => plop(s, sound()),
     watch: (at) => home.look(at),
@@ -159,7 +180,14 @@ async function main() {
       if (record) home.cheer()
       return record
     },
-    brush: (x, y, vx) => clumps.brush(x, y, vx),
+    past(x, y, h, sx) {
+      life.scare(x, y + h, 34)
+      visitors.past(x, y)
+      // Coming at the frog, and a fifth of a second off: it jumps, and it goes by underneath.
+      const dx = home.pad.x - x
+      if (Math.abs(y - home.pad.surfaceY()) < 40 && h < 70 && dx * sx > 0 && Math.abs(dx) < 50 + 0.26 * Math.abs(sx)) home.hop()
+    },
+    before: (x, y) => y < home.pad.surfaceY() && Math.abs(x - home.pad.x) < 140,
     how: (on) => words.say('how', on ? say('pond.skip') : null),
     known: hop.skips > 0,
     calm,
@@ -191,7 +219,7 @@ async function main() {
   scene.add(game.root)
   // What lies on the pond, near enough to go by as they turn away from it.
   const pondside = new THREE.Group()
-  pondside.add(clumps.root, bank.root, life.root, mouth.root, skipper.root, shore.boat)
+  pondside.add(clumps.root, bank.root, life.root, mouth.root, skipper.root, visitors.root, shore.boat)
   scene.add(pondside)
 
   let width = 1
@@ -239,6 +267,7 @@ async function main() {
       clumps.setMirror(!saving)
       bank.setMirror(!saving)
       life.setMirror(!saving)
+      visitors.setMirror(!saving)
     }
     battery.addEventListener('chargingchange', read)
     read()
@@ -257,7 +286,8 @@ async function main() {
     const wet = raining(weather, d)
     backdrop.setSky(now, night)
     backdrop.setRain(wet)
-    shore.setTime(now.sun.alt, d.getHours() + d.getMinutes() / 60, wet ? 1 : 0, { sunday: d.getDay() === 0, breeze: weather.dir })
+    shore.setTime(now.sun.alt, d.getHours() + d.getMinutes() / 60, wet ? 1 : 0, { sunday: d.getDay() === 0, breeze: weather.dir, boats: (cast?.day ?? dayOf(snap.pond.seed, snap.pond.born, snap.today)).boats })
+    visitors.setTime({ seed: snap.pond.seed, born: snap.pond.born, today: snap.today, sun: now.sun.alt, hour: d.getHours() + d.getMinutes() / 60, wet, cast })
     sunAlt = now.sun.alt
   }
 
@@ -265,6 +295,7 @@ async function main() {
     colors = tint()
     paints.setColors(colors)
     home.setColors(colors)
+    visitors.setColors(colors)
     game.setColors(colors, night)
     mouth.setLamp(colors.moon)
     for (const paintLeaf of leaves) paintLeaf(colors)
@@ -555,6 +586,8 @@ async function main() {
   let hovered: string | null = null
 
   let swallowClick = false
+  /** The stone has gone out of a hand that is still moving. */
+  let thrown = false
   canvas.addEventListener('pointerdown', (event) => {
     if (event.button !== 0) return
     if (game.active) {
@@ -578,8 +611,9 @@ async function main() {
       game.release()
       return
     }
-    if (skipper.holding) {
-      skipper.drop()
+    if (skipper.holding || thrown) {
+      if (!thrown) skipper.drop()
+      thrown = false
       swallowClick = true
       if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId)
     }
@@ -588,8 +622,9 @@ async function main() {
   canvas.addEventListener('pointermove', (event) => {
     if (game.active) return
     const at = toWorld(event)
+    if (thrown) return
     if (skipper.holding) {
-      skipper.move(at.x, at.y)
+      thrown = skipper.move(at.x, at.y)
       return
     }
     const stroke = hand.move(at.x, at.y, performance.now() / 1000)
@@ -691,6 +726,8 @@ async function main() {
       return
     }
     if (playing) return
+    // A child on the stones waves back.
+    if (visitors.tap(at.x, at.y)) return
     clumps.tap(at.x, at.y)
     bank.tap(at.x, at.y)
     // A tap on a flower is a finger on the flower: no water is touched.
@@ -723,6 +760,8 @@ async function main() {
     await new Promise((r) => window.setTimeout(r, calm ? 0 : 440))
     closeSound()
     await b.close()
+    // There is no corner to go back to here: the pond opens again.
+    if (show_) location.reload()
   }
   closeBtn.addEventListener('click', () => void close())
   document.addEventListener('keydown', (event) => {
@@ -745,6 +784,7 @@ async function main() {
   })
   let blurTimer = 0
   window.addEventListener('blur', () => {
+    if (show_) return
     window.clearTimeout(blurTimer)
     blurTimer = window.setTimeout(() => void close(), BLUR_CLOSE_MS)
   })
@@ -772,6 +812,10 @@ async function main() {
     game: () => game.debug(),
     shore: () => shore.debug(),
     setOff: () => shore.setOff(),
+    visitors: () => visitors.debug(),
+    callVisitors: (there: boolean, evening: boolean) => visitors.call(there ? 1 : 0, evening),
+    solids: () => [...bank.solids(), ...clumps.solids(), ...home.solids()].map((s) => ({ ...s, id: undefined, hit: undefined })),
+    stones: () => skipper.debug(),
     callEgrets: () => shore.callEgrets(),
     // The far bank some time later, with the sun where it would be by then.
     later: (s: number, sun: number, hour: number) => {
@@ -779,6 +823,20 @@ async function main() {
       for (let i = 0; i < s * 30; i += 1) shore.step(1 / 30, 0, 0)
     },
   }
+  // Whatever is still arriving when the pond opens is let in first.
+  const whenFree = (f: () => void) => void (queue && !queue.finished ? window.setTimeout(() => whenFree(f), 300) : f())
+  show_?.panel({
+    retime: () => recolour(),
+    children: () => visitors.call(),
+    pair: () => visitors.call(undefined, true),
+    boats: () => shore.setOff(),
+    egrets: () => shore.callEgrets(),
+    throwStone: () => skipper.teach(true),
+    river: () => whenFree(() => void enterRiver()),
+    history: () => whenFree(() => lookBtn.click()),
+    grow: () => (window as unknown as { __grow?: () => void }).__grow?.(),
+    fps: () => stats.fps,
+  })
   let frameError = false
   function frame(now: number) {
     // One part throwing must not stop the rest: an exception here used to end
@@ -818,6 +876,9 @@ async function main() {
     if (here) {
       life.step(dt, night)
       home.step(dt, now, backdrop.sea)
+      // The days they look back over are not days they are there.
+      visitors.setShown(!playing)
+      visitors.step(dt, t)
       mouth.step(dt, night, backdrop.sea, (x, y, s) => backdrop.ripple(x, y, s))
       skipper.step(dt)
     }

@@ -791,6 +791,14 @@ fn app_info() -> AppInfo {
 // ── Run ─────────────────────────────────────────────────────────────────────
 
 pub fn run() {
+    // The pond for trying things out on (`src/pond/show.ts`): one plain window,
+    // no frog in the corner, no tray, and nobody's data.
+    if cfg!(feature = "show") {
+        tauri::Builder::default()
+            .run(tauri::generate_context!())
+            .expect("error while running the show");
+        return;
+    }
     let shared = Shared::new();
 
     tauri::Builder::default()

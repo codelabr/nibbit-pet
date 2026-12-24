@@ -103,6 +103,8 @@ export interface Life {
   poke: (id: number) => boolean
   /** A hand drawn through the pond: whoever it touches gets out of the way. */
   drag: (s: Stroke) => void
+  /** A stone going past, `r` px off or nearer: nobody waits for it. */
+  scare: (x: number, y: number, r: number) => void
   /** Where a hand has rested long enough to be interesting; null when it has not. */
   rest: (at: { x: number; y: number } | null) => void
   /** A click on the water: the fish come to see. */
@@ -442,6 +444,12 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
       }
       for (const l of live.values()) {
         l.t += dt
+        // The turtle's log drifts, and it sits on it: where that goes, it goes.
+        if (l.guest.kind === 'turtle' && bank.spot('driftwood')) {
+          l.home = homeOf(l)
+          l.x = l.goal.x = l.home.x
+          l.y = l.goal.y = l.home.y + bank.lift('driftwood')
+        }
         const way = WAY[l.guest.kind]
         if (l.gone > 0) {
           // Going, then gone, then back: a fish that only went under is quicker about it.
@@ -517,15 +525,13 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         const a = l.arrive < 1 ? l.arrive * l.arrive * (3 - 2 * l.arrive) : 1
         if (way === 'water' || way === 'ground') l.d = downAt(l.y)
         const s = livesAt(l.d)
-        // The turtle's log can be nudged from under it: it goes along.
-        const ride = l.guest.kind === 'turtle' ? bank.offset('driftwood') : { x: 0, y: 0 }
         l.root.visible = a > 0
         // The way in and out of the pond is the sky for whatever flies.
         const fly = way === 'air' || way === 'perch'
         // Off its perch, down to the water beside it, and back.
         const down = l.guest.kind === 'kingfisher' && l.away > 0 ? Math.sin((Math.PI * l.away) / DIVE_S) ** 1.4 : 0
         const under = down * Math.max(0, l.y - horizon * (1 - l.d) - 14 * s)
-        l.root.position.set(l.x + ride.x + 26 * l.face * s * down, l.y + ride.y - under + bob + (1 - a) * (fly ? horizon * 1.5 : 0), -800 + horizon * l.d * 0.8 + 6)
+        l.root.position.set(l.x + 26 * l.face * s * down, l.y - under + bob + (1 - a) * (fly ? horizon * 1.5 : 0), -800 + horizon * l.d * 0.8 + 6)
         // Coming round it is narrow for a moment, never a line.
         const side = l.turn < 0 ? -1 : 1
         l.root.scale.set(s * side * Math.max(0.2, Math.abs(l.turn)) * FACING[l.guest.kind], s, 1)
@@ -557,6 +563,13 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         const tall = l.guest.kind === 'heron' ? 26 : 8
         const s = l.depthScale
         if (toSegment(l.x, l.y + tall * s, a.x, a.y, b.x, b.y) < Math.max(9, 15 * s)) bother(l)
+      }
+    },
+    scare(x, y, r) {
+      for (const l of live.values()) {
+        if (l.gone > 0 || l.flee > 0 || clock - l.touched < 0.7) continue
+        const tall = l.guest.kind === 'heron' ? 26 : 8
+        if (Math.hypot(l.x - x, l.y + tall * l.depthScale - y) < r) bother(l)
       }
     },
     rest(at) {

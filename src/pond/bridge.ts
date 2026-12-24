@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { cornerOf, type Frame, type Snapshot } from './data'
 import type { Corner } from '../pet/corner'
 import type { Prefs } from '../shared/prefs'
+import { SHOWCASE } from './showcase'
 
 /**
  * Everything the pond page asks of Rust, in one place — and, outside the app,
@@ -49,7 +50,8 @@ export interface HopStatus {
   river: boolean
 }
 
-const inApp = '__TAURI_INTERNALS__' in window
+const showing = SHOWCASE && new URLSearchParams(location.search).has('show')
+const inApp = '__TAURI_INTERNALS__' in window && !showing
 
 export async function bridge(): Promise<Bridge> {
   if (inApp) {
@@ -76,7 +78,8 @@ export async function bridge(): Promise<Bridge> {
     }
   }
   const { samplePond } = await import('./sample')
-  const q = new URLSearchParams(location.search)
+  const asked = new URLSearchParams(location.search)
+  const q = showing ? (await import('./show')).showQuery(asked) : asked
   const [h, min = '00'] = (q.get('hour') ?? '12').split(':')
   const today = q.get('today') ? new Date(`${q.get('today')}T${h.padStart(2, '0')}:${min}:00`) : new Date()
   const sample = samplePond(Number(q.get('years') ?? 2), (q.get('jobs') ?? '').split(','), today, q.get('breaks') ? Number(q.get('breaks')) : undefined, Number(q.get('shape') ?? 0))
@@ -91,7 +94,7 @@ export async function bridge(): Promise<Bridge> {
   }
   const prefs = {
     shown: true,
-    sound: false,
+    sound: showing,
     fart: 'normal',
     fly: 'normal',
     size: 'normal',

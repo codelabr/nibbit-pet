@@ -4,7 +4,7 @@ import type { LotusPaints } from '../pet/lotus'
 import { BASKET } from '../pet/paint/things'
 import { type BankMesh, buildStanding } from './bankMesh'
 import { sizeAt } from './depth'
-import { fromFlick, skip } from './skip'
+import { fromFlick, onScreen, onWater, RELEASE_H, type Solid, Stone, type View, wayFrom } from './skip'
 
 /**
  * Skipping stones, drawn (UX "Ném thia lia"). A bamboo basket of flat stones
@@ -19,6 +19,11 @@ import { fromFlick, skip } from './skip'
  * stirs now and then, the line is there for whoever points at the basket, and
  * whoever points and does nothing is shown again.
  *
+ * It is thrown from the bank: however far out over the pond the hand is, the
+ * stone is only an arm's length from the basket. It flies in metres (`skip.ts`)
+ * and is drawn where those are, among the things of the pond and behind the
+ * nearer ones; and what it runs into is told.
+ *
  * A thrown stone is replaced from the bottom of the basket, in about a second.
  */
 
@@ -32,6 +37,14 @@ const READY: [number, number][] = [
 const REFILL_S = 1
 /** The basket's foot. */
 const AT = { x: 168, y: 10 }
+/** An arm's length from it, px. */
+const ARM = 150
+/** How long it goes on with the speed of the hand before it has its own, seconds; and the most of that there is, px/s. */
+const FOLLOW = { s: 0.075, most: 2400 }
+/** Faster than this and at arm's length, it is thrown: a hand does not stop to let go. */
+const FLICKED = 420
+/** Out of the hand and away from the eye it is soon seen as small as it is. */
+const SMALL = { to: 0.46, s: 0.45 }
 /** Seconds between one stirring and the next: while nobody has thrown one, and after. */
 const STIR_S = { fresh: [7, 12], known: [30, 50] }
 /** Pointed at this long and not touched, it is shown how. */
@@ -48,19 +61,25 @@ const PATH: [number, number, number][] = [
   [SHOW.gone, 104, 112],
 ]
 /** How hard it throws, px/s, and which way: across, and away. */
-const SHOW_THROW = { speed: 1050, side: 0.82, away: 0.57 }
+const SHOW_THROW = { speed: 1300, side: 0.86, away: 0.5 }
 
 export interface SkipDeps {
-  /** World y of the horizon (water is below). */
-  horizon: () => number
+  /** The pond as it is on the screen now. */
+  view: () => View
+  /** What there is to run into. */
+  solids: () => Solid[]
+  /** The stone has struck one of them. */
+  knock: (on: Solid['sound'], strength: number) => void
   ripple: (x: number, y: number, strength: number) => void
   plop: (strength: number) => void
   /** Where the stone is, while it flies; null when it has sunk. */
   watch: (at: { x: number; y: number } | null) => void
   /** Sank after `bounces`: true when that is a record. */
   sank: (bounces: number) => Promise<boolean>
-  /** Bumps whatever a stone passes over (clumps, guests). */
-  brush: (x: number, y: number, vx: number) => void
+  /** It is there, `h` px above the water, and `sx` px/s across the screen: for whoever would rather not be hit. */
+  past: (x: number, y: number, h: number, sx: number) => void
+  /** Whether what is at that place on the water is nearer than the frog, which nothing on the pond is drawn before. */
+  before: (x: number, y: number) => boolean
   /** Time to say how it is played, or no longer. */
   how: (on: boolean) => void
   /** They have thrown one before, some other day. */
@@ -72,7 +91,8 @@ export interface Skipper {
   root: THREE.Group
   /** Pointer down at a world point: true when a stone was picked up. */
   grab: (x: number, y: number) => boolean
-  move: (x: number, y: number) => void
+  /** True when that was a throw: the arm is straight, and the stone has gone. */
+  move: (x: number, y: number) => boolean
   /** Let go; returns true when it was a throw. */
   drop: () => boolean
   readonly holding: boolean
@@ -80,23 +100,28 @@ export interface Skipper {
   /** The pointer is over the basket, or no longer is. */
   point: (on: boolean) => void
   /** Shows how it is done, if they have never done it. */
-  teach: () => void
+  /** `anyway`: they know how, and want to see it all the same. */
+  teach: (anyway?: boolean) => void
   step: (dt: number) => void
   setShown: (on: boolean) => void
+  /** Where each that is flying is drawn. */
+  debug: () => number[][]
   dispose: () => void
 }
 
 interface Flight {
   mesh: BankMesh
-  x0: number
-  y0: number
-  /** Unit direction across the screen (x) and away (up). */
-  side: number
-  away: number
-  bounces: { s: number; t: number }[]
-  sink: { s: number; t: number }
+  stone: Stone
+  /** How big it was where it was let go. */
+  near: number
+  /** What is still to be made up between where it left the hand and where it flies, px. */
+  off: { x: number; y: number }
   t: number
-  next: number
+  /** How it is turned, radians, and how fast. */
+  roll: number
+  spin: number
+  /** Come to rest on land: seconds it is still to be seen. */
+  lies: number
   /** Thrown by the hand that shows how: it sets no record. */
   shown: boolean
 }
@@ -147,7 +172,7 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
     '</svg>'
   page?.append(counts, finger)
 
-  let held: { i: number; x: number; y: number; vx: number; vy: number; t: number } | null = null
+  let held: { i: number; x: number; y: number; vx: number; vy: number; t: number; at: { x: number; y: number } } | null = null
   let shown = true
   let known = d.known
   let pointed = false
@@ -165,9 +190,9 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
       const at = homeOf(i)
       const g = s.mesh.root
       const inHand = held?.i === i
-      const x = inHand ? held!.x : at.x + s.dx
+      const x = inHand ? held!.at.x : at.x + s.dx
       // Up from the bottom of the basket, behind its near side.
-      const y = inHand ? held!.y : at.y + s.dy - 26 * (1 - smooth(s.up))
+      const y = inHand ? held!.at.y : at.y + s.dy - 26 * (1 - smooth(s.up))
       g.visible = s.up > 0
       // Clear of the rim it is in front of the basket; in it, behind.
       g.position.set(x, y, inHand || s.dy > 14 ? 500 : 400 + i)
@@ -179,10 +204,22 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
     const speed = Math.hypot(vx, vy)
     // World y is up, the flick's screen y is down.
     const flick = fromFlick(vx, -vy)
-    const plan = skip(flick.speed, flick.down)
+    const v = d.view()
+    // It leaves the hand at the hand's speed, and is at its own a moment later:
+    // so it flies from a little further on, and is drawn on its way to there.
+    const foot = (y: number) => Math.max(4, y - RELEASE_H * onScreen(v, onWater(v, at.x, y)).metre)
+    const way = wayFrom(v, at.x, foot(at.y), vx / speed, vy / speed)
+    const a = onWater(v, at.x, foot(at.y))
+    const b = onScreen(v, { x: a.x + way.x * flick.speed * 0.01, out: a.out + way.out * flick.speed * 0.01 })
+    const own = Math.hypot(b.x - at.x, b.y - foot(at.y)) / 0.01
+    const ahead = Math.max(0, Math.min(speed, FOLLOW.most) - own) * FOLLOW.s
+    const [x, y] = [at.x + (vx / speed) * ahead, foot(at.y) + (vy / speed) * ahead]
+    const stone = new Stone(onWater(v, x, y), wayFrom(v, x, y, vx / speed, vy / speed), flick.speed, flick.down)
+    const p = onScreen(v, stone)
+    const off = { x: at.x - p.x, y: at.y - p.y - stone.h * p.metre }
     const mesh = ready[i].mesh
     ready[i] = { mesh: makeStone(), dx: 0, dy: 0, up: 0, stir: -1 }
-    flying.push({ mesh, x0: at.x, y0: at.y, side: vx / speed, away: vy / speed, bounces: plan.bounces, sink: plan.sink, t: 0, next: 0, shown: isShown })
+    flying.push({ mesh, stone, near: sizeAt(p.d), off, t: 0, roll: 0, spin: 0, lies: 0, shown: isShown })
     place()
   }
 
@@ -247,13 +284,77 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
     window.setTimeout(() => el.remove(), record ? 3500 : 2800)
   }
 
-  /** Where a stone `s` px along its path is on screen: further away is higher and closer together. */
-  function at(f: Flight, s: number) {
-    const hz = d.horizon()
-    const room = Math.max(40, hz - f.y0 - 12)
-    const depth = s * f.away
-    const y = f.y0 + room * (1 - Math.exp(-depth / (room * 2.2)))
-    return { x: f.x0 + s * f.side * 0.7, y, scale: sizeAt(1 - y / hz) / sizeAt(1 - f.y0 / hz) }
+  /** Where the hand can have the stone: an arm's length from the basket, however far it reaches. */
+  function inReach(x: number, y: number) {
+    const [dx, dy] = [x - AT.x, y - AT.y - 40]
+    const far = Math.max(1, Math.hypot(dx, dy))
+    // The last of it comes harder and harder: an arm does not stop with a jerk.
+    const free = ARM * 0.7
+    const k = far < free ? 1 : (free + (ARM - free) * (1 - Math.exp(-(far - free) / (ARM - free)))) / far
+    return { x: AT.x + dx * k, y: Math.max(6, AT.y + 40 + dy * k) }
+  }
+
+  function gone(f: Flight) {
+    flying.splice(flying.indexOf(f), 1)
+    root.remove(f.mesh.root)
+    f.mesh.dispose()
+  }
+
+  /** It is done: how often it skipped, there where it went under. */
+  function ended(f: Flight, x: number, y: number) {
+    d.watch(null)
+    const n = f.stone.bounces
+    const wide = d.view().middle * 2
+    const at = Math.min(wide - 30, Math.max(30, x))
+    if (f.shown) showCount(n, at, y, false)
+    else void d.sank(n).then((record) => showCount(n, at, y, record))
+  }
+
+  function fly(f: Flight, dt: number, solids: Solid[]) {
+    const v = d.view()
+    const { stone, mesh } = f
+    if (stone.sunk) {
+      // It lies in the grass a while.
+      f.lies -= dt
+      if (f.lies <= 0) gone(f)
+      else mesh.root.scale.setScalar(mesh.root.scale.x * Math.min(1, 0.9 + f.lies))
+      return
+    }
+    stone.step(dt, v, solids, (h) => {
+      const big = sizeAt(1 - h.y / v.horizon)
+      if (h.what === 'knock') {
+        d.knock(h.solid.sound, h.hard)
+        if (h.solid.kind !== 'stalks') d.ripple(h.x, h.y, 0.3 + 0.4 * h.hard)
+        if (h.solid.kind === 'hard') f.spin += (stone.vx < 0 ? 1 : -1) * (6 + 14 * h.hard)
+      } else if (h.what === 'skip') {
+        d.ripple(h.x, h.y, (0.35 + 0.45 * h.hard) * big)
+        d.plop(0.14 + 0.2 * h.hard)
+      } else if (h.what === 'sink') {
+        d.ripple(h.x, h.y, (0.7 + 0.4 * h.hard) * big)
+        d.plop(0.5)
+        gone(f)
+        ended(f, h.x, h.y)
+      } else {
+        d.knock('leaf', h.hard)
+        f.lies = 2.5
+        ended(f, h.x, h.y)
+      }
+    })
+    if (stone.sunk && !f.lies) return
+    const at = stone.now
+    const p = onScreen(v, at)
+    const up = at.h * p.metre
+    f.t += dt
+    const rest = Math.exp(-f.t / FOLLOW.s)
+    const off = { x: f.off.x * rest, y: f.off.y * rest }
+    f.roll += f.spin * dt
+    const small = 1 - (1 - SMALL.to) * smooth(Math.min(1, stone.t / SMALL.s))
+    mesh.root.position.set(p.x + off.x, p.y + up + off.y, d.before(p.x, p.y) ? 100 : -800 + (v.horizon - p.y) * 0.8)
+    // Skimming, it lies back on the air it goes over.
+    mesh.root.rotation.z = f.roll + (stone.flat ? 0.14 * Math.sign(stone.vx) : 0)
+    mesh.root.scale.setScalar((small * sizeAt(p.d)) / f.near)
+    d.watch({ x: p.x, y: p.y + up })
+    d.past(p.x, p.y, up, stone.vx * p.metre)
   }
 
   return {
@@ -272,7 +373,7 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
       if (!on) wondering = 0
       pointed = on
     },
-    teach: () => void (known || show()),
+    teach: (anyway = false) => void ((known && !anyway) || show()),
     grab(x, y) {
       if (!this.hit(x, y)) return false
       endDemo()
@@ -286,12 +387,12 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
       })
       if (i < 0) return false
       Object.assign(ready[i], { dx: 0, dy: 0, stir: -1 })
-      held = { i, x, y, vx: 0, vy: 0, t: performance.now() }
+      held = { i, x, y, vx: 0, vy: 0, t: performance.now(), at: inReach(x, y) }
       place()
       return true
     },
     move(x, y) {
-      if (!held) return
+      if (!held) return false
       const now = performance.now()
       const gap = Math.max(4, now - held.t) / 1000
       // Smoothed, so the last jitter before letting go does not decide the throw.
@@ -300,7 +401,9 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
       held.x = x
       held.y = y
       held.t = now
+      Object.assign(held.at, inReach(x, y))
       place()
+      return held.vy > 0 && Math.hypot(held.vx, held.vy) > FLICKED && Math.hypot(x - AT.x, y - AT.y - 40) > ARM && this.drop()
     },
     drop() {
       if (!held) return false
@@ -313,14 +416,14 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
       if (speed < 120 || vy <= 0) {
         // Put down, not thrown: it goes back in, and the line says what was wanted.
         const at = homeOf(h.i)
-        Object.assign(ready[h.i], { dx: h.x - at.x, dy: h.y - at.y })
+        Object.assign(ready[h.i], { dx: h.at.x - at.x, dy: h.at.y - at.y })
         line = 4
         place()
         return false
       }
       known = true
       line = 0
-      launch(h.i, h, vx, vy, false)
+      launch(h.i, h.at, vx, vy, false)
       return true
     },
     step(dt) {
@@ -359,40 +462,9 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
         }
       })
       place()
-      for (const f of [...flying]) {
-        f.t += dt
-        // Between touches the stone is in the air: where along, and how high.
-        const pts = [{ s: 0, t: 0 }, ...f.bounces, f.sink]
-        let k = pts.findIndex((p) => p.t > f.t)
-        if (k < 0) k = pts.length - 1
-        const a = pts[Math.max(0, k - 1)]
-        const b = pts[k]
-        const u = b.t > a.t ? Math.min(1, (f.t - a.t) / (b.t - a.t)) : 1
-        const s = a.s + (b.s - a.s) * u
-        const p = at(f, s)
-        const hop = 4 * u * (1 - u) * Math.min(40, (b.s - a.s) * 0.12) * p.scale
-        f.mesh.root.position.set(p.x, p.y + hop, 380)
-        f.mesh.root.scale.setScalar(p.scale)
-        d.watch({ x: p.x, y: p.y })
-        d.brush(p.x, p.y, f.side * 600)
-        while (f.next < f.bounces.length && f.bounces[f.next].t <= f.t) {
-          const q = at(f, f.bounces[f.next].s)
-          d.ripple(q.x, q.y, 0.6)
-          d.plop(0.25)
-          f.next += 1
-        }
-        if (f.t >= f.sink.t) {
-          const q = at(f, f.sink.s)
-          d.ripple(q.x, q.y, 0.9)
-          d.plop(0.5)
-          flying.splice(flying.indexOf(f), 1)
-          root.remove(f.mesh.root)
-          f.mesh.dispose()
-          d.watch(null)
-          const n = f.bounces.length
-          if (f.shown) showCount(n, q.x, q.y, false)
-          else void d.sank(n).then((record) => showCount(n, q.x, q.y, record))
-        }
+      if (flying.length) {
+        const solids = d.solids()
+        for (const f of [...flying]) fly(f, dt, solids)
       }
     },
     setShown(on) {
@@ -406,6 +478,7 @@ export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
       root.visible = on
       place()
     },
+    debug: () => flying.map((f) => [f.mesh.root.position.x, f.mesh.root.position.y, f.mesh.root.scale.x]),
     dispose() {
       for (const s of [basket, front, ...ready.map((r) => r.mesh), ...flying.map((f) => f.mesh)]) s.dispose()
       for (const el of [counts, finger]) el.remove()

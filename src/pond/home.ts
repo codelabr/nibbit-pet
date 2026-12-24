@@ -6,6 +6,7 @@ import { buildFrog, LID_PARKED, type FrogRig, type PetColors } from '../pet/mode
 import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_RY, PAD_Y } from '../pet/pad'
 import { PoseSpring } from '../pet/poses'
 import { Rock, type Sea } from './rock'
+import type { Solid } from './skip'
 
 /**
  * The frog at home, in the big pond: the same leaf in the same place as on
@@ -42,6 +43,10 @@ export interface Home {
   /** Look at a world point, or null to look ahead. */
   look: (at: { x: number; y: number } | null) => void
   holdEnvelope: (on: boolean) => void
+  /** The leaf, for a stone to land on. */
+  solids: () => Solid[]
+  /** Something is coming at it, low and quick: up, and down again when it has gone by. */
+  hop: () => void
   /** Claps: a new stone-skipping record. */
   cheer: () => void
   /** Hidden while Leaf Hop has the frog. */
@@ -76,6 +81,9 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   let blink = 0
   let holding = false
   let cheerTimer = 0
+  /** How far it is through its hop, seconds; -1: it is sitting. */
+  let air = -1
+  const HOP = { s: 0.62, high: 74 }
 
   function layout(width: number, h: number) {
     height = h
@@ -100,8 +108,30 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       envelope.root.visible = on
       limbs.set(on ? 'hold' : 'sit')
     },
+    solids: () => [
+      {
+        id: pad,
+        x: pad.x,
+        y: pad.surfaceY(),
+        rx: PAD_R * 0.96,
+        ry: PAD_RY * 0.96,
+        top: 3,
+        kind: 'leaf',
+        sound: 'leaf',
+        keep: 0.6,
+        hit: ({ hard }) => pad.splash(0.3 + 0.7 * hard),
+      },
+    ],
+    hop() {
+      if (calm || holding || air >= 0) return
+      air = 0
+      pad.setLoad(false)
+      pad.kick(520)
+      window.clearTimeout(cheerTimer)
+      limbs.set('leap')
+    },
     cheer() {
-      if (holding) return
+      if (holding || air >= 0) return
       window.clearTimeout(cheerTimer)
       limbs.set('cheer')
       cheerTimer = window.setTimeout(() => limbs.set(holding ? 'hold' : 'sit'), 1300)
@@ -125,7 +155,19 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       limbs.step(dt)
       rig.applyPose(limbs.now)
       const s = now / 1000
-      rig.root.position.set(pad.x, pad.surfaceY(), 0)
+      let up = 0
+      if (air >= 0) {
+        air += dt
+        const u = air / HOP.s
+        up = u < 1 ? 4 * u * (1 - u) * HOP.high : 0
+        if (u >= 1) {
+          air = -1
+          pad.setLoad(true)
+          pad.splash(0.7)
+          limbs.set('sit')
+        }
+      }
+      rig.root.position.set(pad.x, pad.surfaceY() + up, 0)
       rig.turn.rotation.z = pad.roll() * 1.3
       // Breath: slow, and nothing at all with reduced motion asked for.
       const breath = calm ? 0 : Math.sin(s * 2.1) * 0.018

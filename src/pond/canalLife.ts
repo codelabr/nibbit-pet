@@ -59,8 +59,8 @@ interface One {
 }
 
 const CAST: readonly GuestKind[] = [
-  'butterfly', 'butterfly', 'butterfly', 'butterfly', 'butterfly', 'dragonfly', 'dragonfly', 'dragonfly', 'kingfisher', 'heron', 'turtle', 'fish', 'fish',
-  'firefly', 'firefly', 'firefly', 'firefly', 'firefly', 'firefly', 'firefly', 'firefly', 'firefly',
+  'butterfly', 'butterfly', 'dragonfly', 'kingfisher', 'heron', 'turtle', 'fish',
+  'firefly', 'firefly', 'firefly', 'firefly', 'firefly',
 ]
 const GLOW_VERT = /* glsl */ `
 varying vec2 vAt;
@@ -93,8 +93,8 @@ export function fireglow(): { mesh: THREE.Mesh; lit: (n: number) => void; color:
 
 /** px to a unit where the frog sits (`hopview.ts`). */
 const UNIT = 172
-const LEAVES = 16
-const BIRDS = 5
+const LEAVES = 5
+const BIRDS = 3
 /** How big each is beside the frog: here it is the banks they are to look right on. */
 const SIZE: Partial<Record<GuestKind, number>> = { butterfly: 1.7, dragonfly: 1.5, firefly: 1.6, kingfisher: 1.5, heron: 2.3, turtle: 1.3, fish: 1.5 }
 
@@ -141,14 +141,14 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
   birds.frustumCulled = false
   birds.visible = false
   root.add(birds)
-  let flock = { u: 2, in: 2.5, side: 1, way: 1 }
+  let flock = { u: 2, in: 10 + 15 * R(), side: 1, way: 1 }
 
   function swallows(dt: number, a: Around, t: number, splash: (x: number, z: number, s: number) => void) {
     if (flock.u >= 2) {
       birds.visible = false
       flock.in -= dt
       if (flock.in > 0 || calm || a.night > 0.4 || a.wet > 0.4) return
-      flock = { u: 0, in: 4 + 7 * R(), side: R() < 0.5 ? -1 : 1, way: R() < 0.5 ? -1 : 1 }
+      flock = { u: 0, in: 25 + 35 * R(), side: R() < 0.5 ? -1 : 1, way: R() < 0.5 ? -1 : 1 }
     }
     flock.u += dt / 4.6
     birds.visible = true
@@ -240,10 +240,10 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
     switch (o.kind) {
       case 'butterfly': {
         if (o.wait <= 0) {
-          if (o.doing === 'go' && R() < 0.4) {
+          if (o.doing === 'go' && R() < 0.6) {
             // Down on a flower for a while, its wings opening and shutting.
             o.doing = 'rest'
-            o.wait = 1.4 + 2.4 * R()
+            o.wait = 3 + 5 * R()
             o.goal = { x: o.side * (HALF + 0.35 + 0.6 * R()), z: o.goal.z, h: 0.72 }
           } else {
             o.doing = 'go'
@@ -260,7 +260,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
       }
       case 'dragonfly':
         if (o.wait <= 0) {
-          o.wait = 0.7 + 1.5 * R()
+          o.wait = 1.4 + 2.6 * R()
           o.goal = { x: Math.max(-HALF, Math.min(HALF, o.x + (R() - 0.5) * 3.6)), z: o.z + (R() - 0.45) * 1.8, h: 0.3 + 0.7 * R() }
           // It touches the water in passing.
           if (R() < 0.25) splash(o.x, o.z, 0.25)
@@ -301,7 +301,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
         o.h = perch.h * Math.sin((Math.PI / 2) * e) + 0.25 * Math.sin(Math.PI * e)
         if (v >= 1) {
           o.doing = 'rest'
-          o.wait = 4 + 6 * R()
+          o.wait = 9 + 12 * R()
           o.face = -o.side
         }
         return { up: 1, go: 1 }
@@ -337,7 +337,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
           splash(o.x, o.z, 1)
           o.doing = 'rest'
           o.h = -1
-          o.wait = 2.5 + 5 * R()
+          o.wait = 9 + 12 * R()
           o.x = (R() - 0.5) * 2 * (HALF - 0.5)
         }
         return { go: 1 }
@@ -384,7 +384,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
       swallows(dt, { from, at, course, horizon, night, wet }, t, splash)
       for (const l of leaves) {
         if (l.z < from - 0.8 || l.h < 0) {
-          if (calm || (l.h < 0 && R() > dt * 0.35)) {
+          if (calm || (l.h < 0 && R() > dt * 0.12)) {
             l.mesh.visible = false
             continue
           }

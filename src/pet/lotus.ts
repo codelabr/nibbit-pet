@@ -72,15 +72,15 @@ const STAGES: Record<LotusStage, { name: SpriteName; top: Pt; bow: number; turn?
   6: { name: 'dry', top: [15.5, -57.3], bow: -10, turn: 32, at: [0.5, -0.7] },
 }
 
-/** `variant`: which of the few paintings of that stage. */
-export function drawLotus(stage: LotusStage, options: { double?: boolean; variant?: number } = {}): Drawing {
+/** `variant`: which of the few paintings of that stage; `head`: how big what the stem carries is, 1 as in the corner. */
+export function drawLotus(stage: LotusStage, options: { double?: boolean; variant?: number; head?: number } = {}): Drawing {
   const { name, top, bow, turn, at: [dx, dy] = [0, 0] } = STAGES[stage]
   const variant = options.variant ?? 0
   return {
     anchor: top,
     art: {
       stem: { name: stage === 6 ? 'dryStalk' : 'stalk', variant, mid: handle(0, 0, ...top, bow), wide: 0.82 },
-      head: [{ name: options.double && stage === 4 ? 'double' : name, variant, x: top[0] + dx, y: top[1] + dy, turn }],
+      head: [{ name: options.double && stage === 4 ? 'double' : name, variant, x: top[0] + dx, y: top[1] + dy, turn, scale: options.head }],
     },
   }
 }

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Nibbit Pet Show",
+  "identifier": "net.nibbit.pet.show",
+  "build": {
+    "beforeBuildCommand": "npm run build:show",
+    "frontendDist": "../dist-show"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "show",
+        "url": "pond.html?show=1",
+        "title": "Nibbit Pet – Chạy thử",
+        "width": 1280,
+        "height": 760,
+        "maximized": true
+      }
+    ]
+  }
+}

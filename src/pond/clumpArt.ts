@@ -50,6 +50,8 @@ export const OWN_PLACES = 6
 const OWN_SCALE = 0.62
 /** How far a dry pod's head hangs to the side of its foot, drawing units: the place is the head's. */
 const POD_LEAN = 28
+/** Of which its bowed stalk is this much, and the pod itself the rest: that part is as big as the pod is. */
+const leanOf = (head: number) => 15.5 + (POD_LEAN - 15.5) * head
 
 const gauss = (r: () => number, mean: number, sd: number) => {
   const u = Math.max(1e-9, r())
@@ -83,6 +85,13 @@ function paintedFloat(rx: number, notch: number, x: number, y: number): Placed {
 export function drawFloats(parts: ClumpPart[]): Drawing {
   return { anchor: [0, 0], art: { base: parts.flatMap((p) => (p.leaf ? [paintedFloat(p.leaf.rx, p.leaf.notch, p.x, p.dy * FORE)] : [])) } }
 }
+
+/**
+ * The heads here, against the corner's, where one flower beside a frog is the
+ * whole picture. Here there are leaves about it and children on the stones, and
+ * a flower half as wide as a child is tall made the pond a pond for dolls.
+ */
+const HEAD = 0.68
 
 /** How much of a step towards you shows as a step down the screen. */
 export const FORE = 0.35
@@ -202,7 +211,7 @@ export function growClump(shape: number, o: ClumpOptions = {}): ClumpPart[] {
     o.own.forEach((f, i) => {
       const spot = spots[f.place % OWN_PLACES]
       const body: Body = f.stage === 6 ? 'dry' : f.stage === 5 ? 'pod' : f.stage === 4 ? 'bloom' : 'bud'
-      parts.push({ kind: f.stage >= 5 ? 'pod' : 'flower', x: spot.x - (f.stage === 6 ? POD_LEAN * OWN_SCALE * size : 0), dy: spot.dy, drawing: drawLotus(f.stage, { variant: shape + i }), scale: OWN_SCALE * size, tilt: spot.tilt, body, own: i })
+      parts.push({ kind: f.stage >= 5 ? 'pod' : 'flower', x: spot.x - (f.stage === 6 ? leanOf(HEAD) * OWN_SCALE * size : 0), dy: spot.dy, drawing: drawLotus(f.stage, { variant: shape + i, head: HEAD }), scale: OWN_SCALE * size, tilt: spot.tilt, body, own: i })
     })
   }
   // Still coming up, it has the flowers they grew and no others; whole, and
@@ -222,7 +231,7 @@ export function growClump(shape: number, o: ClumpOptions = {}): ClumpPart[] {
     const n = o.season ? seasonStage(o.season, r) : drawn
     // The Tết lotus is a double flower whatever the month: it was given open.
     const double = o.tet && k === 0
-    const drawing = double ? drawLotus(4, { double: true, variant: shape }) : drawLotus(n, { variant: shape + k })
+    const drawing = double ? drawLotus(4, { double: true, variant: shape, head: HEAD }) : drawLotus(n, { variant: shape + k, head: HEAD })
     const pod = n >= 5 && !double
     const body: Body = n === 6 && !double ? 'dry' : pod ? 'pod' : n === 4 || double ? 'bloom' : 'bud'
     parts.push({ kind: pod ? 'pod' : 'flower', x, dy: between(r, 0, 8), drawing, scale: between(r, 0.48, 0.7) * size, tilt: between(r, -9, 9), body })

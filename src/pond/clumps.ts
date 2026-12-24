@@ -8,8 +8,10 @@ import type { Wind } from '../pet/wind'
 import { drawFloats, FORE, growClump } from './clumpArt'
 import { type Clump, clumpKey, clumpYear, type Own, ownKey } from './data'
 import { buildFarYear, type FarYear, flattenClump } from './farYear'
+import { metreAt } from './far'
 import { SLANT, type Stroke } from './hand'
 import { Rock, type Sea } from './rock'
+import type { Solid } from './skip'
 import { rightOfPath } from './stepping'
 import { type Band, clearOfLeaf, NEAR_MARGIN, placeIn, tiers } from './tiers'
 import type { Season } from './weather'
@@ -85,6 +87,8 @@ export interface Clumps {
   /** `leaf` is the home leaf's middle, from the left and from the horizon down: nothing grows over it. */
   layout: (width: number, horizon: number, leaf: { x: number; y: number }) => void
   step: (dt: number, t: number, wind: Wind, sea: Sea) => void
+  /** The floating leaves and the stems, for a thrown stone to run into. */
+  solids: () => Solid[]
   /** A hand passing over the water: plants near x lean away from it. */
   brush: (x: number, y: number, vx: number) => void
   /** A hand through the water: the floating leaves it goes over are dragged along, as far as their stalks let them. */
@@ -294,6 +298,51 @@ export function createClumps(paints: LotusPaints, calm: boolean): Clumps {
         const { x, y, s } = place(c, band)
         return [{ x, y, r: 100 * s }]
       }),
+    solids() {
+      const out: Solid[] = []
+      for (const l of live.values()) {
+        const s = l.group.scale.x
+        const gx = l.group.position.x
+        const gy = l.group.position.y
+        for (const f of l.leaves)
+          out.push({
+            id: f,
+            x: gx + (f.x + f.at.dx) * s,
+            y: gy + (f.y + f.at.dy * SLANT) * s,
+            rx: f.r * s,
+            ry: f.r * s * SLANT,
+            top: 2 * s,
+            kind: 'leaf',
+            sound: 'leaf',
+            keep: 0.6,
+            hit({ hard, vx, vo, y }) {
+              if (calm) return
+              const metre = metreAt(1 - y / horizon) / s
+              f.at.dipV += 24 + 50 * hard
+              pushLeaf(f.at, vx * metre, vo * metre, 0.8)
+              l.adrift = true
+            },
+          })
+        for (const p of l.plants)
+          out.push({
+            id: p,
+            x: gx + p.holder.position.x * s,
+            y: gy + p.holder.position.y * s,
+            rx: Math.max(3, 6 * s),
+            ry: Math.max(2, 4 * s),
+            top: 70 * s,
+            kind: 'stalks',
+            sound: 'leaf',
+            keep: 0.72,
+            hit({ hard, vx }) {
+              if (calm) return
+              p.sway.bendV += Math.sign(vx || 1) * (0.5 + 1.1 * hard)
+              p.sway.headV += Math.sign(vx || 1) * (0.6 + 1.6 * hard)
+            },
+          })
+      }
+      return out
+    },
     set(clumps, year, opts = {}) {
       all = clumps
       now = year

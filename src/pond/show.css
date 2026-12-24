@@ -1,0 +1,75 @@
+/* The panel of the pond that is only for trying things out on (`show.ts`). */
+.show {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 560px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 12px;
+  opacity: 0.94;
+}
+
+.show.is-shut {
+  padding-bottom: 8px;
+}
+
+.show.is-shut .show-row {
+  display: none;
+}
+
+.show-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.show-row > span {
+  width: 52px;
+  color: var(--text-3);
+}
+
+.show button {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.show button:hover {
+  background: var(--surface-2);
+}
+
+.show button.is-on {
+  background: var(--accent-dim);
+  color: var(--text);
+}
+
+.show .show-head {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.show .show-head:hover {
+  background: transparent;
+}
+
+.show input {
+  flex: 1;
+  min-width: 120px;
+  accent-color: var(--accent);
+}
