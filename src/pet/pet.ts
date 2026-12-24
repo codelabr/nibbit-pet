@@ -10,7 +10,7 @@ import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_RY, PAD_Y } from './pad'
 import { buildBeads } from './beads'
 import { type Corner, type PondStep } from './corner'
 import { kick as kickDew, lay as layDew, padSurface, remaining as dewLeft, step as stepDew, type Bead } from './dew'
-import { type Caption, createGarden, type Garden, nearCorner } from './garden'
+import { type Box, type Caption, createGarden, type Garden, nearCorner } from './garden'
 import { buildEnvelope, createBlossom } from './blossom'
 import type { GuestKind } from './guestArt'
 import { Visit } from './guests'
@@ -247,8 +247,8 @@ export interface PetHost {
   onPoke?: () => void
   /** A named box that takes the pointer (a plant, a guest), in CSS px; w = 0 to drop it. */
   onRegion?: (name: string, x: number, y: number, w: number, h: number) => void
-  /** The pointer is over a plant, a pod or the guest, or left it (the caption, M2-14). */
-  onCaption?: (item: Caption | { kind: 'guest' } | null) => void
+  /** The pointer is over a plant, a pod or the guest, and where that is now; or left it (the caption, M2-14). */
+  onCaption?: (item: Caption | { kind: 'guest' } | null, at?: () => Box | null) => void
   /** The leaf was double-clicked: open the big pond. */
   onPadDouble?: () => void
   /** A pod was picked and shaken out (the "+2 lotus seeds" line). */
@@ -467,8 +467,14 @@ export function createPet(options: {
   // desktop is told about each one so a click there reaches this window.
   const plantHits: HTMLDivElement[] = []
   const plantItems: (Caption | null)[] = []
+  const plantBoxes: (Box | null)[] = []
   const sentRegions = new Map<string, number[]>()
   let hovered: Caption | null = null
+  let guestBox: Box | null = null
+  const sameItem = (a: Caption, b: Caption) =>
+    a.kind === 'plant' ? b.kind === 'plant' && a.plant.id === b.plant.id : b.kind === 'pod' && a.pod.id === b.pod.id
+  /** Looked up by what it is: a plant that grows changes its place in the list. */
+  const whereIs = (item: Caption) => () => plantBoxes[plantItems.findIndex((it) => it && sameItem(it, item))] ?? null
   function hitFor(i: number): HTMLDivElement {
     let el = plantHits[i]
     if (!el) {
@@ -476,7 +482,7 @@ export function createPet(options: {
       el.className = 'plant-hit'
       el.addEventListener('pointerenter', () => {
         hovered = plantItems[i]
-        host.onCaption?.(hovered)
+        if (hovered) host.onCaption?.(hovered, whereIs(hovered))
       })
       el.addEventListener('pointerleave', () => {
         hovered = null
@@ -497,8 +503,15 @@ export function createPet(options: {
   guestHit.addEventListener('pointerdown', () => {
     visit?.startle()
   })
-  guestHit.addEventListener('pointerenter', () => host.onCaption?.({ kind: 'guest' }))
-  guestHit.addEventListener('pointerleave', () => host.onCaption?.(null))
+  let onGuest = false
+  guestHit.addEventListener('pointerenter', () => {
+    onGuest = true
+    host.onCaption?.({ kind: 'guest' }, () => guestBox)
+  })
+  guestHit.addEventListener('pointerleave', () => {
+    onGuest = false
+    host.onCaption?.(null)
+  })
   hit.parentElement?.insertBefore(guestHit, hit)
   function region(name: string, x: number, y: number, w: number, h: number) {
     // Two pixels of slack: the plants sway in the water and are never quite where
@@ -515,6 +528,7 @@ export function createPet(options: {
       const el = hitFor(i)
       const b = boxes[i]
       plantItems[i] = b?.item ?? null
+      plantBoxes[i] = b?.box ?? null
       if (!b) {
         el.style.display = 'none'
         region(`plant${i}`, 0, 0, 0, 0)
@@ -528,15 +542,14 @@ export function createPet(options: {
     }
     // A caption for a plant that has just changed under the pointer.
     if (hovered) {
-      const same = plantItems.find(
-        (it) =>
-          it &&
-          it.kind === hovered!.kind &&
-          (it.kind === 'plant' ? it.plant.id === (hovered as { plant: { id: number } }).plant?.id : it.pod.id === (hovered as { pod: { id: number } }).pod?.id),
-      )
-      if (same && same !== hovered) {
+      const same = plantItems.find((it) => it && sameItem(it, hovered!))
+      if (!same) {
+        // Gone from under it: nothing will say the pointer left.
+        hovered = null
+        host.onCaption?.(null)
+      } else if (same !== hovered) {
         hovered = same
-        host.onCaption?.(same)
+        host.onCaption?.(same, whereIs(same))
       }
     }
     const g = visit?.bounds()
@@ -546,9 +559,15 @@ export function createPet(options: {
       guestHit.style.width = `${g.right - g.left}px`
       guestHit.style.height = `${g.top - g.bottom}px`
       guestHit.style.transform = `translate3d(${g.left}px, ${top}px, 0)`
+      guestBox = { x: g.left, y: top, w: g.right - g.left, h: g.top - g.bottom }
       region('guest', g.left, top, g.right - g.left, g.top - g.bottom)
     } else {
       guestHit.style.display = 'none'
+      guestBox = null
+      if (onGuest) {
+        onGuest = false
+        host.onCaption?.(null)
+      }
       region('guest', 0, 0, 0, 0)
     }
   }

@@ -154,11 +154,19 @@ body.overlay {
 /* The hover caption: a label, not the frog talking. Paler, no shadow, plain
    weight, and a lighter tail. */
 .bubble[data-kind='caption'] {
+  /* In and out by fading alone; `visibility` waits for the fade to finish. */
+  transition:
+    opacity 160ms ease-out,
+    visibility 0s 160ms;
   background: var(--surface);
   border-color: var(--text-3);
   color: var(--text-2);
   box-shadow: none;
   font-weight: 400;
+}
+
+.bubble[data-kind='caption'].is-shown {
+  transition: opacity 160ms ease-out;
 }
 
 .bubble[data-kind='caption'] .bubble-tail {
@@ -223,6 +231,8 @@ body.overlay {
   .bubble[data-kind='reward'].is-shown.is-popping {
     animation: none;
   }
+  .bubble[data-kind='caption'],
+  .bubble[data-kind='caption'].is-shown,
   .bubble.is-hiding,
   .bubble.is-away {
     transition: none;

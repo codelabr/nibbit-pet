@@ -8,6 +8,7 @@ import { createPet, type PetHandle } from './pet/pet'
 import { createWorld, type Edge, type Plat } from './pet/platforms'
 import { createBubble } from './care/bubble'
 import { startCare } from './care/cues'
+import { createLabel } from './care/label'
 import { linesFor } from './care/lines'
 import { format } from './care/text'
 import { isRtl, stringsFor } from './shared/i18n'
@@ -31,13 +32,15 @@ let prefs: Prefs | null = null
 const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const petPx = () => PET_SIZES[prefs?.size ?? 'normal']
 
+// Before the bubble in the page, so what the frog says is on top of it.
+const label = createLabel(calm)
 const bubble = createBubble({
   anchor: () => pet?.headTop() ?? null,
   petPx,
   calm,
   onBeat: (pitch) => pet?.talk(pitch),
 })
-const care = startCare({ pet: () => pet, bubble, petPx, rtl: isRtl })
+const care = startCare({ pet: () => pet, bubble, label, petPx, rtl: isRtl })
 
 /**
  * The corner pond, as Rust last told it. Asked for when the frog is built and
@@ -134,9 +137,9 @@ const host = {
   onRegion: (name: string, x: number, y: number, w: number, h: number) => {
     void invoke('set_region', { name, x, y, w, h })
   },
-  onCaption: (item: import('./pet/garden').Caption | { kind: 'guest' } | null) => {
-    if (item?.kind === 'guest') care.caption(corner?.guest ? { kind: 'guest', guest: corner.guest } : null)
-    else care.caption(item)
+  onCaption: (item: import('./pet/garden').Caption | { kind: 'guest' } | null, at?: () => import('./pet/garden').Box | null) => {
+    if (item?.kind === 'guest') care.caption(corner?.guest ? { kind: 'guest', guest: corner.guest } : null, at)
+    else care.caption(item, at)
   },
   onPadDouble: () => {
     void invoke('pond_open').catch(() => {})

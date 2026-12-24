@@ -152,8 +152,9 @@ export function createBubble(options: {
     hiding = false
     el.classList.remove('is-hiding')
     el.classList.add('is-shown')
-    if (!calm) {
-      el.classList.remove('is-popping')
+    el.classList.remove('is-popping')
+    // A caption only fades: it is a label, and a label does not jump at you.
+    if (!calm && current?.kind !== 'caption') {
       // Restart the pop: a class re-added in the same frame does not animate.
       void el.offsetWidth
       el.classList.add('is-popping')
@@ -248,7 +249,7 @@ export function createBubble(options: {
       away = false
       el.classList.remove('is-away')
       place(true)
-      if (!calm) {
+      if (!calm && current.kind !== 'caption') {
         el.classList.remove('is-popping')
         void el.offsetWidth
         el.classList.add('is-popping')

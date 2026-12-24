@@ -19,6 +19,7 @@ import { captionFor, type Captioned } from './caption.ts'
 import type { Edge } from '../pet/platforms'
 import { YAWN_AFTER, YAWN_LENGTH } from '../pet/yawn'
 import type { Bubble } from './bubble.ts'
+import type { Label, Spot } from './label.ts'
 import { linesFor } from './lines.ts'
 import { clockTime, format, pick, type Params, type Table } from './text.ts'
 
@@ -122,8 +123,8 @@ export interface Care {
   flick: (speed: number) => void
   /** The pond's news; told the festive state at once if there is one. */
   onPond: (listener: (news: PondNews) => void) => () => void
-  /** The pointer is on a plant, a pod or a guest: what it is, or null when it left. */
-  caption: (item: Captioned | null) => void
+  /** The pointer is on a plant, a pod or a guest: what and where it is, or null when it left. */
+  caption: (item: Captioned | null, at?: () => Spot | null) => void
   /** A pod was shaken out: "+2 lotus seeds". */
   harvest: (seeds: number) => void
 }
@@ -131,10 +132,11 @@ export interface Care {
 export function startCare(options: {
   pet: () => PetHandle | null
   bubble: Bubble
+  label: Label
   petPx: () => number
   rtl: (tag: string) => boolean
 }): Care {
-  const { pet, bubble, petPx, rtl } = options
+  const { pet, bubble, label, petPx, rtl } = options
   let lang = 'en'
   let table: Table = {}
   let tableFor = ''
@@ -144,6 +146,8 @@ export function startCare(options: {
   let seat: Seat | null = null
   let flickedAt = -Infinity
   let hovering = false
+  /** Counts what the pointer has been on, so a late sentence is not shown for the last one. */
+  let pointed = 0
   let festive: Festive = { blossom: false, envelope: false }
   let inviteTimer = 0
   let yawned = 0
@@ -372,17 +376,16 @@ export function startCare(options: {
       flickedAt = performance.now()
       void invoke('care_flicked')
     },
-    caption(item) {
-      hovering = item !== null
-      bubble.hold(hovering)
-      if (!item) {
-        bubble.caption(null)
+    caption(item, at) {
+      const mine = ++pointed
+      if (!item || !at) {
+        label.hide()
         return
       }
       void (async () => {
         await lines()
         const said = captionFor(item, new Date(), lang, table, last)
-        if (hovering && said) bubble.caption({ kind: 'caption', text: said, lang, rtl: rtl(lang) })
+        if (mine === pointed && said) label.show({ text: said, lang, rtl: rtl(lang) }, at)
       })()
     },
     harvest(seeds) {
