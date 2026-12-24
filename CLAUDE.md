@@ -2,13 +2,13 @@
 
 The frog from Nibbit (`D:\Development\java\mcp-2`, `frontend/src/pet/`) as a
 Windows desktop pet. Tauri 2: Rust shell, Vite + TypeScript pages, three.js.
-README.md has the layout and how the pet differs from the web app's.
+DEVELOPMENT.md has the layout and how the pet differs from the web app's.
 
 ## Hard rules
 
 1. **The pet code is a copy, not a dependency.** `src/pet/` started as a copy
    of Nibbit's and is allowed to drift. When porting a later change across,
-   port it by hand and keep this repo's differences (README, "How the pet
+   port it by hand and keep this repo's differences (DEVELOPMENT.md, "How the pet
    differs"). Most of the long comments in it are the web app's and still true.
 2. **The overlay must never take the focus.** It is `WS_EX_NOACTIVATE` and
    shown with `SW_SHOWNOACTIVATE` (`desktop.rs`). Do not call Tauri's `show()`,
