@@ -164,3 +164,51 @@ export class Log {
     this.spin += Math.max(-0.5, Math.min(0.5, end * vo * 0.8))
   }
 }
+
+/** How thick it is, units of its picture; how much of that is under water with nobody on it, and with a turtle. */
+export const LOG_THICK = 27
+export const DRAUGHT = { bare: 1 / 3, laden: 0.53 } as const
+/** With a turtle this many units off its middle that end goes down so far, radians a unit. */
+const TIP = 0.0042
+const BOB = 4.6
+const EASE = 0.2
+
+/** How a log lies in the water: a third of it under, more with something on it, and that end lowest. Set down on it, or let go, it bobs. */
+export class Buoy {
+  /** Units under water. */
+  deep = LOG_THICK * DRAUGHT.bare
+  /** Radians, + with its right end up. */
+  tip = 0
+  private v = 0
+  private w = 0
+  private load = 0
+  private at = 0
+
+  /** So much weight, 0..1, so many units right of its middle. */
+  bear(load: number, at: number) {
+    this.load = load
+    this.at = at
+  }
+
+  private get to(): [number, number] {
+    return [LOG_THICK * (DRAUGHT.bare + (DRAUGHT.laden - DRAUGHT.bare) * this.load), -this.at * TIP * this.load]
+  }
+
+  /** As it will lie once it is still. */
+  rest() {
+    ;[this.deep, this.tip] = this.to
+    this.v = this.w = 0
+  }
+
+  step(dt: number) {
+    const [deep, tip] = this.to
+    for (let left = Math.min(dt, 0.05); left > 1e-6; ) {
+      const h = Math.min(left, 1 / 120)
+      left -= h
+      this.v += ((deep - this.deep) * BOB ** 2 - this.v * 2 * EASE * BOB) * h
+      this.w += ((tip - this.tip) * (BOB * 1.3) ** 2 - this.w * 2 * EASE * BOB * 1.3) * h
+      this.deep += this.v * h
+      this.tip += this.w * h
+    }
+  }
+}

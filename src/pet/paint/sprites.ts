@@ -34,6 +34,13 @@ export interface StemMaterial {
   foot: { value: number }
 }
 
+/** What lies in the water: `line` is how high the water comes on it, px of the mesh, and how much higher each px to its right. */
+export interface AfloatMaterial {
+  over: THREE.ShaderMaterial
+  mirror: THREE.ShaderMaterial
+  line: { value: THREE.Vector2 }
+}
+
 /** The same three for a whole picture that bends, `foot` being the ground it grows from. */
 export type StandMaterial = StemMaterial
 
@@ -46,9 +53,11 @@ export interface Album {
   stem: (page: number) => StemMaterial
   /** The same for a picture of something that grows: still up to its ground, and bending from there. */
   stand: (page: number) => StandMaterial
+  /** For what floats: under its waterline it is dim, and what the water shows of it begins there. Give both back. */
+  afloat: (page: number) => AfloatMaterial
   /** The same for a sheet that bends, with how much lighter each point of it is (`aLit`). One for all; the album's own. */
   sheet: (page: number) => THREE.ShaderMaterial
-  /** The same for a creature's parts, each with how much of it is there and how much lighter it is (`aPart`). One for all. */
+  /** The same for a creature's parts, each with how much of it is there, how much lighter it is, and how far each point is out of the water (`aPart`). One for all. */
   parts: (page: number) => THREE.ShaderMaterial
   /**
    * The same upside down in the water, broken up by it: for pictures laid out
@@ -95,8 +104,12 @@ varying float vUp;
 varying float vSize;
 #endif
 #ifdef PARTS
-attribute vec2 aPart;
-varying vec2 vPart;
+attribute vec3 aPart;
+varying vec3 vPart;
+#endif
+#ifdef FLOAT
+uniform vec2 uLine;
+varying float vOver;
 #endif
 void main() {
   vUv = uv;
@@ -111,6 +124,15 @@ void main() {
   vUp = position.z;
   vSize = length(modelMatrix[1].xyz);
   transformed.z = 0.0;
+#endif
+#ifdef FLOAT
+  float line = uLine.x + uLine.y * position.x;
+  vOver = position.y - line;
+#ifdef MIRROR
+  // Turned over about the waterline it has now.
+  vUp = vOver;
+  transformed.y = line - 0.8 * vOver;
+#endif
 #endif
 #ifdef STEM
   // See lotus.ts: the foot goes to the waterline, and it bends from the root up.
@@ -148,7 +170,10 @@ varying float vUp;
 varying float vSize;
 #endif
 #ifdef PARTS
-varying vec2 vPart;
+varying vec3 vPart;
+#endif
+#ifdef FLOAT
+varying float vOver;
 #endif
 #include <fog_pars_fragment>
 ${INK_GLSL}
@@ -182,6 +207,21 @@ void main() {
   l += vPart.y;
   a *= vPart.x;
   h *= vPart.x;
+  float over = vPart.z;
+#endif
+#ifdef FLOAT
+  float over = vOver;
+#endif
+#if defined(MIRROR) && defined(FLOAT)
+  a *= smoothstep(0.0, 1.0, over);
+#elif defined(PARTS) || defined(FLOAT)
+  // Wet for a little above the water, a thread of light where the two meet, and dim below.
+  float dryer = smoothstep(-0.6, 0.6, over);
+  l *= 0.6 + 0.4 * smoothstep(0.0, 6.0, over);
+  l += 0.3 * (1.0 - smoothstep(0.3, 1.2, abs(over)));
+  float seen = mix(0.5 * exp(0.14 * min(over, 0.0)), 1.0, dryer);
+  a *= seen;
+  h *= seen;
 #endif
   vec3 c = inked(l);
 #ifdef USE_FOG
@@ -257,6 +297,12 @@ export function createAlbum(colors: PetColors, o: AlbumOptions = {}): Album {
     return { material: build(texture, { uBend: bend, uHeight: height, uFoot: foot }, { [define]: '' }), bend, height, foot }
   }
 
+  function afloat(page: number): AfloatMaterial {
+    const line = { value: new THREE.Vector2() }
+    const { texture } = pages[page] ?? open()
+    return { over: build(texture, { uLine: line }, { FLOAT: '' }), mirror: build(texture, { uLine: line }, { FLOAT: '', MIRROR: '' }), line }
+  }
+
   return {
     sprite(name, variant, px) {
       const s = subject(name)
@@ -296,6 +342,7 @@ export function createAlbum(colors: PetColors, o: AlbumOptions = {}): Album {
     material: (page) => (pages[page] ?? open()).material,
     stem: (page) => bending(page, 'STEM'),
     stand: (page) => bending(page, 'STAND'),
+    afloat,
     sheet(page) {
       const p = pages[page] ?? open()
       p.sheet ??= build(p.texture, {}, { SHEET: '' })

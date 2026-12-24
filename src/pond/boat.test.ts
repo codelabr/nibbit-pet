@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Angler, LINE, ROD } from './angler.ts'
 import { Boat, broadside, newPlace, paddleAt, poseAt, PULL, SHAFT, wrap } from './boat.ts'
-import { drawBoat } from './boatArt.ts'
+import { CRAFTS, drawBoat, fleet, styleOf } from './boatArt.ts'
 import { downAt, metreAt, outAt, Tris } from './far.ts'
 import { dice } from './weather.ts'
 
@@ -230,4 +230,27 @@ test('a fish comes to the hand because the rod stands up, on a line that is as l
     }
   }
   assert.ok(caught >= 3, `${caught} fish`)
+})
+
+test('no two boats out are the same, and each kind keeps within what there is to draw with', () => {
+  const seen = new Set<string>()
+  for (let seed = 1; seed < 60; seed += 1)
+    for (let day = 0; day < 20; day += 1) {
+      const two = fleet(seed, day, 2)
+      assert.equal(two.length, 2)
+      assert.notEqual(two[0].craft, two[1].craft)
+      assert.notEqual(two[0].shirt, two[1].shirt)
+      assert.equal(two[0].craft, fleet(seed, day + 7, 2)[0].craft, 'the first is always theirs')
+      for (const s of two) seen.add(s.craft)
+    }
+  assert.equal(seen.size, CRAFTS.length)
+  for (const craft of CRAFTS)
+    for (const way of [0, 0.9, 1.57, 2.6, 3.14, 4.2, 5.5]) {
+      const b = new Boat()
+      b.way = way
+      const t = new Tris(4200)
+      for (const mirror of [0.3, undefined]) drawBoat(t, b, new Angler(4), { x: 0, y: 0, metre: 20, slant: 0.1, way, heel: 0.03 }, { who: 1, lamp: 1, mirror, style: styleOf(craft, 5) })
+      assert.ok(t.n > 500 && t.n < 4200 - 600, `${craft}: ${t.n}`)
+      for (let i = 0; i < t.n * 4; i += 1) assert.ok(Number.isFinite(t.data[i]), craft)
+    }
 })

@@ -28,12 +28,14 @@ export interface Mood {
   swap?: number
   /** Folded up and going down head first. */
   dive?: number
+  /** In the water, its back and its head out of it. */
+  swim?: number
 }
 
-const MOODS = ['up', 'go', 'open', 'hide', 'gulp', 'lit', 'swap', 'dive'] as const
+const MOODS = ['up', 'go', 'open', 'hide', 'gulp', 'lit', 'swap', 'dive', 'swim'] as const
 type Moods = Record<(typeof MOODS)[number], number>
 /** How fast each comes about, a second. */
-const RATE: Moods = { up: 7, go: 3, open: 2.6, hide: 7, gulp: 6, lit: 4, swap: 2.2, dive: 9 }
+const RATE: Moods = { up: 7, go: 3, open: 2.6, hide: 7, gulp: 6, lit: 4, swap: 2.2, dive: 9, swim: 9 }
 
 /** Everything a pose is made of. */
 interface Now extends Moods {
@@ -134,13 +136,17 @@ const BUILDS: Record<GuestKind, (seat: boolean) => Build> = {
     parts: [{ name: 'fish', cuts: 14 }, { name: 'fishGulp' }],
     beat: [3.2, 11, 11],
     pose(p, n) {
-      // A wave runs down it, hardly there at the head and all of it at the tail.
-      const wide = mix(0.45, 1, n.go)
+      // A wave runs down it, hardly there at the head and all of it at the tail:
+      // from side to side, and so towards us and away. What is seen of that is
+      // its tail end getting shorter and longer, and a little of up and down,
+      // for we do look somewhat down on it.
+      const wide = mix(0.4, 1, n.go)
       const swim = (x: number, y: number): [number, number] => {
-        const u = (x + 42) / 92
-        return [x, y + wide * (0.8 + 7.4 * u * u) * Math.sin(n.beat - u * 3.6)]
+        const u = Math.max(0, (x + 42) / 92)
+        const out = wide * (0.06 + 0.94 * u * u) * Math.sin(n.beat - u * 3.2)
+        return [x - 15 * u * out * out, y * (1 + 0.16 * u * out) + 2.3 * out]
       }
-      p.put(0, joint(0, 0, 0, 1, 0.88), 0.78 * (1 - step(0.1, 0.7, n.gulp)), 0, swim)
+      p.put(0, joint(0, 0), 0.8 * (1 - step(0.1, 0.7, n.gulp)), 0, swim)
       const g = step(0.2, 1, n.gulp)
       p.put(1, joint(0, 7 + 20 * (1 - g), 1.6 * Math.sin(n.t * 5), 1, 1 + 0.025 * Math.sin(n.t * 9)), g)
     },
@@ -177,13 +183,16 @@ const BUILDS: Record<GuestKind, (seat: boolean) => Build> = {
     pose(p, n) {
       const h = n.hide
       // On its stone, or with its own feet where the stone's would be.
-      const m = joint(0, seat ? -30 : -9)
+      const w = n.swim
+      const paddle = 26 * w * (1 - h) * Math.sin(n.t * 3.1)
+      const m = joint(0, mix(seat ? -30 : -9, 16 + 0.8 * Math.sin(n.t * 1.7), w))
+      p.water = w > 0.01 ? mix(60, 0, step(0, 0.3, w)) : 1000
       p.put(0, m, seat ? 1 : 0)
-      for (const [i, x] of [[1, -26], [2, 22]]) p.put(i, within(m, joint(x, mix(1, -4, h), 0, mix(1, 0.6, h), mix(1, 0.45, h))))
+      for (const [i, x] of [[1, -26], [2, 22]]) p.put(i, within(m, joint(x, mix(1, -4, h), i === 1 ? paddle : -paddle, mix(1, 0.6, h), mix(1, 0.45, h))))
       // It looks about, slowly, and stretches its neck.
       const look = 0.6 * Math.sin(n.t * 0.7) + 0.4 * Math.sin(n.t * 0.31 + 2)
       const out = 1 - h
-      p.put(3, within(m, joint(26 - 24 * h + 1.6 * look, -8 + 3 * h, 7 * look * out, mix(1, 0.5, h), mix(1, 0.42, h))), 1 - step(0.75, 1, h))
+      p.put(3, within(m, joint(26 - 24 * h + 1.6 * look, -8 + 3 * h - 5 * w, (7 * look - 9 * w) * out, mix(1, 0.5, h), mix(1, 0.42, h))), 1 - step(0.75, 1, h))
       p.put(4, within(m, joint(0, 2 * h + 0.35 * Math.sin(n.t * 1.3))))
       // It blinks in there.
       p.put(5, within(m, joint(31, -7, 0, 1, n.t % 3.4 < 0.14 ? 0.2 : 1)), step(0.8, 1, h))
@@ -297,7 +306,7 @@ export class Beast {
   readonly seat: boolean
   private readonly puppet: Puppet
   private readonly build: Build
-  private readonly now: Now = { t: 0, beat: 0, up: 0, go: 0, open: 0, hide: 0, gulp: 0, lit: 0, swap: 0, dive: 0 }
+  private readonly now: Now = { t: 0, beat: 0, up: 0, go: 0, open: 0, hide: 0, gulp: 0, lit: 0, swap: 0, dive: 0, swim: 0 }
   private fresh = true
 
   /** Its own point — its feet, or its middle at the waterline — is the root's (0, 0). `from` puts two of a kind out of step. */

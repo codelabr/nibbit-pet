@@ -7,7 +7,7 @@ import { HALF, rise } from './canal'
 /**
  * Who is about along the canal while Leaf Hop is played: butterflies going
  * from flower to flower, dragonflies over the water, a kingfisher that waits
- * on a reed and dives, a heron and a turtle at the edge, fish that jump, and
+ * on a stake and dives, a heron and a turtle at the edge, fish that jump, and
  * leaves coming down off the trees. After dark there are fireflies instead of
  * whatever sleeps then, and in the rain nothing flies.
  *
@@ -35,6 +35,8 @@ export interface CanalLife {
   settle: (from: number) => void
   step: (dt: number, a: Around) => void
   setColors: (leaf: THREE.ColorRepresentation, lamp: THREE.ColorRepresentation) => void
+  /** Where everybody is, px. */
+  where: () => { kind: GuestKind; x: number; y: number; s: number; h: number }[]
   dispose: () => void
 }
 
@@ -98,6 +100,9 @@ const BIRDS = 3
 /** How big each is beside the frog: here it is the banks they are to look right on. */
 const SIZE: Partial<Record<GuestKind, number>> = { butterfly: 1.7, dragonfly: 1.5, firefly: 1.6, kingfisher: 1.5, heron: 2.3, turtle: 1.3, fish: 1.5 }
 
+/** The stake a kingfisher sits on: off the bank, and up from the water. */
+const STAKE = { in: 0.55, high: 0.8 } as const
+
 const R = Math.random
 const pick = <T,>(of: readonly T[]) => of[Math.floor(R() * of.length)]
 
@@ -117,6 +122,32 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
     }
     return { kind, beast, glow, g, x: 0, z: 0, h: 0, goal: { x: 0, z: 0, h: 0 }, side: i % 2 ? 1 : -1, wait: 0, doing: 'rest', u: 0, face: 1, show: 0, phase: i * 1.7 }
   })
+
+  // An old stake in the water by the bank, for the kingfisher: nothing sits on the air. And what the water shows of it.
+  const stakeGeo = new THREE.BufferGeometry()
+  {
+    const [at, light, face]: number[][] = [[], [], []]
+    for (const [y, k] of [[-0.02, 0.45], [0.16, 0.7], [0.5, 1], [STAKE.high, 1.05]])
+      for (const [x, l] of [[-1, 0.62], [-0.35, 1.35], [0.4, 0.9], [1, 0.4]]) {
+        at.push(x * (0.05 - 0.009 * y) + 0.025 * Math.sin(y * 2.6), y + (y === STAKE.high ? 0.02 * x : 0), 0)
+        light.push(l * k, l * k, l * k)
+      }
+    for (let j = 0; j < 3; j += 1) for (let i = 0; i < 3; i += 1) face.push(j * 4 + i, j * 4 + i + 1, j * 4 + i + 4, j * 4 + i + 4, j * 4 + i + 1, j * 4 + i + 5)
+    stakeGeo.setAttribute('position', new THREE.Float32BufferAttribute(at, 3))
+    stakeGeo.setAttribute('color', new THREE.Float32BufferAttribute(light, 3))
+    stakeGeo.setIndex(face)
+  }
+  const stakeMat = [1, 0.28].map(() => new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide, fog: false, depthWrite: false }))
+  const stake = stakeMat.map((m, i) => {
+    const mesh = new THREE.Mesh(stakeGeo, m)
+    mesh.scale.y = i ? -0.8 : 1
+    return mesh
+  })
+  const post = new THREE.Group()
+  post.add(...stake)
+  post.visible = false
+  root.add(post)
+  let stood = 0
 
   // Leaves on their way down, and for a while on the water.
   const shape = new THREE.Shape()
@@ -204,8 +235,9 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
         o.h = 0.4 + 1.3 * R()
         break
       case 'kingfisher':
-        o.x = o.side * (HALF + 0.05)
-        o.h = 1.05 + 0.3 * R()
+        o.x = o.side * (HALF - STAKE.in)
+        o.h = STAKE.high
+        stood = 0
         o.wait = 2 + 4 * R()
         break
       case 'heron':
@@ -282,7 +314,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
           return {}
         }
         o.u += dt / (o.doing === 'dive' ? 0.42 : 0.95)
-        const perch = { x: o.side * (HALF + 0.05), h: 1.2 }
+        const perch = { x: o.side * (HALF - STAKE.in), h: STAKE.high }
         const v = Math.min(1, o.u)
         if (o.doing === 'dive') {
           o.x = perch.x + (o.goal.x - perch.x) * v
@@ -365,6 +397,17 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
         if (o.z < from - 0.8 || o.z > from + 13) place(o, from + 3 + 5 * R())
         const mood: Mood = calm ? (o.kind === 'firefly' ? { up: 1, lit: 0.8 } : o.kind === 'dragonfly' ? { up: 1 } : {}) : live(o, dt, t, splash)
         const dark = night > 0.5
+        // The bank is drawn a stretch at a time, as near as the nearest of it. What is over the
+        // water beside it stands before all of that stretch, or it is lost among the leaves.
+        const beside = o.kind === 'kingfisher' ? 0.8 * (at(course(o.z), o.z).y - at(course(o.z), Math.max(from - 0.5, o.z - 2.5)).y) : 0
+        if (o.kind === 'kingfisher') {
+          const foot = at(course(o.z) + o.side * (HALF - STAKE.in), o.z)
+          stood = Math.min(1, stood + dt)
+          post.visible = foot.px > 4
+          post.position.set(foot.x, foot.y, -800 + 0.8 * (horizon - foot.y) + beside + 1.2)
+          post.scale.set(foot.px, foot.px, 1)
+          stakeMat.forEach((m, i) => (m.opacity = stood * (i ? 0.28 : 1)))
+        }
         const flies = o.kind !== 'heron' && o.kind !== 'turtle' && o.kind !== 'fish'
         const about = (o.kind === 'firefly' ? dark : !dark || !flies) && !(flies && wet > 0.4) && !(calm && o.kind === 'fish')
         o.show += ((about ? 1 : 0) - o.show) * (1 - Math.exp(-2.5 * dt))
@@ -373,7 +416,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
         const p = at(course(o.z) + o.x, o.z)
         const out = Math.abs(o.x) - HALF
         const flying = o.h > 0.05
-        o.g.position.set(p.x, p.y + (o.h + (flying ? 0 : rise(out))) * p.px, -800 + 0.8 * (horizon - p.y) + 1.5)
+        o.g.position.set(p.x, p.y + (o.h + (flying ? 0 : rise(out))) * p.px, -800 + 0.8 * (horizon - p.y) + beside + 1.5)
         const s = Math.max(0.1, p.px / UNIT) * o.show * SIZE[o.kind]!
         o.g.scale.set(s * o.face * FACING[o.kind], s, 1)
         // A fish goes up nose first, and down.
@@ -417,12 +460,16 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
     setColors(leaf, lamp) {
       for (const o of all) o.glow?.color.set(lamp)
       leafMat.color.set(leaf)
+      for (const m of stakeMat) m.color.set(leaf)
       birdMat.color.set(leaf)
     },
+    where: () => all.filter((o) => o.g.visible).map((o) => ({ kind: o.kind, x: Math.round(o.g.position.x), y: Math.round(o.g.position.y), s: +Math.abs(o.g.scale.x).toFixed(2), h: +o.h.toFixed(2) })),
     dispose() {
       for (const o of all) o.beast.dispose()
       leafGeo.dispose()
       leafMat.dispose()
+      stakeGeo.dispose()
+      for (const m of stakeMat) m.dispose()
       birdGeo.dispose()
       birdMat.dispose()
     },

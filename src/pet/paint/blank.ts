@@ -11,6 +11,7 @@ export function blankAlbum(): Album {
     material: () => material,
     stem: bending,
     stand: bending,
+    afloat: () => ({ over: new THREE.ShaderMaterial(), mirror: new THREE.ShaderMaterial(), line: { value: new THREE.Vector2() } }),
     sheet: () => material,
     parts: () => material,
     mirror: () => material,

@@ -102,7 +102,7 @@ export function drawBank(kind: BankKind, stage = 0): Standing {
   if (kind === 'steppingStones') return drawStep(0, stage)
   if (kind === 'duckweed')
     return { pictures: duckweedAt(level).map(({ x, y, size }, i) => ({ name: 'weed', variant: i * 5, x, y, scale: size })), sway: null, foot: null }
-  return { pictures: [{ name: PICTURE[kind], variant: level, x: 0, y: 0 }], sway: SWAY[kind] ?? null, foot: FOOT[kind] ?? null }
+  return { pictures: [{ name: PICTURE[kind], variant: level, x: 0, y: 0 }], sway: SWAY[kind] ?? null, foot: FOOT[kind] ?? null, afloat: kind === 'driftwood' }
 }
 
 /** Where the `i`th of three birds sits on it, drawing units from its foot, y down. */

@@ -130,10 +130,74 @@ export function createShow(q: URLSearchParams): Show {
       head.type = 'button'
       head.className = 'show-head'
       head.addEventListener('click', () => {
-        box.classList.toggle('is-shut')
+        // The end of a drag is a click too.
+        if (!dragged) {
+          box.classList.toggle('is-shut')
+          remember()
+          keep()
+        }
         head.blur()
       })
       box.append(head)
+
+      // ── Taken by its edge or by its title, it goes where it is wanted, and is there again after a change of year ──
+      const KEY = 'nib-show-panel'
+      const place = { x: 12, y: 12 }
+      let dragged = false
+      let from: { px: number; py: number; x: number; y: number } | null = null
+      const keep = () => {
+        // All of it on the screen, as far as it goes on it; the title always.
+        const { offsetWidth: w, offsetHeight: h } = box
+        const x = Math.max(0, Math.min(innerWidth - w, place.x))
+        const y = Math.max(0, Math.min(innerHeight - h, place.y))
+        box.style.left = `${x}px`
+        box.style.top = `${y}px`
+      }
+      const remember = () => {
+        try {
+          sessionStorage.setItem(KEY, JSON.stringify({ ...place, shut: box.classList.contains('is-shut') }))
+        } catch {
+          // It starts in its corner again.
+        }
+      }
+      try {
+        const was = JSON.parse(sessionStorage.getItem(KEY) ?? 'null')
+        if (was && Number.isFinite(was.x) && Number.isFinite(was.y)) {
+          Object.assign(place, { x: was.x, y: was.y })
+          box.classList.toggle('is-shut', was.shut === true)
+        }
+      } catch {
+        // As above.
+      }
+      box.addEventListener('pointerdown', (e) => {
+        const on = e.target as HTMLElement
+        dragged = false
+        if (e.button || (on !== head && on.closest('button, input'))) return
+        from = { px: e.clientX, py: e.clientY, x: box.offsetLeft, y: box.offsetTop }
+      })
+      window.addEventListener('pointermove', (e) => {
+        if (!from) return
+        const [dx, dy] = [e.clientX - from.px, e.clientY - from.py]
+        if (!dragged && Math.hypot(dx, dy) < 4) return
+        if (!dragged) {
+          dragged = true
+          box.setPointerCapture(e.pointerId)
+          box.classList.add('is-held')
+        }
+        Object.assign(place, { x: from.x + dx, y: from.y + dy })
+        keep()
+      })
+      const drop = () => {
+        if (!from) return
+        from = null
+        box.classList.remove('is-held')
+        if (!dragged) return
+        Object.assign(place, { x: box.offsetLeft, y: box.offsetTop })
+        remember()
+      }
+      window.addEventListener('pointerup', drop)
+      window.addEventListener('pointercancel', drop)
+      window.addEventListener('resize', keep)
       const clockText = () => `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.floor((hour % 1) * 60)).padStart(2, '0')}`
       const title = () => {
         head.textContent = `Chạy thử · ${clockText()} · ${d.fps()} fps`
@@ -202,6 +266,7 @@ export function createShow(q: URLSearchParams): Show {
       title()
       window.setInterval(title, 1000)
       document.body.append(box)
+      keep()
     },
   }
 }

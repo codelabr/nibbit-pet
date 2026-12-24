@@ -1,7 +1,7 @@
 import type * as THREE from 'three'
 import { Angler } from './angler'
 import { Boat, inTheWay, newPlace } from './boat'
-import { drawBoat as paintBoat, onWater } from './boatArt'
+import { drawBoat as paintBoat, onWater, type Style } from './boatArt'
 import { slantAt } from './depth'
 import { bar, metreAt, outAt, type Tris } from './far'
 
@@ -23,6 +23,8 @@ const EVERY = 0.35
 
 export interface FisherDeps {
   seed: number
+  /** What they go in, and what they wear. */
+  style: Style
   calm: boolean
   /** Where it is drawn, by itself. */
   layer: { tris: Tris; mesh: THREE.Mesh; send: () => void }
@@ -48,7 +50,7 @@ export interface Fisher {
   debug: () => unknown
 }
 
-export function createFisher({ seed, calm, layer, surface, seen, world, near }: FisherDeps): Fisher {
+export function createFisher({ seed, style, calm, layer, surface, seen, world, near }: FisherDeps): Fisher {
   // Where it is found is a matter of luck; who is in it is not.
   const luck = Math.random
   const between = ([a, b]: readonly [number, number]) => a + (b - a) * luck()
@@ -87,8 +89,8 @@ export function createFisher({ seed, calm, layer, surface, seen, world, near }: 
         const strong = Math.min(1, q.v / 0.8) * q.left * Math.min(1, (time - wake[i].t) * 2 + 0.3)
         if (strong > 0.02) bar(tris, [p.x, p.y], [q.x, q.y], 1.3, 1.3, 1.6, 0.75 * strong)
       }
-    paintBoat(tris, craft, angler, lie, { who, lamp, mirror: time * 1.7 })
-    paintBoat(tris, craft, angler, lie, { who, lamp })
+    paintBoat(tris, craft, angler, lie, { who, lamp, style, mirror: time * 1.7 })
+    paintBoat(tris, craft, angler, lie, { who, lamp, style })
     layer.mesh.position.z = -800 + horizon * at.d * 0.8
     layer.send()
   }
@@ -202,6 +204,7 @@ export function createFisher({ seed, calm, layer, surface, seen, world, near }: 
       stay = 0
     },
     debug: () => ({
+      craft: style.craft,
       ...seen(craft.x, craft.out),
       shown,
       act: angler.act,

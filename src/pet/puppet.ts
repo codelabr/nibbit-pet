@@ -68,6 +68,8 @@ export class Puppet {
   private readonly reflection = new THREE.Group()
   private readonly px: number
   private box: Box | null = null
+  /** How high the water comes on it, units, y down; far below it, when it is not in any. */
+  water = 1000
 
   /** Back to front. `seen` is px a unit on the screen; `mirror`: it stands in the water, at y = 0. */
   constructor(specs: PartSpec[], album: Album, px: number, seen: number, mirror = false) {
@@ -112,7 +114,7 @@ export class Puppet {
         mesh.position.z = i * 0.01
         return mesh
       }
-      const [xyz, look, under] = [buffer(3), buffer(2), mirror ? buffer(3) : null]
+      const [xyz, look, under] = [buffer(3), buffer(3), mirror ? buffer(3) : null]
       this.root.add(make(xyz, album.parts(run.page), look))
       if (under) this.reflection.add(make(under, album.mirror(run.page)))
       this.meshes.push({ xyz, look, under })
@@ -131,13 +133,13 @@ export class Puppet {
       const v = p.from + k
       if (!p.shown) {
         xyz.setXYZ(v, 0, 0, 0)
-        look.setXY(v, 0, 0)
+        look.setXYZ(v, 0, 0, 0)
         under?.setXYZ(v, 0, 0, 0)
         continue
       }
       const [x, y] = at(m, ...(bend ? bend(...c) : c))
       xyz.setXYZ(v, x * px, -y * px, 0)
-      look.setXY(v, show, lit)
+      look.setXYZ(v, show, lit, (this.water - y) * px)
       under?.setXYZ(v, x * px, y * px * SQUAT, Math.max(0, -y * px))
     }
     if (!p.shown) return

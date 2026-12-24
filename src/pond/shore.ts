@@ -4,6 +4,7 @@ import { sizeAt, slantAt } from './depth'
 import { drawEgret } from './egretArt'
 import { Egrets, outside } from './egrets'
 import { ashore, downAt, METRE, metreAt, outAt, PASTURE, type Put, Tris } from './far'
+import { fleet } from './boatArt'
 import { createFisher, type Fisher } from './fisher'
 import { type Body, Folk, PATH } from './folk'
 import { drawFisher, drawKite, drawPerson } from './folkArt'
@@ -281,12 +282,13 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
   }
   /** How many are out today; the first boat is somebody's who lives here, and lies at the bank when it is not. */
   let out = 1
-  const fishers: Fisher[] = [0, 1].map((i) => {
+  const fishers: Fisher[] = fleet(seed, Math.floor(Date.now() / 864e5), 2).map((style, i) => {
     const layer = lively(4200, 0.1)
     root.remove(layer.mesh)
     boats.add(layer.mesh)
     return createFisher({
       seed: seed + i * 101,
+      style,
       calm,
       layer,
       surface,

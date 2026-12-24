@@ -39,6 +39,13 @@ export class Rock {
   /** Whether it is anywhere but at rest. */
   busy = false
 
+  /** Something has run into it: the side it was struck on goes up, px a second. */
+  knock(across: number, along: number) {
+    this.v[1] += across
+    this.v[2] += along
+    this.busy = true
+  }
+
   /** `r` is half its width there, px; `slant` how flat a circle lies; `s` how big things are. */
   step(dt: number, sea: Sea, x: number, y: number, r: number, slant: number, s: number) {
     if (!sea.moving && !this.busy) return

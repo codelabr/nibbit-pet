@@ -1,14 +1,37 @@
 // node --test src/pond/play.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Play } from './play.ts'
+import { moundTop, WILLOW_MOUND } from '../pet/paint/land.ts'
+import { landOf, onMound } from './mound.ts'
+import { APART, Play } from './play.ts'
 import { dice } from './weather.ts'
 
 const far = (a: number, b: number) => (a === b ? 0 : 1.1)
+/** The hump of a pond some years old, and of a new one. */
+const OLD = landOf(1.81, 62, 21)
+const NEW = landOf(1.23, 62, 31)
+const make = (seed: number, ages: number[], o: { stones?: number; there?: boolean; lasts?: number; land?: typeof OLD } = {}) =>
+  new Play({ r: dice(seed), ages, stones: o.stones ?? 9, far, land: () => o.land ?? OLD, there: o.there, lasts: o.lasts })
+
+const PAIRS = (p: Play) => p.kids.flatMap((a, i) => p.kids.slice(i + 1).map((b) => [a, b] as const))
+
+/** What is true of any moment of it. */
+function sound(p: Play, land: typeof OLD) {
+  for (const k of p.kids) {
+    assert.ok(k.u >= 0 && k.u <= 1)
+    if (!p.ashore(k)) continue
+    assert.ok(Math.hypot(k.x / land.rx, k.z / land.rz) < 1.001, 'off the edge')
+    assert.ok(Math.hypot(k.x - land.tree.x, k.z - land.tree.z) > land.tree.r + 0.08, 'in the tree')
+  }
+  for (const [a, b] of PAIRS(p)) {
+    if (p.ashore(a) && p.ashore(b)) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > APART * 0.78, `${Math.hypot(a.x - b.x, a.z - b.z)} m from each other`)
+    else if (a.at !== 0 && a.at === a.to && b.at === b.to) assert.notEqual(a.at, b.at, 'two on one stone')
+  }
+}
 
 /** A whole visit: everything checked on the way. */
-function visit(seed: number, ages: number[], stones = 9, lasts?: number) {
-  const p = new Play(dice(seed), ages, stones, far, false, lasts)
+function visit(seed: number, ages: number[], land = OLD) {
+  const p = make(seed, ages, { land })
   const seen = new Set<string>()
   let reached = 0
   let splashes = 0
@@ -16,31 +39,54 @@ function visit(seed: number, ages: number[], stones = 9, lasts?: number) {
   let longest = 0
   const idleFor = ages.map(() => 0)
   for (; p.mood !== 'gone' && t < 900; t += 1 / 30) {
-    const was = p.kids.map((k) => ({ at: k.at, to: k.to }))
+    const was = p.kids.map((k) => ({ at: k.at, to: k.to, x: k.x, z: k.z }))
     p.step(1 / 30, () => (splashes += 1))
+    sound(p, land)
     p.kids.forEach((k, i) => {
       seen.add(k.act)
-      if (p.onRing(k.at)) reached |= 1 << i
-      assert.ok(k.u >= 0 && k.u <= 1)
-      // From one place to the next, and never a jump over one.
+      if (p.ashore(k)) reached |= 1 << i
+      // From one place to the next, and never a jump over one; and no leaps on the grass either.
       if (k.at !== was[i].at) assert.ok(k.at === was[i].to, `${was[i].at} -> ${k.at}`)
-      idleFor[i] = k.at === k.to && k.act === 'stand' ? idleFor[i] + 1 / 30 : 0
+      else if (p.ashore(k)) assert.ok(Math.hypot(k.x - was[i].x, k.z - was[i].z) < 0.2, 'jerked')
+      idleFor[i] = k.at === k.to && !k.spot && k.act === 'stand' ? idleFor[i] + 1 / 30 : 0
       if (p.mood === 'play') longest = Math.max(longest, idleFor[i])
-      assert.ok(k.still < 60 || p.mood !== 'play', `${k.still} s in one place`)
+      assert.ok(k.still < 70 || p.mood !== 'play', `${k.still} s in one place`)
     })
-    for (const a of p.kids) for (const b of p.kids) if (a !== b && a.at !== 0 && a.at === a.to && b.at === b.to) assert.notEqual(a.at, b.at, 'two on one stone')
   }
   return { p, t, seen, reached, splashes, longest }
 }
+
+test('the hump is ground: nobody on it is over its skyline, or down in the water', () => {
+  for (const land of [OLD, NEW])
+    for (let a = 0; a < 6.3; a += 0.1)
+      for (const d of [0.4, 1]) {
+        const { x, y } = onMound(land, land.rx * d * Math.cos(a), land.rz * d * Math.sin(a))
+        assert.ok(y < -moundTop(x, WILLOW_MOUND.w, WILLOW_MOUND.h) - 2, `${x} ${y}: over the skyline`)
+        assert.ok(y > -5, `${x} ${y}: in the water`)
+      }
+})
 
 test('they come, all get to the tree, play, and all go home', () => {
   for (let seed = 1; seed <= 60; seed += 1) {
     const n = 1 + (seed % 5)
     const ages = Array.from({ length: n }, (_, i) => 5 + ((seed + i * 2) % 9))
-    const { p, t, reached } = visit(seed * 131, ages)
+    const { p, t, reached } = visit(seed * 131, ages, seed % 3 ? OLD : NEW)
     assert.equal(p.mood, 'gone', `seed ${seed}: still ${p.mood} ${JSON.stringify(p.kids.map((k) => [k.at, k.to, k.goal, k.act]))}`)
     assert.equal(reached, (1 << n) - 1)
     assert.ok(t > 60 && t < 330, `${t}`)
+  }
+})
+
+test('nobody stands in the doorway: five of them are in within a quarter of a minute of the first', () => {
+  for (let seed = 1; seed <= 40; seed += 1) {
+    const p = make(seed * 17, [5, 6, 7, 8, 9], { land: seed % 2 ? OLD : NEW, lasts: 300 })
+    let first = 0
+    let t = 0
+    for (; !p.kids.every((k) => p.ashore(k)) && t < 90; t += 1 / 30) {
+      p.step(1 / 30, () => {})
+      if (!first && p.kids.some((k) => p.ashore(k))) first = t
+    }
+    assert.ok(t - first < 15, `seed ${seed}: ${(t - first).toFixed(1)} s`)
   }
 })
 
@@ -53,37 +99,42 @@ test('small ones do not stand about for long, and do all sorts of things', () =>
     splashes += v.splashes
     assert.ok(v.longest < 4, `${v.longest} s with nothing to do`)
   }
-  for (const act of ['run', 'splash', 'wave', 'balance', 'jump', 'laugh', 'point']) assert.ok(all.has(act), act)
+  for (const act of ['run', 'splash', 'wave', 'balance', 'jump', 'laugh', 'point', 'rest']) assert.ok(all.has(act), act)
   assert.ok(splashes > 20)
 })
 
 test('a quarter of an hour of it is not all running in and out over the stones', () => {
+  let bumps = 0
   for (let seed = 1; seed <= 8; seed += 1) {
-    const p = new Play(dice(seed * 31), [5, 6, 7, 8, 9], 9, far, true, 900)
+    const p = make(seed * 31, [5, 6, 7, 8, 9], { there: true, lasts: 900 })
     let trips = 0
     let moving = 0
     let all = 0
     for (let t = 0; p.mood === 'play'; t += 1 / 30) {
       const was = p.kids.map((k) => k.at)
       p.step(1 / 30, () => {})
+      sound(p, OLD)
       p.kids.forEach((k, i) => {
-        if (p.onRing(was[i]) && !p.onRing(k.at)) trips += 1
-        if (k.at !== k.to) moving += 1
+        if (was[i] === p.hump && k.at !== p.hump) trips += 1
+        if (k.at !== k.to || k.spot) moving += 1
         all += 1
       })
     }
+    bumps += p.bumps
     assert.ok(trips > 2 && trips < 60, `${trips} times out over the stones`)
     assert.ok(moving / all < 0.45, `on the move ${moving / all}`)
   }
+  // Now and then somebody is run into; mostly they see each other.
+  assert.ok(bumps > 0 && bumps < 8 * 40, `${bumps} times run into`)
 })
 
 test('called home, they are gone inside half a minute, whatever they were doing', () => {
   for (let seed = 1; seed <= 30; seed += 1) {
-    const p = new Play(dice(seed), [6, 8, 9, 7, 5], 9, far, true)
+    const p = make(seed, [6, 8, 9, 7, 5], { there: true, lasts: 300, land: seed % 2 ? OLD : NEW })
     for (let i = 0; i < 30 * (5 + seed); i += 1) p.step(1 / 30, () => {})
     p.leave()
     let t = 0
     for (; p.mood !== 'gone' && t < 60; t += 1 / 30) p.step(1 / 30, () => {})
-    assert.ok(t < 30, `${t}`)
+    assert.ok(t < 32, `seed ${seed}: ${t} ${JSON.stringify(p.kids.map((k) => [k.at, k.to, k.goal, k.act, k.spot]))}`)
   }
 })

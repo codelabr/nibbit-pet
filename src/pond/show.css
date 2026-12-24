@@ -15,6 +15,14 @@
   color: var(--text-2);
   font-size: 12px;
   opacity: 0.94;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.show.is-held,
+.show.is-held button {
+  cursor: grabbing;
 }
 
 .show.is-shut {
@@ -57,11 +65,13 @@
 }
 
 .show .show-head {
-  align-self: flex-start;
+  align-self: stretch;
   padding: 0;
+  text-align: left;
   border: 0;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+  cursor: grab;
 }
 
 .show .show-head:hover {

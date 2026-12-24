@@ -671,6 +671,7 @@ export function createGame(d: GameDeps): Game {
       hud.style.setProperty('--veil', String(Math.max(cam.veil, turn.veil)))
     },
     debug: () => ({
+      about: life.where(),
       turn: [+turn.pan.toFixed(2), +turn.ride.toFixed(2), +turn.back.toFixed(2)],
       state,
       on,

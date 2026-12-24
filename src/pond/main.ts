@@ -130,7 +130,7 @@ async function main() {
   const drive = (weather.wind === 'calm' ? 0.35 : weather.wind === 'breezy' ? 0.8 : 1.3) * weather.dir
   // The log goes round the clumps, the frog's leaf and the boats.
   const bank = createBank(paints, calm, drive, () => {
-    return [...clumps.spots().map((c) => ({ ...c, r: c.r * 0.9 })), { x: home.pad.x, y: home.pad.surfaceY(), r: 96 }, ...shore.afloat().map((at) => ({ x: at.x, y: at.y, r: 2.6 * at.metre }))]
+    return [...clumps.spots().map((c) => ({ ...c, r: c.r * 0.9 })), { x: home.pad.x, y: home.pad.surfaceY(), r: 96 }, ...shore.afloat().map((at) => ({ x: at.x, y: at.y, r: 2.6 * at.metre })), ...mouth.floats()]
   })
   const life = createLife(paints, bank, calm)
   const size = PET_SIZES[prefs.size] ?? PET_SIZES.normal
@@ -167,7 +167,16 @@ async function main() {
     ripple: (x, y, s) => backdrop.ripple(x, y, s),
     plop: (s) => plop(s, sound()),
   })
-  const mouth = createMouth(paints, calm)
+  const mouth = createMouth(paints, calm, {
+    // What a leaf coming out of the canal goes round: the clumps, the bank's things, the log; not itself.
+    round: () => {
+      const [own, log] = [new Set(mouth.floats()), bank.drifting()]
+      return [...bank.round().filter((o) => !own.has(o)), ...(log ? [log] : [])]
+    },
+    // What it runs into gives: the lotus leaves are pushed, and the water shows it.
+    ripple: (x, y, s) => backdrop.ripple(x, y, s),
+    push: (s) => clumps.drag(s),
+  })
   const skipper = createSkipper(paints, {
     view: () => ({ middle: width / 2, horizon }),
     solids: () => [...bank.solids(), ...clumps.solids(), ...home.solids()],
@@ -808,6 +817,8 @@ async function main() {
     bands: () => clumps.bands(),
     visitor: () => life.visitor(),
     where: (id: number) => life.where(id),
+    life: () => life.debug(),
+    leaves: () => mouth.debug(),
     poke: (id: number) => life.poke(id),
     game: () => game.debug(),
     shore: () => shore.debug(),
@@ -879,7 +890,7 @@ async function main() {
       // The days they look back over are not days they are there.
       visitors.setShown(!playing)
       visitors.step(dt, t)
-      mouth.step(dt, night, backdrop.sea, (x, y, s) => backdrop.ripple(x, y, s))
+      mouth.step(dt, night, backdrop.sea)
       skipper.step(dt)
     }
     game.setOpen(mouth.parted)

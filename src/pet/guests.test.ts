@@ -190,16 +190,22 @@ test('what swims or flies goes head first: the tail and the light are behind', (
   // A dragonfly and a tadpole are a head and then all tail.
   for (const [kind, mood] of [['dragonfly', { up: 1 }], ['tadpole', { go: 1 }], ['butterfly', { up: 1 }]] as [GuestKind, Mood][])
     assert.equal(Math.sign(lean(kind, mood)), -FACING[kind], kind)
-  // A fish swims with its tail: that end goes from side to side, and its head hardly.
+  // A fish swims with its tail, from side to side: seen from the side that end
+  // gets shorter and longer, and its head hardly does; and it does not flap up and down.
   const f = new Beast('fish', album, 1)
-  let [head, tail] = [0, 0]
+  const ends = [0, 14 * 6].map((i) => ({ i, x: [Infinity, -Infinity], y: [Infinity, -Infinity] }))
   for (let i = 0; i < 120; i += 1) {
     f.step(1 / 60, { go: 1 })
     const xyz = corners(f)
     // Its first slice's top corner and its last one's.
-    head = Math.max(head, Math.abs(xyz[1] - 22 * 0.88))
-    tail = Math.max(tail, Math.abs(xyz[14 * 6 + 1] - 22 * 0.88))
+    for (const e of ends)
+      for (const [k, to] of [[0, e.x], [1, e.y]] as const) {
+        to[0] = Math.min(to[0], xyz[e.i + k])
+        to[1] = Math.max(to[1], xyz[e.i + k])
+      }
   }
+  const [head, tail] = ends.map((e) => e.x[1] - e.x[0])
+  const [, flap] = ends.map((e) => e.y[1] - e.y[0])
   assert.equal(FACING.fish, -1)
-  assert.ok(tail > head * 4 && tail > 5, `head ${head.toFixed(1)}, tail ${tail.toFixed(1)}`)
+  assert.ok(tail > head * 4 && tail > 8 && flap < tail, `head ${head.toFixed(1)}, tail ${tail.toFixed(1)}, up and down ${flap.toFixed(1)}`)
 })

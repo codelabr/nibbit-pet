@@ -8,6 +8,8 @@ import { BANK_AT, perchOn } from './bankArt'
 import type { Guest } from './data'
 import { livesAt, sizeAt } from './depth'
 import { Patience, type Stroke, whoComes } from './hand'
+import { Kingfisher, type Perch } from './kingfisher'
+import { Turtles } from './turtles'
 import { dice } from './weather'
 
 /**
@@ -15,8 +17,9 @@ import { dice } from './weather'
  * the breaks ever brought, the newest three of each kind, each doing what its
  * kind does — a dragonfly dashes and hangs, a butterfly wanders, a firefly
  * glows after dark, fish and tadpoles go about under the surface, the snail
- * keeps to the stones, the turtle sits on its log, the kingfisher waits on
- * the bridge and dives, the heron stands in the shallows and swaps legs.
+ * keeps to the stones, the turtles take turns on the log and swim about
+ * (`turtles.ts`), the kingfisher waits on the bridge, dives, or flies
+ * (`kingfisher.ts`), the heron stands in the shallows and swaps legs.
  *
  * Touched — clicked, or a hand drawn through it — a guest gets out of the way
  * as its kind does: a flyer darts off somewhere else, a fish goes under and
@@ -88,6 +91,8 @@ interface Live {
   turn: number
   /** Nose up or down, radians, for whoever swims. */
   pitch: number
+  /** A kingfisher: whether it sits or flies, and where. */
+  bird: Kingfisher | null
   /** How fast it is going, as a share of its speed: it gathers way and loses it. */
   way: number
   depthScale: number
@@ -113,6 +118,7 @@ export interface Life {
   visitor: () => number | null
   /** Where a guest is, for a caption or a ripple; null while it is away. */
   where: (id: number) => { x: number; y: number } | null
+  debug: () => unknown
   /** Something wet happened at a guest (a fish gulping, a dive). */
   onSplash: (run: (x: number, y: number, strength: number) => void) => void
   /** Whether the water shows whoever stands in it. */
@@ -131,6 +137,8 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
   let visitor: number | null = null
   let mirror = true
   let spot: { x: number; y: number } | null = null
+  const turtles = new Turtles(Math.random, (x, y, s) => splash(x, y, s))
+  const onLog = (l: Live) => (l.guest.kind === 'turtle' ? turtles.all.find((t) => t.id === l.guest.id) : undefined)
 
   /** A home for each kind, as a share of the water down from the horizon. */
   function homeOf(l: Live): Spot {
@@ -139,9 +147,6 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
     const depth = (d: number) => horizon - d * horizon
     switch (kind) {
       case 'turtle': {
-        const log = bank.spot('driftwood')
-        // A second turtle sits further along the log, not inside the first.
-        if (log) return { x: log.x - 22 * log.s + 26 * log.s * sameKindIndex(l), y: log.y + 26 * log.s }
         return { x: width * (0.2 + 0.2 * r()), y: depth(0.55 + 0.15 * r()) }
       }
       case 'snail': {
@@ -150,8 +155,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         return { x: width * (0.05 + 0.1 * r()), y: depth(0.95) }
       }
       case 'kingfisher': {
-        // Along the rail, one place each, so two kingfishers are two birds.
-        return perchesOf(l)[0] ?? { x: width * 0.65, y: depth(0.3) }
+        return perchOf(l)
       }
       case 'heron':
         return { x: width * (0.5 + 0.25 * r()), y: depth(0.32 + 0.1 * r()) }
@@ -164,15 +168,14 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
     }
   }
 
-  /** Everywhere a kingfisher can sit in this pond, its favourite first. */
-  function perchesOf(l: Live): Spot[] {
+  /** Where a kingfisher sits: along the rail of the bridge, one place each. Without a bridge it brings its own branch. */
+  function perchOf(l: Live): Perch {
     const i = Math.min(2, sameKindIndex(l))
-    return (['bridge', 'bamboo', 'willow'] as const).flatMap((kind) => {
-      const at = bank.spot(kind)
-      const [x, y] = perchOn(kind, i)
-      // As far off as what it sits on, however high up that is.
-      return at ? [{ x: at.x + x * BANK_PX * at.s, y: at.y - y * BANK_PX * at.s, d: BANK_AT[kind].y }] : []
-    })
+    const at = bank.spot('bridge')
+    if (!at) return { x: width * (0.6 + 0.09 * i), y: horizon * 0.7, d: 0.3 }
+    const [x, y] = perchOn('bridge', i)
+    // As far off as what it sits on, however high up that is.
+    return { x: at.x + x * BANK_PX * at.s, y: at.y - y * BANK_PX * at.s, d: BANK_AT.bridge.y }
   }
 
   /** Which of its kind this one is (0, 1, 2), by id: their homes are spread by it. */
@@ -209,9 +212,9 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
     }
   }
 
-  /** Whether it has to bring something along to sit on: the log is seat enough for a turtle, and a rail for a kingfisher. */
+  /** Whether it has to bring something along to sit on: the log is seat enough for the turtles, and a rail for a kingfisher. */
   const seated = (kind: GuestKind) =>
-    kind === 'turtle' ? !bank.spot('driftwood') : kind === 'kingfisher' && !(['bridge', 'bamboo', 'willow'] as const).some((k) => bank.spot(k))
+    kind === 'turtle' ? !bank.spot('driftwood') : kind === 'kingfisher' && !bank.spot('bridge')
 
   function creature(g: Guest): Beast {
     const px = guestPx(g.kind) * SCALE
@@ -257,6 +260,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
       face: 1,
       turn: 1,
       pitch: 0,
+      bird: null,
       way: 0,
       depthScale: 1,
     }
@@ -265,6 +269,10 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
     l.y = l.home.y
     l.d = l.home.d ?? downAt(l.y)
     l.depthScale = livesAt(l.d)
+    if (g.kind === 'kingfisher') {
+      l.bird = new Kingfisher(l.rand)
+      l.bird.sit(perchOf(l))
+    }
     newGoal(l)
     return l
   }
@@ -297,6 +305,8 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         l.flee = 6
         return
       }
+      // Off the log is far enough for a turtle.
+      if (kind === 'turtle' && turtles.off(l.guest.id)) return
       l.gone = 30 + 30 * r()
       if (WAY[kind] === 'water') splash(l.x, l.y, 0.8)
       return
@@ -328,15 +338,10 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
       case 'turtle':
         l.away = 4
         break
-      case 'kingfisher': {
-        const others = perchesOf(l).filter((p) => Math.hypot(p.x - l.x, p.y - l.y) > 40)
-        if (others.length) {
-          l.home = others[Math.floor(r() * others.length)]
-          l.goal = { ...l.home }
-          l.flee = 6
-        }
+      case 'kingfisher':
+        l.away = 0
+        l.bird?.off(side, width, horizon, true)
         break
-      }
       case 'heron':
         l.face = l.face === 1 ? -1 : 1
         break
@@ -364,7 +369,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
 
   const VISIT_SPEED: Partial<Record<GuestKind, number>> = { dragonfly: 260, butterfly: 110, firefly: 90, fish: 70, tadpole: 50 }
   const OWN_SPEED: Partial<Record<GuestKind, number>> = { dragonfly: 260, butterfly: 70, firefly: 70, fish: 26, tadpole: 26, snail: 3 }
-  const FLEE_SPEED: Partial<Record<GuestKind, number>> = { dragonfly: 620, butterfly: 190, firefly: 420, tadpole: 190, kingfisher: 340, heron: 26 }
+  const FLEE_SPEED: Partial<Record<GuestKind, number>> = { dragonfly: 620, butterfly: 190, firefly: 420, tadpole: 190, heron: 26 }
 
   /** What it is about, for its wings and legs. */
   function mood(l: Live, moving: boolean, night: number): Mood {
@@ -385,15 +390,23 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
       }
       case 'tadpole':
         return { go: moving ? 1 : 0 }
-      case 'snail':
       case 'turtle':
+        return { hide: l.away > 0 ? 1 : 0, go: 1, swim: onLog(l)?.swim ?? 0 }
+      case 'snail':
         return { hide: l.away > 0 ? 1 : 0, go: 1 }
       case 'kingfisher':
         // Down with its wings shut, and up again on them.
-        return l.away > 0 ? (l.away > DIVE_S * 0.5 ? { dive: 1 } : { up: 1 }) : { up: moving ? 1 : 0 }
+        return l.away > 0 ? (l.away > DIVE_S * 0.5 ? { dive: 1 } : { up: 1 }) : { up: l.bird?.flying ? 1 : 0 }
       case 'heron':
         return { swap: Math.floor(l.t / 7 + l.guest.id) % 2 }
     }
+  }
+
+  /** The turtles there are, and the one on the log; without a log each has a stone of its own. */
+  function gather() {
+    const log = bank.spot('driftwood')
+    turtles.set(log ? [...live.values()].filter((l) => l.guest.kind === 'turtle').map((l) => l.guest.id) : [], width, horizon, bank.round())
+    bank.bear(turtles.weight)
   }
 
   return {
@@ -414,6 +427,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         if (opts.arrive?.includes(g.id) && !calm) l.arrive = 0
         live.set(g.id, l)
       }
+      gather()
     },
     layout(w, hz) {
       width = w
@@ -424,8 +438,11 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         l.x = l.home.x
         l.y = l.home.y
         l.d = l.home.d ?? downAt(l.y)
+        l.bird?.sit(perchOf(l))
         newGoal(l)
       }
+      gather()
+      turtles.scatter(width, horizon, bank.round())
     },
     step(dt, night) {
       clock += dt
@@ -442,13 +459,29 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         const l = visitor === null ? null : live.get(visitor)
         if (l) l.far = Math.hypot(l.x - spot.x, l.y - spot.y)
       }
+      const seat = turtles.all.length ? bank.seat() : null
+      if (seat) {
+        turtles.step(calm ? 0 : dt, seat, width, horizon, bank.round())
+        bank.bear(turtles.weight)
+      }
       for (const l of live.values()) {
         l.t += dt
-        // The turtle's log drifts, and it sits on it: where that goes, it goes.
-        if (l.guest.kind === 'turtle' && bank.spot('driftwood')) {
-          l.home = homeOf(l)
-          l.x = l.goal.x = l.home.x
-          l.y = l.goal.y = l.home.y + bank.lift('driftwood')
+        // Where the log goes, whoever is on it goes.
+        const turtle = seat ? onLog(l) : undefined
+        if (turtle) {
+          l.x = l.goal.x = turtle.x
+          l.y = l.goal.y = turtle.y
+          l.face = turtle.face
+        }
+        // A kingfisher sits on the bridge or it flies.
+        if (l.bird) {
+          const perch = perchOf(l)
+          if (calm || (l.gone > 0 && l.arrive <= 0)) l.bird.sit(perch)
+          else if (l.away <= 0 && l.arrive >= 1) l.bird.step(dt, perch, width, horizon)
+          l.x = l.goal.x = l.bird.x
+          l.y = l.goal.y = l.bird.y
+          l.d = l.bird.d
+          if (Math.abs(l.bird.vx) > 12) l.face = l.bird.vx > 0 ? 1 : -1
         }
         const way = WAY[l.guest.kind]
         if (l.gone > 0) {
@@ -509,21 +542,24 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
             if (l.wait <= 0) {
               // A fish comes up for something now and then; the kingfisher dives.
               if (l.guest.kind === 'fish' && l.rand() < 0.35) splash(l.x, l.y, 0.45)
-              if (l.guest.kind === 'kingfisher' && l.rand() < 0.2) {
+              if (l.bird && !l.bird.flying && l.rand() < 0.3) {
                 l.away = DIVE_S
               }
               newGoal(l)
             }
           }
         }
-        if (!moving) l.pitch -= l.pitch * Math.min(1, dt * 3)
-        l.turn = calm ? l.face : l.turn + (l.face - l.turn) * Math.min(1, dt * (way === 'air' ? 16 : 8))
+        if (l.bird) l.pitch += ((l.bird.flying ? 0.55 * Math.atan2(l.bird.vy, Math.abs(l.bird.vx) + 20) : 0) - l.pitch) * Math.min(1, dt * 9)
+        else if (!moving) l.pitch -= l.pitch * Math.min(1, dt * 3)
+        l.turn = calm ? l.face : l.turn + (l.face - l.turn) * Math.min(1, dt * (way === 'air' || l.bird ? 16 : turtle ? 4 : 8))
         l.beast.step(dt, mood(l, moving, night), calm)
         // A butterfly bobs; everything airborne drifts a hair.
         const sitting = visiting && !moving
         const bob = way === 'air' && !calm && !sitting ? Math.sin(l.t * (l.guest.kind === 'butterfly' ? 5 : 2)) * 3 * l.depthScale : 0
         const a = l.arrive < 1 ? l.arrive * l.arrive * (3 - 2 * l.arrive) : 1
-        if (way === 'water' || way === 'ground') l.d = downAt(l.y)
+        // On the log it is as far off as the water that is on.
+        if (turtle && seat) l.d = downAt(turtle.on === 'swim' ? l.y : seat.water)
+        else if (way === 'water' || way === 'ground') l.d = downAt(l.y)
         const s = livesAt(l.d)
         l.root.visible = a > 0
         // The way in and out of the pond is the sky for whatever flies.
@@ -535,7 +571,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         // Coming round it is narrow for a moment, never a line.
         const side = l.turn < 0 ? -1 : 1
         l.root.scale.set(s * side * Math.max(0.2, Math.abs(l.turn)) * FACING[l.guest.kind], s, 1)
-        l.root.rotation.z = l.pitch * side
+        l.root.rotation.z = turtle ? turtle.lean : l.pitch * side
         // Water guests sink in from below on arrival rather than dropping in.
         if (!fly) l.root.scale.multiplyScalar(Math.max(0.001, a))
         l.depthScale = s
@@ -594,6 +630,11 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
       }
     },
     visitor: () => visitor,
+    debug: () => ({
+      turtles: turtles.all.map((t) => [t.id, t.on, Math.round(t.x), Math.round(t.y)]),
+      weight: turtles.weight,
+      all: [...live.values()].map((l) => ({ id: l.guest.id, kind: l.guest.kind, x: Math.round(l.x), y: Math.round(l.y), s: +l.depthScale.toFixed(2), flying: l.bird?.flying })),
+    }),
     where(id) {
       const l = live.get(id)
       return l && l.gone <= 0 ? { x: l.x, y: l.y } : null

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { LotusPaints } from '../pet/lotus.ts'
-import { type Album, meshRuns, mirrored, type Placed, putSprite, type Run, type StandMaterial } from '../pet/paint/sprites.ts'
+import { type Album, type AfloatMaterial, meshRuns, mirrored, type Placed, putSprite, type Run, type StandMaterial } from '../pet/paint/sprites.ts'
 
 /**
  * One painted thing that stands on the bank: a picture, bending from its own
@@ -14,6 +14,8 @@ export interface Standing {
   sway: { ground: number; tall: number } | null
   /** Where the water's edge is under it, units, y down; null: it lies flat, and shows nothing below. */
   foot: number | null
+  /** It floats: how deep it lies in the water changes (`float`). */
+  afloat?: boolean
 }
 
 export interface BankMesh {
@@ -23,6 +25,8 @@ export interface BankMesh {
   /** Where the pictures are, for what moves them one by one. */
   meshes: THREE.Mesh[]
   pose: (bend: number) => void
+  /** How high the water comes on it, px of its own, and how much higher each px to its right. */
+  float: (line: number, slope: number) => void
   /** Whether the water shows it. */
   setMirror: (on: boolean) => void
   dispose: () => void
@@ -69,14 +73,18 @@ export function buildStanding(s: Standing, paints: LotusPaints, px: number, seen
       stands.push(stand)
     }
   root.add(...meshes)
+  const floats: AfloatMaterial[] = s.afloat ? runs.map((run) => album.afloat(run.page)) : []
+  floats.forEach((f, i) => (meshes[i].material = f.over))
 
   const mirror = new THREE.Group()
   if (s.foot !== null) {
     const under: Run[] = []
     for (const p of s.pictures) putSprite(under, { ...p, seen }, album, px)
     below?.(under, album)
-    for (const run of under) mirrored(run, -s.foot * px)
+    // What floats is turned over by its own material, about a waterline that moves.
+    if (!s.afloat) for (const run of under) mirrored(run, -s.foot * px)
     const shown = meshRuns(under, album, 'mirror')
+    floats.forEach((f, i) => (shown[i].material = f.mirror))
     mirror.add(...shown)
     mirror.position.z = -4
     root.add(mirror)
@@ -90,12 +98,19 @@ export function buildStanding(s: Standing, paints: LotusPaints, px: number, seen
       for (const m of stands) m.bend.value = bend
       mirror.rotation.z = bend * 0.4
     },
+    float(line, slope) {
+      for (const f of floats) f.line.value.set(line, slope)
+    },
     setMirror(on) {
       mirror.visible = on
     },
     dispose() {
       for (const m of [...meshes, ...(mirror.children as THREE.Mesh[])]) m.geometry.dispose()
       for (const m of stands) m.material.dispose()
+      for (const f of floats) {
+        f.over.dispose()
+        f.mirror.dispose()
+      }
     },
   }
 }

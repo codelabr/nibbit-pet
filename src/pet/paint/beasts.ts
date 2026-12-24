@@ -449,41 +449,50 @@ function snailShell(c: Ctx, r: Rand) {
 
 // ── In the water ────────────────────────────────────────────────────────────
 
-/** A carp from above, head to the left: straight here, and the rig swims it. */
+/** A carp from the side, as we look over the water at it, head to the left: straight here, and the rig swims it. */
 function fish(c: Ctx, r: Rand) {
-  const fin = (at: Pt[]) => {
-    fill(c, smooth(at), tone(0.6, 0.62, 0.8))
-    for (let i = 1; i < 5; i += 1) {
-      const u = i / 5
-      const [a, b, d] = [at[0], at[1], at[2]]
-      stroke(c, line(a, [b[0] + (d[0] - b[0]) * u, b[1] + (d[1] - b[1]) * u]), tone(0.16, 0.4), 0.5)
-    }
-  }
-  for (const s of [-1, 1]) {
-    fin([[-21, s * 8], [-9, s * 15.5], [-13, s * 9]])
-    fin([[4, s * 7.6], [12, s * 11.6], [10, s * 6.4]])
-    // Half of the tail.
-    fin([[27, s * 1.4], [48, s * 13], [42, s * 1]])
-  }
-  const body = smooth([[-41, 0], [-38, -4.8], [-28, -9], [-12, -11], [6, -9], [22, -4.6], [33, -2.2], [33, 2.2], [22, 4.6], [6, 9], [-12, 11], [-28, 9], [-38, 4.8]])
-  fill(c, body, shade(c, 0, -11, 0, 11, [[0, 0.72], [0.22, 0.36], [0.5, 0.16], [0.78, 0.24], [1, 0.4]]))
-  within(c, body, () => {
-    for (let row = -5; row <= 5; row += 1)
-      for (let i = 0; i < 16; i += 1) {
-        const x = -22 + i * 3.4 + (row % 2 ? 1.7 : 0)
-        const y = row * 1.9 * (1 - Math.max(0, x + 4) / 52)
-        stroke(c, (p) => p.ellipse(x, y, 1.6, 1.3, 0, -1.4, 1.4), tone(row < 0 ? 0.92 : 0.66, 0.42), 0.6)
+  /** A fin: its edge, and its rays from `root` to `rim`. */
+  const fin = (edge: Pt[], root: [Pt, Pt], rim: [Pt, Pt], rays: number, light = 0.34) => {
+    fill(c, smooth(edge), tone(light, 0.72, 0.8))
+    within(c, smooth(edge), () => {
+      for (let i = 0; i <= rays; i += 1) {
+        const u = i / rays
+        const on = ([a, b]: [Pt, Pt]): Pt => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]
+        stroke(c, line(on(root), on(rim)), tone(i % 2 ? 0.1 : 0.7, 0.42), 0.6)
       }
-    // The gill covers and the ridge of the back.
-    for (const s of [-1, 1]) stroke(c, bow([-29, s * 10], [-23, s * 6], [-26, s * 1]), tone(0.03, 0.6), 1.1)
-    stroke(c, line([-34, 0], [30, 0]), tone(0.04, 0.5), 1.4)
-    for (let i = 0; i < 50; i += 1) fill(c, oval(-6 + jig(r, 34), jig(r, 10), 1, 0.6), tone(r() < 0.6 ? 0.04 : 0.8, 0.18))
-  })
-  fill(c, smooth([[-10, 0], [-2, -2.4], [16, -1.2], [12, 0.8], [-2, 1.2]]), tone(0.5, 0.75, 0.6))
-  for (const s of [-1, 1]) {
-    fill(c, oval(-33, s * 5.2, 1.7, 1.4), tone(0.9))
-    fill(c, oval(-33.2, s * 5.5, 0.9, 0.9), tone(0.02))
+    })
   }
+  // The tail, forked; the long fin on its back; the far one of the pair at its breast.
+  fin([[29, -1.6], [38, -7], [48, -14.6], [46.4, -7], [42.4, 0], [46, 7], [47.4, 13.6], [38, 7], [29, 2]], [[29, 0], [31, 0]], [[49, -14], [48, 13]], 12)
+  fin([[-13, -10.6], [-11, -15.4], [-4, -14.6], [6, -12.2], [15, -10.4], [18, -6.4], [2, -8]], [[-14, -8], [16, -5]], [[-10, -17], [21, -10]], 11, 0.28)
+  fin([[-17, 7], [-9, 13.4], [-7, 9]], [[-18, 6], [-15, 6]], [[-10, 15], [-5, 9]], 4, 0.24)
+  const body = smooth([[-41, 1.4], [-37, -3.4], [-30, -7.6], [-20, -10.8], [-8, -11.8], [6, -9.4], [20, -5], [31, -2.6], [31.6, 2.6], [20, 4.8], [8, 8.2], [-6, 10.4], [-20, 9.6], [-32, 6.8], [-38.6, 4.2]])
+  // Dark along the back, a sheen on its flank, pale below: what a fish is so as not to be seen.
+  fill(c, body, shade(c, 0, -12, 0, 10.5, [[0, 0.1], [0.24, 0.2], [0.42, 0.52], [0.62, 0.62], [0.82, 0.86], [1, 0.6]]))
+  within(c, body, () => {
+    for (let row = 0; row < 9; row += 1)
+      for (let i = 0; i < 17; i += 1) {
+        const x = -21 + i * 3.2 + (row % 2 ? 1.6 : 0)
+        const v = (row - 4.4) / 5
+        const y = v * (v < 0 ? 11.4 : 9.6) * (1 - Math.max(0, x + 6) / 52)
+        stroke(c, (p) => p.ellipse(x, y, 1.7, 1.3, 0, -1.4, 1.4), tone(row < 3 ? 0.62 : row < 6 ? 0.95 : 0.4, row < 6 ? 0.4 : 0.28), 0.6)
+      }
+    // The line along its side.
+    stroke(c, bow([-22, -2.4], [2, 0.2], [30, 0]), tone(0.08, 0.5), 0.8)
+    for (let i = 0; i < 40; i += 1) fill(c, oval(-6 + jig(r, 34), -5 + jig(r, 6), 1, 0.6), tone(r() < 0.6 ? 0.04 : 0.8, 0.18))
+    // The head is smooth, and the cover of the gill stands off it.
+    fill(c, smooth([[-42, 2], [-37, -4], [-28, -9], [-23.4, -4], [-22.6, 2], [-26, 9], [-36, 7]]), shade(c, 0, -9, 0, 9, [[0, 0.14], [0.45, 0.44], [1, 0.8]]))
+    stroke(c, bow([-27, -8.6], [-19.6, 0.6], [-27, 8.6]), tone(0.03, 0.75), 1.3)
+    stroke(c, bow([-28.4, -7], [-21.8, 0.6], [-28.4, 7]), tone(0.95, 0.35), 0.8)
+  })
+  // The mouth, a little open; the barbel at its corner.
+  stroke(c, bow([-40.8, 1.8], [-38.4, 2.6], [-36.6, 4]), tone(0.03, 0.8), 0.9)
+  stroke(c, bow([-37.4, 4], [-37.2, 6.4], [-38.8, 7.6]), tone(0.2, 0.7), 0.7)
+  eye(c, -33, -1.8, 1.7, 0.88)
+  // The fins on this side of it.
+  fin([[-24, 5], [-14, 7.4], [-10.6, 12.4], [-17, 11]], [[-24, 5], [-22, 7]], [[-9, 8], [-13, 14]], 5, 0.44)
+  fin([[0, 8.4], [9, 9.8], [11, 14.6], [4, 13]], [[0, 8], [3, 9]], [[12, 10], [9, 16]], 4, 0.4)
+  fin([[17, 5], [25, 4.4], [28, 10], [22, 9]], [[17, 4], [22, 4]], [[24, 11], [29, 9]], 4, 0.4)
 }
 
 /** Its head come up out of the water, mouth open; its neck runs out into the water it stands in. */

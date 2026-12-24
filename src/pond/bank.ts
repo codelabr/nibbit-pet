@@ -12,11 +12,12 @@ import { part, scatter, type Speck, speck, step as weedStep } from './duckweed'
 import { livesAt, sizeAt } from './depth'
 import { metreAt } from './far'
 import { SLANT, type Stroke } from './hand'
-import { Log, type Round } from './log'
+import { Buoy, Log, type Round } from './log'
 import { LIFT, Rock, type Sea } from './rock'
 import type { Blow, Solid } from './skip'
 import { type By, grassBy, NEAR } from './verge'
 import { steppingStones, STONE } from './stepping'
+import type { Seat } from './turtles'
 
 /**
  * The bank: twelve things, each in its fixed place from the day the pond is
@@ -38,6 +39,8 @@ const BIG: Partial<Record<BankKind, number>> = { willow: 2.1, bamboo: 1.55, brid
 
 /** The log is beside the lotus and has turtles on it, and goes near and far: as big as they are, wherever it has got to. */
 const LOG = 1.38
+/** Where a turtle sits on it, units right of its middle and up its picture; and the end one climbs on by. */
+const SEAT = { x: -13, y: 20, end: -57 }
 
 /** The duckweed's plane is tipped less than the water's: at its true slant a lane drawn across it is four pixels wide, and nobody would see it part. */
 const WEED_SLANT = 0.6
@@ -59,7 +62,7 @@ const BULK: Partial<Record<BankKind, Bulk[]>> = {
     { x: -9, y: -11, rx: 7, ry: 4, top: 66, kind: 'hard', sound: 'wood', keep: 0.4 },
     { x: 0, y: -4, rx: 58, ry: 9, top: 11, kind: 'land', sound: 'leaf', keep: 0 },
   ],
-  driftwood: [{ x: -2, y: -4, rx: 42, ry: 9, top: 22, kind: 'hard', sound: 'wood', keep: 0.35 }],
+  driftwood: [{ x: -2, y: 0, rx: 42, ry: 9, top: 15, kind: 'hard', sound: 'wood', keep: 0.35 }],
   waterLily: [{ x: 0, y: 0, rx: 44, ry: 15, top: 4, kind: 'leaf', sound: 'leaf', keep: 0.6 }],
   duckweed: [{ x: 0, y: 0, rx: 44, ry: 18, top: 1, kind: 'weed', sound: 'leaf', keep: 0.9 }],
   reeds: [{ x: 0, y: 0, rx: 34, ry: 7, top: 84, kind: 'stalks', sound: 'leaf', keep: 0.5 }],
@@ -90,8 +93,14 @@ export interface Bank {
   step: (dt: number, t: number, wind: Wind, sea: Sea) => void
   /** Where something stands, for a guest that sits on it: for the log, where it has got to. */
   spot: (kind: BankKind) => { x: number; y: number; s: number } | null
-  /** How far the water has something lifted now, for whoever sits on it. */
-  lift: (kind: BankKind) => number
+  /** The log, for a turtle: where one sits on it, how it leans there, and where one gets on; null: there is none. */
+  seat: () => Seat | null
+  /** So much of a turtle, 0..1, is on the log, there or on its way there. */
+  bear: (load: number) => void
+  /** What stands or lies in the water, for whoever goes about in it: circles, without the log. */
+  round: () => readonly Round[]
+  /** ...and the log, wherever it has got to. */
+  drifting: () => Round | null
   /** Everything a thrown stone can run into. */
   solids: () => Solid[]
   /** The stones of the path, and the willow's hump they lead to, for whoever runs on them. */
@@ -121,6 +130,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
   let horizon = 1
   let mirrors = true
   const log = new Log(Math.random)
+  const buoy = new Buoy()
   /** The grass that comes by itself: a group of it by each thing it grows by. */
   const grass = new Map<string, { mesh: BankMesh; key: string; sway: Sway }>()
   /** What the log goes round, and seconds until that is looked at again. */
@@ -158,8 +168,11 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
     const at = offsetOf(l)
     const afloat = AFLOAT[l.kind]
     const turned = l.kind === 'driftwood' ? log.at(width, horizon) : null
-    if (afloat) l.mesh.root.rotation.z = (turned?.lean ?? 0) + Math.atan(l.rock.across / (afloat.r * p.s))
-    l.mesh.root.position.set(p.x + at.x, p.y + at.y, -800 + (horizon - p.y) * 0.8 + (BANK_AT[l.kind].flat ? -2 : 2))
+    if (afloat) l.mesh.root.rotation.z = (turned?.lean ?? 0) + (turned ? buoy.tip : 0) + Math.atan(l.rock.across / (afloat.r * p.s))
+    // It is painted from its underside up, and lies as deep as it lies.
+    const under = turned ? buoy.deep * BANK_PX : 0
+    if (turned) l.mesh.float(under + (l.float?.dip ?? 0) / p.s, -Math.tan(buoy.tip) * turned.long)
+    l.mesh.root.position.set(p.x + at.x, p.y + at.y - under * p.s, -800 + (horizon - p.y) * 0.8 + (BANK_AT[l.kind].flat ? -2 : 2))
     l.mesh.root.scale.set(p.s * g * (turned?.long ?? 1), p.s * g, p.s * g)
   }
 
@@ -329,6 +342,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
           drift(l.float, dt, slack * p.s)
           l.rock.step(dt, sea, p.x + l.float.dx, p.y + l.float.dy * SLANT + y * p.s, r * p.s, SLANT, sizeAt(1 - p.y / horizon))
           if (settled(l.float)) Object.assign(l.float, tether())
+          if (l.kind === 'driftwood') buoy.step(dt)
           place(l)
         }
         if (l.weed && (l.weed.moving || l.weed.lifted || sea.moving)) {
@@ -355,9 +369,31 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
     spot(kind) {
       return live.has(kind) ? where(kind) : null
     },
-    lift(kind) {
-      const l = live.get(kind)
-      return l ? offsetOf(l).y : 0
+    seat() {
+      const l = live.get('driftwood')
+      if (!l) return null
+      const { position, rotation, scale } = l.mesh.root
+      const p = where('driftwood')
+      const [c, s] = [Math.cos(rotation.z), Math.sin(rotation.z)]
+      const to = (x: number, y: number) => {
+        const [dx, dy] = [x * BANK_PX * scale.x, y * BANK_PX * scale.y]
+        return { x: position.x + dx * c - dy * s, y: position.y + dx * s + dy * c }
+      }
+      const end = to(SEAT.end, 0)
+      return { ...to(SEAT.x, SEAT.y), lean: rotation.z, s: p.s, side: { x: end.x, y: end.y + buoy.deep * BANK_PX * p.s }, water: p.y }
+    },
+    bear(load) {
+      buoy.bear(load, SEAT.x)
+      const l = live.get('driftwood')
+      if (!calm || !l) return
+      buoy.rest()
+      place(l)
+    },
+    round: () => round,
+    drifting() {
+      if (!live.has('driftwood')) return null
+      const p = where('driftwood')
+      return { x: p.x, y: p.y, r: 44 * BANK_PX * p.s * log.at(width, horizon).long }
     },
     solids() {
       const out: Solid[] = []

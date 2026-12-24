@@ -4,7 +4,8 @@ import type { PetColors } from '../pet/model'
 import { sizeAt } from './depth'
 import { Figure, flesh, limb, type Pose, stand, towards } from './figure'
 import { ageOf, type Couple, dayOf, type Day, GROWN, type Outing, outingsOf, type Person, tall } from './lives'
-import { type Child, Play } from './play'
+import { landOf, onMound } from './mound'
+import { type Child, type Land, Play } from './play'
 import type { Cast } from './show'
 
 /**
@@ -23,12 +24,8 @@ const LOOK = 240
 const EVENING = [18, 22.4] as const
 /** How far down on the pond we look, radians. */
 const PITCH = Math.asin(0.32)
-/**
- * The way round the willow, a ring on its hump: units of its picture from its
- * foot, y up. Six places on it, the first of them in front and to the right,
- * where the stones come in; and so far behind the tree, px, at the back of it.
- */
-const RING = { x: 0, y: 8.5, rx: 43, ry: 7, first: -Math.PI / 3, step: Math.PI / 3 }
+/** Px to a unit of the willow's picture, at size 1. */
+const UNIT = 1.25
 
 /**
  * Px to a metre of somebody there. Only near and far have a say in it: from the
@@ -46,8 +43,6 @@ interface Spot {
   metre: number
   /** On the grass, and so with nothing under them in the water. */
   land: boolean
-  /** On the ring, how far round it is, radians. */
-  round?: number
 }
 
 export interface VisitorDeps {
@@ -85,8 +80,9 @@ interface Body {
   swing: number
   /** Steps taken on the grass, and the part of one they are in. */
   gait: number
-  /** Where they were on this stretch of it a frame ago. */
-  along: { u: number; v: number; to: number } | null
+  /** Where they were on it a frame ago, metres, and how fast that makes them. */
+  was: { x: number; z: number } | null
+  going: number
   metres: number
   shade: THREE.Mesh
 }
@@ -123,9 +119,6 @@ export function amble(p: Pose, u: number, lead: 0 | 1) {
   p.twist = (lead ? -1 : 1) * 0.07 * -swing
   p.up = 0.008 * over
 }
-
-/** From a stand into a stride that is already going at its end, and the other way about. */
-const setOff = (u: number) => u * u * (2 - u)
 
 /** What they do where they stand, `t` seconds into it. */
 export function doing(p: Pose, act: string, t: number, lasts: number, id: number) {
@@ -217,6 +210,7 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
   const between = (a: number, b: number) => a + (b - a) * Math.random()
 
   let play: Play | null = null
+  let ground: Land = landOf(1, 60, 20)
   let bodies: Body[] = []
   let outings: Outing[] = []
   /** The one it is time for, if any, and those they have been out for: they do not come twice for one. */
@@ -238,7 +232,7 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
     figure.tip(PITCH)
     const shade = new THREE.Mesh(disc, dark)
     root.add(figure.root, figure.below, shade)
-    return { figure, pose: stand(), want: stand(), way: 0, swing: 0, gait: 0, along: null, metres, shade }
+    return { figure, pose: stand(), want: stand(), way: 0, swing: 0, gait: 0, was: null, going: 0, metres, shade }
   }
   function drop(b: Body) {
     b.figure.dispose()
@@ -253,23 +247,33 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
     const at = (x: number, y: number, land = false, dz = 12): Spot => ({ x, y, z: z(y) + dz, metre: personAt(1 - y / horizon), land })
     const out: Spot[] = [at((stones[0]?.x ?? 270) + 34, -72, true)]
     for (const s of stones) out.push(at(s.x, s.y + 1.5 * s.s))
-    for (let i = 0; i < 6; i += 1) out.push(onRing(RING.first + i * RING.step, hump, horizon))
+    out.push(onLand(ground.door.x, ground.door.z, hump))
     return out
   }
-  /** `a` round the tree: 0 is to its right, and a quarter on is behind it. */
-  function onRing(a: number, hump: { x: number; y: number; s: number }, horizon: number): Spot {
-    const k = 1.25 * hump.s
+  /** `x` metres right of the hump's middle and `z` back from it. */
+  function onLand(x: number, z: number, hump = d.path().hump): Spot {
+    const { horizon } = d.view()
+    const k = UNIT * hump.s
     const metre = personAt(1 - hump.y / horizon)
+    const at = onMound(ground, x, z)
     // They are tipped towards us, so their heads are nearer than their feet: behind the trunk all of them has to be.
-    const back = 8 - 0.62 * metre * Math.sin(a)
-    return { x: hump.x + (RING.x + RING.rx * Math.cos(a)) * k, y: hump.y + (RING.y + RING.ry * Math.sin(a)) * k, z: -800 + (horizon - hump.y) * 0.8 + back, metre, land: true, round: a }
+    const past = z - ground.tree.z
+    const back = 8 - 0.75 * metre * past - 0.42 * metre * smooth(Math.min(1, Math.max(0, past / 0.22)))
+    return { x: hump.x + at.x * k, y: hump.y + at.y * k, z: -800 + (horizon - hump.y) * 0.8 + back, metre, land: true }
   }
+  /** The hump as it is now: it grows with the tree, and with the window. */
+  function survey() {
+    const { stones, hump } = d.path()
+    const k = UNIT * hump.s
+    ground = landOf(k, personAt(1 - hump.y / d.view().horizon), ((stones[stones.length - 1]?.x ?? hump.x) - hump.x) / k)
+  }
+  /** Where one of them is who is not between two places. */
+  const placeOf = (k: Child, all: Spot[]) => (k.at === play!.hump ? onLand(k.x, k.z) : all[k.at])
   /** Metres between two of them, over the water; no stone is further from the next than a child can jump. */
   function far(a: number, b: number) {
     const s = spots()
     const [p, q] = [s[a], s[b]]
     const metre = (p.metre + q.metre) / 2
-    if (p.round !== undefined && q.round !== undefined) return (RING.step * RING.rx * 1.25 * d.path().hump.s) / metre
     return Math.min(1.35, Math.max(0.5, Math.hypot(p.x - q.x, (p.y - q.y) / 0.5) / metre))
   }
 
@@ -294,52 +298,51 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
   }
 
   function drawChild(k: Child, b: Body, all: Spot[], dt: number) {
-    const [from, to] = [all[k.at], all[k.to]]
+    const from = placeOf(k, all)
     if (k.at !== k.to) {
+      const to = all[k.to]
+      b.was = null
       // From a stand it gathers itself, and to a stand it comes down.
       const { u } = k
-      if (from.round !== undefined && to.round !== undefined) {
-        // On the grass they go round the tree, and not from one corner to the next.
-        const flying = k.flying
-        const v = flying && k.through ? u : k.through ? setOff(u) : flying ? 1 - setOff(1 - u) : smooth(u)
-        const turn = round(to.round - from.round)
-        const a = from.round + turn * v
-        const { hump } = d.path()
-        const at = onRing(a, hump, d.view().horizon)
-        // Feet and ground keep step: so many steps to so many metres, whatever the pace.
-        const gone = b.along === null || u < b.along.u || b.along.to !== k.to ? v : v - b.along.v
-        b.along = { u, v, to: k.to }
-        b.gait += (Math.abs(turn * gone) * RING.rx * 1.25 * hump.s) / at.metre / (b.metres * (k.fast ? 0.72 : 0.36))
-        const n = Math.floor(b.gait)
-        if (k.fast) {
-          stride(b.want, b.gait - n, (n % 2) as 0 | 1, 0.8)
-          b.want.up = 0.035 * Math.sin(Math.PI * (b.gait - n))
-        } else amble(b.want, b.gait - n, (n % 2) as 0 | 1)
-        b.want.look = 0
-        // Into the turn, a little.
-        b.want.roll = (k.fast ? 0.1 : 0.03) * Math.sign(turn)
-        towards(b.pose, b.want, 1 - Math.exp(-dt * 20))
-        b.pose.up = b.want.up
-        b.swing += ((k.fast ? 0.4 : 0.1) - b.swing) * Math.min(1, dt * 6)
-        const way = Math.sign(turn)
-        face(b, Math.atan2(-Math.sin(a) * way, -Math.cos(a) * way), dt, 9)
-        put(b, at, 0)
-        return
-      }
-      b.along = null
       const e = k.flying && k.through ? u : k.through ? u ** 1.25 : k.flying ? 1 - (1 - u) ** 1.25 : mix(u, smooth(u), 0.6)
-      const both = from.land && to.land
-      const high = (both ? 0.05 : 0.2 + 0.05 * (k.id % 3)) * 4 * u * (1 - u)
-      const at: Spot = { x: mix(from.x, to.x, e), y: mix(from.y, to.y, e), z: mix(from.z, to.z, e), metre: mix(from.metre, to.metre, e), land: from.land && to.land }
-      stride(b.want, u, (k.steps % 2) as 0 | 1, both ? 0.85 : 1)
-      if (!both) for (const a of b.want.arms) a.z += 0.45 * Math.sin(Math.PI * u)
+      const high = (0.2 + 0.05 * (k.id % 3)) * 4 * u * (1 - u)
+      const at: Spot = { x: mix(from.x, to.x, e), y: mix(from.y, to.y, e), z: mix(from.z, to.z, e), metre: mix(from.metre, to.metre, e), land: false }
+      stride(b.want, u, (k.steps % 2) as 0 | 1, 1)
+      for (const a of b.want.arms) a.z += 0.45 * Math.sin(Math.PI * u)
       b.want.up = high / b.metres
       towards(b.pose, b.want, 1 - Math.exp(-dt * 26))
       b.pose.up = b.want.up
-      b.swing += ((0.35 + 1.2 * (u - 0.5) * (both ? 0.4 : 1)) - b.swing) * Math.min(1, dt * 9)
+      b.swing += ((0.35 + 1.2 * (u - 0.5)) - b.swing) * Math.min(1, dt * 9)
       face(b, heading(from, to), dt)
       put(b, at, 0)
       return
+    }
+    if (k.at === play!.hump) {
+      // Feet and ground keep step: so many steps to so many metres, whatever the pace, and whoever moved them.
+      const gone = b.was ? Math.hypot(k.x - b.was.x, k.z - b.was.z) : 0
+      b.was = { x: k.x, z: k.z }
+      b.going += (gone / Math.max(dt, 1e-3) - b.going) * Math.min(1, dt * 12)
+      const run = k.fast && b.going > 0.95
+      b.gait += gone / (b.metres * (run ? 0.72 : 0.36))
+      if (b.going > 0.12 && k.act !== 'jump') {
+        const n = Math.floor(b.gait)
+        towards(b.want, stand(), 1)
+        if (run) {
+          stride(b.want, b.gait - n, (n % 2) as 0 | 1, 0.8)
+          b.want.up = 0.035 * Math.sin(Math.PI * (b.gait - n))
+        } else amble(b.want, b.gait - n, (n % 2) as 0 | 1)
+        const way = Math.atan2(k.vx, -k.vz)
+        // Into the turn, a little.
+        b.want.roll = Math.max(-0.14, Math.min(0.14, 0.12 * round(way - b.way)))
+        // Moved aside, they go backwards or sideways, and keep looking at whoever it is.
+        if (k.act === 'run') face(b, way, dt, 9)
+        else b.want.arms = [limb(0.15, 0.5, 0.5), limb(0.15, 0.5, 0.5)]
+        towards(b.pose, b.want, 1 - Math.exp(-dt * 18))
+        b.pose.up = b.want.up
+        b.swing += ((run ? 0.4 : 0.1) - b.swing) * Math.min(1, dt * 6)
+        put(b, from, 0)
+        return
+      }
     }
     doing(b.want, k.act, k.t, k.lasts, k.id)
     towards(b.pose, b.want, 1 - Math.exp(-dt * (k.act === 'jump' ? 30 : 11)))
@@ -348,7 +351,7 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
     const way =
       k.act === 'wave' ? 0.25
       : k.act === 'splash' ? (k.id % 2 ? 1.25 : -1.25)
-      : friend && friend !== k && friend.at !== 0 && all[friend.at] !== from ? heading(from, all[friend.at])
+      : friend && friend !== k && friend.at !== 0 ? heading(from, placeOf(friend, all))
       : k.act === 'point' || k.act === 'look' ? 1.9 + 0.3 * (k.id % 3)
       : 0.8 * Math.sin(k.id * 2.4 + Math.floor(k.at) * 1.7)
     face(b, way, dt, 7)
@@ -496,7 +499,8 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
         called = null
         if (left > 45) {
           bodies = day.children.map((p) => body(p))
-          play = new Play(Math.random, day.children.map((p) => ageOf(p, when)), d.path().stones.length, far, there, left)
+          survey()
+          play = new Play({ r: Math.random, ages: day.children.map((p) => ageOf(p, when)), stones: d.path().stones.length, far, land: () => ground, there, lasts: left })
           if (calm) for (const k of play.kids) k.act = k.id % 2 ? 'look' : 'rest'
         }
       }
@@ -504,6 +508,7 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
         // Another size of window has another number of stones.
         if (play.stones !== d.path().stones.length) endPlay()
         else {
+          survey()
           const all = spots()
           if (!calm)
             play.step(dt, (_, at, id) => {
@@ -527,8 +532,8 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
       if (!play) return
       const all = spots()
       for (const k of play.kids) {
-        const s = all[k.at]
-        if (k.at === k.to && k.act !== 'jump' && Math.hypot(s.x - x, (s.y - y) * 2) < 46) Object.assign(k, { act: 'jump', t: 0, lasts: 0.6 })
+        const s = placeOf(k, all)
+        if (k.at === k.to && !k.spot && k.act !== 'jump' && Math.hypot(s.x - x, (s.y - y) * 2) < 46) Object.assign(k, { act: 'jump', t: 0, lasts: 0.6 })
       }
       if (Math.random() < 0.02) play.notice()
     },
@@ -536,9 +541,9 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
       if (!play || calm) return false
       const all = spots()
       for (const k of play.kids) {
-        const s = all[k.at]
+        const s = placeOf(k, all)
         if (Math.abs(x - s.x) > 0.4 * s.metre || y < s.y - 4 || y > s.y + 1.4 * s.metre) continue
-        if (k.at === k.to) Object.assign(k, { act: 'wave', t: 0, lasts: 2.4 })
+        if (k.at === k.to) Object.assign(k, { act: 'wave', t: 0, lasts: 2.4, spot: null })
         return true
       }
       return false
@@ -558,7 +563,7 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
       may,
       outings: outings.map((o) => [+o.from.toFixed(2), +o.to.toFixed(2), been.has(o)]),
       wait: +pairIn.toFixed(0),
-      play: play && { mood: play.mood, kids: play.kids.map((k) => [k.at, k.to, k.act]) },
+      play: play && { mood: play.mood, kids: play.kids.map((k) => [k.at, k.to, k.act, +k.x.toFixed(2), +k.z.toFixed(2)]), bumps: play.bumps, land: ground },
       pair: pair && { at: +pair.at.toFixed(2), way: pair.way, act: TALK[pair.act][0] },
     }),
     dispose() {
