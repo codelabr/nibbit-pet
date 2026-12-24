@@ -842,15 +842,16 @@ fn app_info() -> AppInfo {
 // ── Run ─────────────────────────────────────────────────────────────────────
 
 pub fn run() {
+    // Once, for both: on macOS the macro defines a symbol, and twice is an error.
+    let context = tauri::generate_context!();
     // The pond for trying things out on (`src/pond/show.ts`): one plain window,
     // no frog in the corner, no tray, and nobody's data.
     if cfg!(feature = "show") {
         tauri::Builder::default()
-            .run(tauri::generate_context!())
+            .run(context)
             .expect("error while running the show");
         return;
     }
-    let context = tauri::generate_context!();
     reopen::before_start(&context.config().identifier);
     let shared = Shared::new();
 
