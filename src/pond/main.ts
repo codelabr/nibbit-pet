@@ -10,14 +10,17 @@ import { lotusPaints } from '../pet/lotus'
 import { Wind } from '../pet/wind'
 import { isRtl } from '../shared/i18n'
 import { resolveTheme } from '../shared/prefs'
+import { yearsOld } from './age'
 import { createBackdrop } from './backdrop'
 import { createBank } from './bank'
 import { BANK_KINDS } from './bankArt'
 import { bridge, type HopStatus } from './bridge'
 import { createClumps } from './clumps'
 import { type Clump, clumpsOf, cornerOf, type Frame, monthName, type Pond, shownGuests, type Snapshot } from './data'
+import { playCroak } from '../pet/croak'
 import { createHome } from './home'
-import { CURIOUS_S, Hand } from './hand'
+import { metreAt } from './far'
+import { CURIOUS_S, Hand, SLANT } from './hand'
 import { createGame } from './hopview'
 import { hazeOver } from './depth'
 import { leafFace } from './leafButton'
@@ -44,11 +47,11 @@ import { frosty, hemisphereOf, luminance, mix, raining, seasonOf, weatherOf } fr
  * out of the leaf. What is waiting plays first, one job at a time
  * (`queue.ts`), and then the pond is somebody's to look at: hover for whose
  * clump this is, click the water, poke a guest, look back over the year.
- * Esc, the leaf with the arrows on it, or ten minutes somewhere else close it.
+ * Esc or the leaf with the arrows on it close it, and nothing else does: it is
+ * open for as long as they like.
  */
 
 const HORIZON = 0.66
-const BLUR_CLOSE_MS = 10 * 60 * 1000
 const FRAME_S = 0.14
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector<T>(sel)!
@@ -131,10 +134,23 @@ async function main() {
   // The log goes round the clumps, the frog's leaf and the boats.
   const bank = createBank(paints, calm, drive, () => {
     return [...clumps.spots().map((c) => ({ ...c, r: c.r * 0.9 })), { x: home.pad.x, y: home.pad.surfaceY(), r: 96 }, ...shore.afloat().map((at) => ({ x: at.x, y: at.y, r: 2.6 * at.metre })), ...mouth.floats()]
+  }, ({ x, y, hard, vx, vo }) => {
+    // What it runs into gives a little, and the water shows it.
+    const k = metreAt(1 - y / horizon)
+    backdrop.ripple(x, y, Math.min(0.5, 0.1 + 0.8 * hard))
+    const [sx, sy] = [vx * k * 2.4, vo * k * 2.4 * SLANT]
+    const side = 7 * Math.sign(vx)
+    clumps.drag({ a: { x: x - side, y, t: 0 }, b: { x: x + side, y, t: 0 }, vx: sx, vy: sy, speed: Math.hypot(sx, sy) })
   })
   const life = createLife(paints, bank, calm)
   const size = PET_SIZES[prefs.size] ?? PET_SIZES.normal
-  const home = createHome(colors, paints, size, calm)
+  const home = createHome(colors, paints, size, calm, {
+    ripple: (x, y, s) => backdrop.ripple(x, y, s),
+    plop: (s) => plop(s, sound()),
+    croak: (plan) => {
+      if (sound()) playCroak(plan)
+    },
+  })
   scene.add(backdrop.root, shore.root, home.root)
   clumps.setSeason(seasonOf(clock(), hemi))
   const wind = new Wind({ seed: snap.pond.seed, kind: weather.wind, dir: weather.dir, mode: 'pond', span: [0, 1], reduced: calm })
@@ -210,7 +226,8 @@ async function main() {
     calm,
     bank: () => BANK_KINDS,
     wind: riverWind,
-    breeze: () => wind.at(width / 2, performance.now() / 1000),
+    breeze: () => wind.along(width / 2, performance.now() / 1000),
+    rain: () => (raining(weather, clock()) ? 1 : 0),
     weather: () => ({ night, wet: backdrop.wet }),
     ripple: (x, y, s) => backdrop.ripple(x, y, s),
     plop: (s) => plop(s, sound()),
@@ -240,6 +257,7 @@ async function main() {
   function show(pond: Pond, year: number, opts: { grow?: boolean; move?: boolean } = {}) {
     clumps.set(clumpsOf(pond, corner), year, opts)
     bank.set(pond.born, snap.today, { grow: opts.grow })
+    shore.age(yearsOld(pond.born, snap.today))
     life.set(shownGuests(pond.guests.filter((g) => g.seen || !snap.newGuests.includes(g.id))))
   }
 
@@ -317,6 +335,7 @@ async function main() {
     // Where words stand it lies quiet, and as pale or as dark as it can be there.
     pondEl.style.setProperty('--words-water', mix(colors.near, day ? colors.eye : colors.line, day ? 0.42 : 0.35))
     backdrop.setColors(colors, night)
+    bank.setColors(colors, night)
     shore.setColors(colors, night)
     haze.color.set(colors.far)
     clumps.setMirror(!saving)
@@ -373,6 +392,7 @@ async function main() {
     const move = !p.dragging && frameYear(f) === frameYear(was) + 1
     clumps.set(clumpsOf(f.pond), frameYear(f), { grow: true, move })
     bank.set(f.pond.born, f.at, { grow: true })
+    shore.age(yearsOld(f.pond.born, f.at))
     life.set(shownGuests(f.pond.guests))
     track.style.setProperty('--at', `${(100 * p.i) / Math.max(1, p.frames.length - 1)}%`)
     bar.style.setProperty('--at', `${(100 * p.i) / Math.max(1, p.frames.length - 1)}%`)
@@ -657,7 +677,7 @@ async function main() {
     const c = g || atMouth || atBasket ? null : clumps.hit(at.x, at.y)
     const own = c?.own
     const frog = home.hit(at.x, at.y)
-    pondEl.classList.toggle('is-pointing', !!g || (atMouth && mouth.open))
+    pondEl.classList.toggle('is-pointing', !!g || frog === 'frog' || (atMouth && mouth.open))
     pondEl.classList.toggle('is-grabbing', atBasket)
     const keyNow = g
       ? `g${g.guest.id}`
@@ -735,6 +755,7 @@ async function main() {
       return
     }
     if (playing) return
+    if (home.hit(at.x, at.y) === 'frog' && home.poke()) return
     // A child on the stones waves back.
     if (visitors.tap(at.x, at.y)) return
     clumps.tap(at.x, at.y)
@@ -791,16 +812,9 @@ async function main() {
     }
     void close()
   })
-  let blurTimer = 0
-  window.addEventListener('blur', () => {
-    if (show_) return
-    window.clearTimeout(blurTimer)
-    blurTimer = window.setTimeout(() => void close(), BLUR_CLOSE_MS)
-  })
   document.addEventListener('keyup', (event) => {
     if (game.active && event.key === ' ') game.release()
   })
-  window.addEventListener('focus', () => window.clearTimeout(blurTimer))
   window.addEventListener('resize', resize)
 
   // ── The frame ──

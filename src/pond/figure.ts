@@ -126,11 +126,12 @@ const mix = (a: number, b: number, u: number) => a + (b - a) * u
 const half = (a: number) => 0.5 + 0.5 * Math.sin(a)
 
 /** How somebody is made: where the joints are, heights. */
-function measures(b: Build) {
+export function measures(b: Pick<Build, 'tall' | 'girl'>) {
   const p = Math.min(1, Math.max(0, (b.tall - 1.05) / 0.6))
   const head = mix(0.186, 0.134, p)
   const hip = mix(0.445, 0.49, p)
   return {
+    girl: b.girl,
     p,
     head,
     hip,
@@ -144,7 +145,48 @@ function measures(b: Build) {
     waist: hip + 0.1,
   }
 }
-type Measures = ReturnType<typeof measures>
+export type Measures = ReturnType<typeof measures>
+
+/** How far ahead the thighs are of somebody who sits on the ground with their knees bent so much, their feet on it. */
+export function sits(m: Measures, bend: number): number {
+  const [thigh, shin] = [m.hip - m.knee, m.knee - m.ankle]
+  // Hips a hand's breadth up: `thigh cos x + shin cos(bend - x)` is what there is of leg under them.
+  const [a, b] = [thigh + shin * Math.cos(bend), shin * Math.sin(bend)]
+  return Math.atan2(b, a) + Math.acos(Math.max(-1, Math.min(1, (SEAT - m.ankle) / Math.hypot(a, b))))
+}
+const SEAT = 0.072
+
+/**
+ * Bends an arm until its hand is there: `x` out from the middle of the body to
+ * that arm's side, `y` up from the ground, `z` ahead; heights. All of the rest
+ * of the pose has to be there first. `k`: so much of the way to it.
+ */
+export function reach(p: Pose, m: Measures, side: 0 | 1, x: number, y: number, z: number, k = 1) {
+  const [upper, fore] = [m.shoulder - m.elbow, m.elbow - m.wrist + 0.03]
+  const hips = hipsAt(p, m)
+  // Into the body as it leans: back round the hips, and round the waist.
+  const turn = (py: number, pz: number, a: number): [number, number] => [py * Math.cos(a) + pz * Math.sin(a), pz * Math.cos(a) - py * Math.sin(a)]
+  let [ty, tz] = turn(y - hips, z, p.lean)
+  ;[ty, tz] = turn(ty - (m.waist - m.hip), tz, p.bend)
+  ty -= m.shoulder - m.waist
+  const tx = x - (m.wide - 0.002)
+  const far = Math.min((upper + fore) * 0.995, Math.max(0.05, Math.hypot(tx, ty, tz)))
+  const bend = Math.PI - Math.acos(Math.max(-1, Math.min(1, (upper * upper + fore * fore - far * far) / (2 * upper * fore))))
+  // Along the upper arm, and off it to the front, is so much of the way there; the rest is which way that points.
+  const [down, off] = [upper + fore * Math.cos(bend), fore * Math.sin(bend)]
+  const out = Math.asin(Math.max(-0.9, Math.min(0.9, tx / Math.max(0.03, down))))
+  const arm = p.arms[side]
+  const to = { x: Math.atan2(tz, -ty) - Math.atan2(off, down * Math.cos(out)), z: out, bend }
+  arm.x += (to.x - arm.x) * k
+  arm.z += (to.z - arm.z) * k
+  arm.bend += (to.bend - arm.bend) * k
+}
+
+/** How high the hips are: down until the lower foot is on the ground. */
+export function hipsAt(p: Pose, m: Measures): number {
+  const [thigh, shin] = [m.hip - m.knee, m.knee - m.ankle]
+  return m.ankle + Math.max(...p.legs.map((l) => thigh * Math.cos(l.x) * Math.cos(l.z) + shin * Math.cos(l.bend - l.x) * Math.cos(l.z)))
+}
 
 function makeSkin(b: Build, m: Measures): Skin {
   const s = new Skin()
@@ -412,7 +454,7 @@ export class Figure {
   readonly build: Build
   private readonly turn = new THREE.Group()
   private readonly bones: THREE.Bone[]
-  private readonly m: Measures
+  readonly m: Measures
   private readonly geometry: THREE.BufferGeometry
   private readonly water: THREE.ShaderMaterial
 
@@ -478,11 +520,7 @@ export class Figure {
   pose(p: Pose, way: number, swing = 0) {
     const { m } = this
     const b = this.bones
-    const thigh = m.hip - m.knee
-    const shin = m.knee - m.ankle
-    // Down until the lower foot is on the ground.
-    const reach = Math.max(...p.legs.map((l) => thigh * Math.cos(l.x) * Math.cos(l.z) + shin * Math.cos(l.bend - l.x) * Math.cos(l.z)))
-    b[HIPS].position.y = m.ankle + reach + p.up
+    b[HIPS].position.y = hipsAt(p, m) + p.up
     b[HIPS].rotation.set(p.lean, 0, p.roll)
     b[SPINE].rotation.set(p.bend, p.twist, 0)
     b[HEAD].rotation.set(p.nod, p.look, p.tilt)

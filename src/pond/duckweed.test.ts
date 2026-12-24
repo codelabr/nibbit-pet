@@ -1,7 +1,7 @@
 // node --test src/pond/duckweed.test.ts
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CLOSE_S, FAR, LANE, part, RING, scatter, speck, step } from './duckweed.ts'
+import { CLOSE_S, FAR, keepOff, LANE, part, RING, scatter, speck, step } from './duckweed.ts'
 
 const bed = () => Array.from({ length: 200 }, (_, i) => speck((i % 20) * 6 - 57, Math.floor(i / 20) * 9 - 40))
 const run = (b: ReturnType<typeof bed>, s: number) => {
@@ -44,4 +44,19 @@ test('scrubbing back and forth never throws them out of the patch', () => {
     step(b, 1 / 60)
     assert.ok(b.every((s) => Math.hypot(s.dx, s.dy) <= FAR + 1e-6))
   }
+})
+
+test('a log through it has hardly any of it on top, and it closes behind', () => {
+  const b = bed()
+  let all = 0
+  for (let i = 0; i < 60 * 20; i += 1) {
+    const y = -70 + (140 * i) / (60 * 20)
+    keepOff(b, -30, y, 30, y, 12)
+    step(b, 1 / 60)
+    // A row at a time slips under it.
+    all += b.filter((s) => Math.abs(s.x + s.dx) < 28 && Math.abs(s.y + s.dy - y) < 7).length
+  }
+  assert.ok(all / (60 * 20) < 1.5, `${all / (60 * 20)} on it`)
+  run(b, CLOSE_S + 8)
+  assert.ok(b.every((s) => s.dx === 0 && s.dy === 0))
 })

@@ -221,6 +221,8 @@ const BOUGHS: Curve[] = [
 export const crownTop = (x: number) => -106 + 38 * (Math.abs(x) / 56) ** 2
 /** How big the rounds of leaf are there, and so where the crown ends and the strands come out of it. */
 const crownBig = (x: number) => 14 - 3.5 * (Math.abs(x) / 50)
+/** How far to either side the crown goes at a stage, 0 to 6: a young willow is a slim one. */
+export const crownWide = (stage: number) => [34, 40, 45, 49, 52, 54, 56][Math.min(6, stage)]
 export const crownFoot = (x: number) => crownTop(x) + 1.6 * crownBig(x)
 
 /** The tree without its strands, which move by themselves (`pond/curtain.ts`). */
@@ -228,22 +230,28 @@ function willow(c: Ctx, stage: number) {
   const { w, h } = WILLOW_MOUND
   const foot = (x: number) => moundTop(x, w, h) + 2
   mound(c, w, h)
+  const wide = crownWide(stage)
+  // The wood of it gets thick, and its boughs go where the leaves are.
+  const thick = 0.6 + 0.09 * stage
   if (stage >= 1) bush(c, 24, foot(24), 9, 3)
   // Roots, into the grass; the shade of the crown on it.
-  fill(c, oval(6, -9, 34, 4.5), tone(0.03, 0.32))
+  fill(c, oval(6, -9, 0.62 * wide, 4.5), tone(0.03, 0.2 + 0.03 * stage))
   const r = rand(4211)
-  for (const [x, y] of [[-19, -9], [5, -8], [-9, -7]]) limb(c, r, (t) => along([[-7, -22], [-8, -14], [(x - 7) / 2, y - 2], [x, y]], t), 6, 1.4, 0.3, 10)
-  for (const b of BOUGHS) limb(c, r, (t) => along(b, t), 5.4, 1.8, 0.3)
-  limb(c, r, (t) => along(TRUNK, t), 14, 6.5, 0.4, 40)
+  for (const [x, y] of [[-19, -9], [5, -8], [-9, -7]]) limb(c, r, (t) => along([[-7, -22], [-8, -14], [(x - 7) / 2, y - 2], [x, y]], t), 6 * thick, 1.4, 0.3, 10)
+  for (const b of BOUGHS) limb(c, r, (t) => along(b.map(([x, y]) => [x * (wide / 52), y]) as Curve, t), 5.4 * thick, 1.8, 0.3)
+  limb(c, r, (t) => along(TRUNK, t), 14 * thick, 6.5 * thick, 0.4, 40)
   // The crown: boughs of small hanging leaves, open enough to see it is not one lump.
   const heaps: [number, number, number, number][] = []
   for (let i = 0; i < 15; i += 1) {
     const x = -52.5 + 7.5 * i + jig(r, 1.5)
     const big = crownBig(x) + jig(r, 1.8)
-    heaps.push([x, crownTop(x) + big * 0.85, big * 0.8, big * 0.8])
+    if (Math.abs(x) < wide) heaps.push([x, crownTop(x) + big * 0.85, big * 0.8, big * 0.8])
   }
-  for (const [x, up] of [[-38, 13], [-26, 15], [-6, 18], [18, 16], [34, 14], [44, 11]]) heaps.push([x, crownTop(x) + up, 10, 8])
-  foliage(c, r, heaps, 3.2, 2.6, 0.8)
+  for (const [x, up] of [[-38, 13], [-26, 15], [-6, 18], [18, 16], [34, 14], [44, 11]]) if (Math.abs(x) < wide) heaps.push([x, crownTop(x) + up, 10, 8])
+  // Year by year it closes: boughs under the first ones, until there is hardly sky in it.
+  const later = [[-17, 23], [9, 24], [27, 21], [-34, 20], [0, 29], [-46, 15], [38, 20], [-24, 30], [18, 31], [49, 14], [-10, 35], [31, 28]]
+  for (const [x, up] of later.slice(0, 2 * stage)) heaps.push([x, crownTop(x) + up, 10.5, 8])
+  foliage(c, r, heaps, 3.2, 1.9 + 0.22 * stage, 0.8)
   bush(c, -40, foot(-40) + 1, 11, 1)
   tuft(c, -13, foot(-13) + 4, 13, 2)
   tuft(c, -4, foot(-4) + 5, 10, 7)
@@ -544,7 +552,7 @@ function cattail(c: Ctx, stage: number) {
 }
 
 export const LAND = {
-  willow: { box: [-68, -110, 68, 12], variants: 3, paint: (c, _, v) => willow(c, v) },
+  willow: { box: [-68, -110, 68, 12], variants: 7, paint: (c, _, v) => willow(c, v) },
   strand: { box: [-8, -STRAND, 8, 1], variants: 4, paint: (c, r) => strand(c, r) },
   sedge: { box: [-16, -27, 16, 4], variants: 6, paint: (c, _, v) => sedge(c, v) },
   fern: { box: [-62, -86, 64, 10], variants: 3, paint: (c, _, v) => fern(c, v) },

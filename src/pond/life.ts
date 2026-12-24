@@ -9,6 +9,7 @@ import type { Guest } from './data'
 import { livesAt, sizeAt } from './depth'
 import { Patience, type Stroke, whoComes } from './hand'
 import { Kingfisher, type Perch } from './kingfisher'
+import { clearOf, steer } from './steer'
 import { Turtles } from './turtles'
 import { dice } from './weather'
 
@@ -47,6 +48,8 @@ const WAY: Record<GuestKind, Way> = {
 const SCALE = 1.25
 /** How long a kingfisher is off its perch for a dive, seconds. */
 const DIVE_S = 1.2
+/** What swims lies under what floats: this much further back than where it is, px of the scene near by, which is more than half a leaf. */
+const UNDER = 62
 
 interface Spot {
   x: number
@@ -190,6 +193,12 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
   const over = (x: number, d: number, up: number): Spot => ({ x, y: horizon * (1 - d) + up * sizeAt(d), d })
   const downAt = (y: number) => Math.min(1, Math.max(0, 1 - y / Math.max(1, horizon)))
 
+  /** What is on the water, for whoever swims to go round: leaves, stones, clumps, the log. */
+  const afloat = () => {
+    const log = bank.drifting()
+    return log ? [...bank.round(), log] : bank.round()
+  }
+
   function newGoal(l: Live) {
     const r = l.rand
     const way = WAY[l.guest.kind]
@@ -198,9 +207,16 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
       l.goal = over(Math.min(width - 30, Math.max(30, l.home.x + (r() - 0.5) * 360)), d, 30 + 130 * r())
       l.wait = l.guest.kind === 'dragonfly' ? 0.6 + 1.6 * r() : 0.2 + 0.6 * r()
     } else if (way === 'water') {
-      l.goal = {
-        x: Math.min(width - 40, Math.max(40, l.x + (r() - 0.5) * 300)),
-        y: Math.max(horizon * 0.05, Math.min(horizon * 0.62, l.y + (r() - 0.5) * 60)),
+      // Open water, as near as it finds any: it comes up there, and nothing comes up through a leaf.
+      const about = afloat()
+      let most = -Infinity
+      for (let i = 0; i < 8 && most < 24; i += 1) {
+        const at = {
+          x: Math.min(width - 40, Math.max(40, l.x + (r() - 0.5) * (300 + 40 * i))),
+          y: Math.max(horizon * 0.05, Math.min(horizon * 0.62, l.y + (r() - 0.5) * (60 + 14 * i))),
+        }
+        const clear = clearOf(at.x, at.y, about)
+        if (clear > most) [l.goal, most] = [at, clear]
       }
       l.wait = 1 + 3 * r()
     } else if (l.guest.kind === 'snail') {
@@ -464,6 +480,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         turtles.step(calm ? 0 : dt, seat, width, horizon, bank.round())
         bank.bear(turtles.weight)
       }
+      const about = afloat()
       for (const l of live.values()) {
         l.t += dt
         // Where the log goes, whoever is on it goes.
@@ -523,13 +540,22 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
             const want = way === 'water' ? Math.min(1, dist / (30 * l.depthScale) + 0.15) : 1
             l.way = way === 'water' ? l.way + (want - l.way) * Math.min(1, dt * 2.4) : 1
             const stepLen = Math.min(dist, speed * dt * l.way * (l.guest.kind === 'dragonfly' ? Math.min(1, dist / 40 + 0.15) : 1))
-            l.x += (dx / dist) * stepLen
-            l.y += (dy / dist) * stepLen
+            let [gx, gy] = [dx / dist, dy / dist]
+            if (way === 'water' && !visiting) {
+              // Round the leaves and the stones; and if what it was after is under one by now, it is after something else.
+              ;[gx, gy] = steer(l.x, l.y, gx, gy, 16 * l.depthScale, about, 26 * l.depthScale)
+              const k = Math.max(1, Math.hypot(gx, gy))
+              ;[gx, gy] = [gx / k, gy / k]
+              if (dist < 60 * l.depthScale && clearOf(l.goal.x, l.goal.y, about) < 0) newGoal(l)
+              else if (Math.hypot(gx, gy) < 0.15) newGoal(l)
+            }
+            l.x += gx * stepLen
+            l.y += gy * stepLen
             if (l.goal.d !== undefined) l.d += ((l.goal.d - l.d) * stepLen) / dist
             // By how fast it is really going: round a hand its goal is only ever a step ahead of it.
             const across = visiting ? (Math.abs(dx) * stepLen) / dist / Math.max(dt, 1e-3) : Math.abs(dx) * 30
-            if (across > 15) l.face = dx > 0 ? 1 : -1
-            if (way === 'water') l.pitch += (Math.max(-0.3, Math.min(0.3, 0.6 * Math.atan2(dy, Math.abs(dx)))) - l.pitch) * Math.min(1, dt * 4)
+            if (across > 15) l.face = (way === 'water' && Math.abs(gx) > 0.2 ? gx : dx) > 0 ? 1 : -1
+            if (way === 'water') l.pitch += (Math.max(-0.3, Math.min(0.3, 0.6 * Math.atan2(gy, Math.abs(gx)))) - l.pitch) * Math.min(1, dt * 4)
             moving = true
           } else if (visiting) {
             l.way = 0
@@ -567,7 +593,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         // Off its perch, down to the water beside it, and back.
         const down = l.guest.kind === 'kingfisher' && l.away > 0 ? Math.sin((Math.PI * l.away) / DIVE_S) ** 1.4 : 0
         const under = down * Math.max(0, l.y - horizon * (1 - l.d) - 14 * s)
-        l.root.position.set(l.x + 26 * l.face * s * down, l.y - under + bob + (1 - a) * (fly ? horizon * 1.5 : 0), -800 + horizon * l.d * 0.8 + 6)
+        l.root.position.set(l.x + 26 * l.face * s * down, l.y - under + bob + (1 - a) * (fly ? horizon * 1.5 : 0), -800 + horizon * l.d * 0.8 + (way === 'water' ? -UNDER * s : 6))
         // Coming round it is narrow for a moment, never a line.
         const side = l.turn < 0 ? -1 : 1
         l.root.scale.set(s * side * Math.max(0.2, Math.abs(l.turn)) * FACING[l.guest.kind], s, 1)

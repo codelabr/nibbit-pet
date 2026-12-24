@@ -139,10 +139,14 @@ function pebbles(c: Ctx, stage: number) {
 
 /** How many different stepping stones there are; each three times over, with none, some and much of the years on it. */
 export const SLAB_SHAPES = 4
+/** How big the `i`th of them is: half across, half deep, and how far its foot is under its top; units. */
+export function slabSize(i: number, r = rand(140 + (i % SLAB_SHAPES))) {
+  const [rx, ry] = [16 + 2 * r(), 6 + 0.8 * r()]
+  return { rx, ry, deep: ry * 0.62 }
+}
 function slab(c: Ctx, v: number) {
   const r = rand(140 + Math.floor(v / 3))
-  const [rx, ry] = [16 + 2 * r(), 6 + 0.8 * r()]
-  const deep = ry * 0.62
+  const { rx, ry, deep } = slabSize(0, r)
   for (let k = 4; k > 0; k -= 1) fill(c, oval(0.6, deep + 0.5, rx + 0.4 + k * 0.5, ry + k * 0.35), tone(0.04, 0.13))
   const top = rim(r, rx, ry, 0.05, undefined, 0, 48)
   // Its side, wet and dark, then the top of it, dry.

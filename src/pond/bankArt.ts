@@ -96,9 +96,9 @@ export const drawStep = (i: number, stage = 0): Standing => ({
   foot: null,
 })
 
-/** One thing on the bank at a stage, 0 to 2. */
+/** One thing on the bank at a stage, 0 to 2, and for the willow on to 6. */
 export function drawBank(kind: BankKind, stage = 0): Standing {
-  const level = Math.max(0, Math.min(2, stage))
+  const level = Math.max(0, Math.min(kind === 'willow' ? 6 : 2, stage))
   if (kind === 'steppingStones') return drawStep(0, stage)
   if (kind === 'duckweed')
     return { pictures: duckweedAt(level).map(({ x, y, size }, i) => ({ name: 'weed', variant: i * 5, x, y, scale: size })), sway: null, foot: null }

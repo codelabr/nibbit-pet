@@ -2,17 +2,21 @@ import * as THREE from 'three'
 import { inks, setInks } from '../pet/paint/light'
 import type { PetColors } from '../pet/model'
 import { sizeAt } from './depth'
-import { Figure, flesh, limb, type Pose, stand, towards } from './figure'
+import { GROUND_PX } from '../pet/geometry'
+import { amble, doing, sitting, stride } from './acts'
+import { Figure, flesh, limb, type Pose, reach, stand, towards } from './figure'
 import { ageOf, type Couple, dayOf, type Day, GROWN, type Outing, outingsOf, type Person, tall } from './lives'
 import { landOf, onMound } from './mound'
-import { type Child, type Land, Play } from './play'
+import { OUTLOOK, Pair } from './pair'
+import { type Child, Play } from './play'
 import type { Cast } from './show'
+import type { Land } from './walk'
 
 /**
  * Who comes down to the stepping stones (UX "Người bên ao"): by day the
  * children, once or twice, for a quarter of an hour or so; and years
- * later, in the evening, two of them who are grown, to stand out there and
- * talk. Who they are and how old is `lives.ts`, how they play is `play.ts`, how
+ * later, in the evening, two of them who are grown, to stand and sit under the
+ * willow and talk (`pair.ts`). Who they are and how old is `lives.ts`, how they play is `play.ts`, how
  * they are made is `figure.ts`; here they are put on the pond and moved.
  */
 
@@ -78,11 +82,13 @@ interface Body {
   way: number
   /** How the hair hangs behind them as they go. */
   swing: number
+  /** On the way from the one pose to the other. */
+  mid: Pose
+  run: Pose
   /** Steps taken on the grass, and the part of one they are in. */
   gait: number
-  /** Where they were on it a frame ago, metres, and how fast that makes them. */
+  /** Where they were on it a frame ago, metres. */
   was: { x: number; z: number } | null
-  going: number
   metres: number
   shade: THREE.Mesh
 }
@@ -91,107 +97,6 @@ const smooth = (u: number) => u * u * (3 - 2 * u)
 const mix = (a: number, b: number, u: number) => a + (b - a) * u
 /** The shorter way round from one heading to another. */
 const round = (a: number) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2))
-
-/** One stride, from one foot down to the other: `lead` is the leg that goes ahead, `k` how much of a run it is. */
-export function stride(p: Pose, u: number, lead: 0 | 1, k: number) {
-  const other = lead ? 0 : 1
-  const sine = Math.sin(Math.PI * u)
-  p.legs[lead] = limb(mix(-0.55, 0.14, smooth(u)) * k + 0.95 * k * sine, 0.02, (0.15 + 1.25 * Math.sin(Math.PI * Math.min(1, u * 1.15)) * (1 - 0.35 * u)) * k)
-  p.legs[other] = limb(mix(0.14, -0.55, smooth(u)) * k - 0.12 * k * sine, 0.02, (0.12 + 0.75 * u * u) * k)
-  const swing = Math.cos(Math.PI * u)
-  p.arms[lead] = limb(0.75 * k * swing, 0.18, 0.3 + 1.05 * k)
-  p.arms[other] = limb(-0.75 * k * swing, 0.18, 0.3 + 1.05 * k)
-  p.lean = 0.17 * k
-  p.twist = (lead ? -1 : 1) * 0.2 * k * -swing
-}
-
-/** One step at a walk: a foot is always down, and passes under them as fast as they go. */
-export function amble(p: Pose, u: number, lead: 0 | 1) {
-  const other = lead ? 0 : 1
-  const wide = 0.36
-  const over = Math.sin(Math.PI * u)
-  p.legs[lead] = limb(mix(-wide, wide, smooth(u)), 0.03, 0.12 + 0.72 * Math.sin(Math.PI * Math.min(1, u * 1.2)) * (1 - 0.3 * u))
-  p.legs[other] = limb(mix(wide, -wide, u), 0.03, 0.1 + 0.16 * u * u)
-  const swing = Math.cos(Math.PI * u)
-  p.arms[lead] = limb(0.38 * swing, 0.12, 0.28)
-  p.arms[other] = limb(-0.38 * swing, 0.12, 0.28)
-  p.lean = 0.03
-  p.twist = (lead ? -1 : 1) * 0.07 * -swing
-  p.up = 0.008 * over
-}
-
-/** What they do where they stand, `t` seconds into it. */
-export function doing(p: Pose, act: string, t: number, lasts: number, id: number) {
-  const fresh = stand()
-  towards(p, fresh, 1)
-  const s = (hz: number, by = 0) => Math.sin(t * Math.PI * 2 * hz + by)
-  p.bend = 0.02 * s(0.3, id)
-  p.look = 0.35 * s(0.13, id * 2)
-  p.roll = 0.03 * s(0.17, id)
-  switch (act) {
-    case 'splash': {
-      const down = Math.min(1, t / 0.35) * Math.min(1, Math.max(0, (lasts - t) / 0.3))
-      const e = smooth(Math.max(0, down))
-      p.legs = [limb(2.05 * e, 0.2, 2.45 * e), limb(1.9 * e, 0.2, 2.4 * e)]
-      p.bend = 0.62 * e
-      p.nod = 0.1 * e
-      p.look = 0.15 * s(0.5)
-      p.arms = [limb(0.9 * e, 0.15, 0.9 * e), limb((0.95 + 0.5 * s(1 / 0.62)) * e, 0.12, 0.25)]
-      break
-    }
-    case 'wave':
-      p.arms[1] = limb(0.1, 2.55, 0.35 + 0.4 * s(1.9))
-      p.tilt = 0.12
-      p.up = 0.012 * Math.abs(s(1))
-      break
-    case 'balance': {
-      const w = s(0.62, id)
-      p.roll = 0.15 * w
-      p.arms = [limb(0.1, 1.35 + 0.4 * w, 0.12), limb(0.1, 1.35 - 0.4 * w, 0.12)]
-      p.legs[id % 2] = limb(0.55, 0.12, 0.95)
-      p.tilt = -0.12 * w
-      p.look = 0
-      break
-    }
-    case 'jump': {
-      const u = (t % 0.56) / 0.56
-      const done = t > Math.floor(lasts / 0.56) * 0.56
-      const air = done ? 0 : Math.max(0, Math.sin(Math.PI * Math.min(1, Math.max(0, (u - 0.18) / 0.7))))
-      p.up = 0.2 * air
-      const fold = done ? 0 : 0.55 * (1 - air)
-      p.legs = [limb(fold, 0.06 + 0.1 * air, fold * 1.9), limb(fold, 0.06 + 0.1 * air, fold * 1.9)]
-      p.arms = [limb(0.2, 1.1 + 1.35 * air, 0.3), limb(0.2, 1.1 + 1.35 * air, 0.3)]
-      p.nod = -0.15 * air
-      p.look = 0
-      break
-    }
-    case 'laugh':
-      p.bend = 0.3 + 0.07 * s(0.9)
-      p.nod = -0.22 + 0.06 * s(1.7)
-      p.arms = [limb(0.62, 0.12, 1.75), limb(0.55, 0.14, 1.85)]
-      p.legs = [limb(0.18, 0.05, 0.35), limb(0.18, 0.05, 0.35)]
-      p.look = 0.1 * s(0.6)
-      break
-    case 'point':
-      p.arms[1] = limb(1.5, 0.1, 0.06)
-      p.look = -0.12
-      p.bend = 0.05
-      p.up = 0.01 * Math.max(0, s(1.4))
-      break
-    case 'look':
-      p.arms = [limb(-0.25, 0.55, 1.15), limb(-0.25, 0.55, 1.15)]
-      p.look = 0.65 * s(0.16, id)
-      break
-    case 'rest':
-      // Down on the heels, arms round the knees.
-      p.legs = [limb(2.1, 0.1, 2.42), limb(2.1, 0.1, 2.42)]
-      p.bend = 0.42
-      p.nod = -0.2 + 0.1 * s(0.12)
-      p.arms = [limb(1.15, 0.02, 0.75), limb(1.15, 0.02, 0.75)]
-      p.look = 0.5 * s(0.1, id)
-      break
-  }
-}
 
 export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps): Visitors {
   const root = new THREE.Group()
@@ -221,7 +126,7 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
   /** Told to come now, whatever the hour: running, or there already. */
   let called: 'come' | 'there' | null = null
 
-  let pair: { bodies: [Body, Body]; at: number; way: 1 | -1 | 0; t: number; left: number; act: number; next: number } | null = null
+  let pair: { it: Pair; bodies: [Body, Body] } | null = null
   let pairIn = Math.random() < 0.65 ? 0 : between(8, 40)
   let firstPair = true
 
@@ -232,7 +137,7 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
     figure.tip(PITCH)
     const shade = new THREE.Mesh(disc, dark)
     root.add(figure.root, figure.below, shade)
-    return { figure, pose: stand(), want: stand(), way: 0, swing: 0, gait: 0, was: null, going: 0, metres, shade }
+    return { figure, pose: stand(), want: stand(), mid: stand(), run: stand(), way: 0, swing: 0, gait: 0, was: null, metres, shade }
   }
   function drop(b: Body) {
     b.figure.dispose()
@@ -245,7 +150,8 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
     const { horizon } = d.view()
     const z = (y: number) => -800 + (horizon - y) * 0.8
     const at = (x: number, y: number, land = false, dz = 12): Spot => ({ x, y, z: z(y) + dz, metre: personAt(1 - y / horizon), land })
-    const out: Spot[] = [at((stones[0]?.x ?? 270) + 34, -72, true)]
+    // Home is this side of the pond, below the edge of the screen, and all of anybody there is below it.
+    const out: Spot[] = [at((stones[0]?.x ?? 270) + 76, -GROUND_PX - 1.9 * PERSON, true)]
     for (const s of stones) out.push(at(s.x, s.y + 1.5 * s.s))
     out.push(onLand(ground.door.x, ground.door.z, hump))
     return out
@@ -274,10 +180,11 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
     const s = spots()
     const [p, q] = [s[a], s[b]]
     const metre = (p.metre + q.metre) / 2
-    return Math.min(1.35, Math.max(0.5, Math.hypot(p.x - q.x, (p.y - q.y) / 0.5) / metre))
+    const long = Math.hypot(p.x - q.x, (p.y - q.y) / 0.5) / metre
+    return a === 0 || b === 0 ? long : Math.min(1.35, Math.max(0.5, long))
   }
 
-  function put(b: Body, at: Spot, up: number) {
+  function put(b: Body, at: Spot, up = 0) {
     const { figure } = b
     figure.root.position.set(at.x, at.y + up * at.metre, at.z)
     figure.root.scale.setScalar(at.metre * b.metres)
@@ -289,6 +196,12 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
     b.shade.scale.set(wide, wide * 0.36, 1)
     figure.pose(b.pose, b.way, b.swing)
   }
+  /** Towards the pose that is wanted: slow at first, and slow at last. */
+  function settle(b: Body, dt: number, quick: number) {
+    const k = 1 - Math.exp(-dt * quick * 1.7)
+    towards(b.mid, b.want, k)
+    towards(b.pose, b.mid, k)
+  }
   function face(b: Body, way: number, dt: number, quick = 11) {
     b.way += round(way - b.way) * (1 - Math.exp(-dt * quick))
   }
@@ -297,65 +210,78 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
     return Math.atan2(b.x - a.x, (a.y - b.y) / 0.55)
   }
 
-  function drawChild(k: Child, b: Body, all: Spot[], dt: number) {
-    const from = placeOf(k, all)
-    if (k.at !== k.to) {
-      const to = all[k.to]
-      b.was = null
-      // From a stand it gathers itself, and to a stand it comes down.
-      const { u } = k
-      const e = k.flying && k.through ? u : k.through ? u ** 1.25 : k.flying ? 1 - (1 - u) ** 1.25 : mix(u, smooth(u), 0.6)
-      const high = (0.2 + 0.05 * (k.id % 3)) * 4 * u * (1 - u)
-      const at: Spot = { x: mix(from.x, to.x, e), y: mix(from.y, to.y, e), z: mix(from.z, to.z, e), metre: mix(from.metre, to.metre, e), land: false }
-      stride(b.want, u, (k.steps % 2) as 0 | 1, 1)
-      for (const a of b.want.arms) a.z += 0.45 * Math.sin(Math.PI * u)
-      b.want.up = high / b.metres
-      towards(b.pose, b.want, 1 - Math.exp(-dt * 26))
-      b.pose.up = b.want.up
-      b.swing += ((0.35 + 1.2 * (u - 0.5)) - b.swing) * Math.min(1, dt * 9)
-      face(b, heading(from, to), dt)
-      put(b, at, 0)
+  /** From one stone to the next; or, up from below the edge of the screen and down there again, on foot. */
+  function overStones(b: Body, k: { at: number; to: number; u: number; steps: number; flying?: boolean; through?: boolean; id?: number }, from: Spot, to: Spot, dt: number, much: number) {
+    const { u } = k
+    b.was = null
+    face(b, heading(from, to), dt, much < 0.8 ? 6 : 11)
+    if (k.at === 0 || k.to === 0) {
+      const steps = (Math.hypot(to.x - from.x, (to.y - from.y) / 0.5) / ((from.metre + to.metre) / 2) / b.metres / 0.62) * u
+      stride(b.want, steps % 1, (Math.floor(steps) % 2) as 0 | 1, much * 0.62)
+      b.want.up = 0.022 * Math.sin(Math.PI * (steps % 1))
+      settle(b, dt, 26)
+      b.swing += (0.25 - b.swing) * Math.min(1, dt * 6)
+      put(b, { x: mix(from.x, to.x, u), y: mix(from.y, to.y, u), z: mix(from.z, to.z, u) + 4, metre: mix(from.metre, to.metre, u), land: true })
       return
     }
-    if (k.at === play!.hump) {
-      // Feet and ground keep step: so many steps to so many metres, whatever the pace, and whoever moved them.
-      const gone = b.was ? Math.hypot(k.x - b.was.x, k.z - b.was.z) : 0
-      b.was = { x: k.x, z: k.z }
-      b.going += (gone / Math.max(dt, 1e-3) - b.going) * Math.min(1, dt * 12)
-      const run = k.fast && b.going > 0.95
-      b.gait += gone / (b.metres * (run ? 0.72 : 0.36))
-      if (b.going > 0.12 && k.act !== 'jump') {
-        const n = Math.floor(b.gait)
-        towards(b.want, stand(), 1)
-        if (run) {
-          stride(b.want, b.gait - n, (n % 2) as 0 | 1, 0.8)
-          b.want.up = 0.035 * Math.sin(Math.PI * (b.gait - n))
-        } else amble(b.want, b.gait - n, (n % 2) as 0 | 1)
-        const way = Math.atan2(k.vx, -k.vz)
-        // Into the turn, a little.
-        b.want.roll = Math.max(-0.14, Math.min(0.14, 0.12 * round(way - b.way)))
-        // Moved aside, they go backwards or sideways, and keep looking at whoever it is.
-        if (k.act === 'run') face(b, way, dt, 9)
-        else b.want.arms = [limb(0.15, 0.5, 0.5), limb(0.15, 0.5, 0.5)]
-        towards(b.pose, b.want, 1 - Math.exp(-dt * 18))
-        b.pose.up = b.want.up
-        b.swing += ((run ? 0.4 : 0.1) - b.swing) * Math.min(1, dt * 6)
-        put(b, from, 0)
-        return
-      }
+    // From a stand it gathers itself, and to a stand it comes down.
+    const e = k.flying && k.through ? u : k.through ? u ** 1.25 : k.flying ? 1 - (1 - u) ** 1.25 : mix(u, smooth(u), 0.6)
+    const high = (much < 0.8 ? 0.07 : 0.2 + 0.05 * ((k.id ?? 0) % 3)) * 4 * u * (1 - u)
+    stride(b.want, u, (k.steps % 2) as 0 | 1, much)
+    if (much > 0.8) for (const a of b.want.arms) a.z += 0.3 * Math.sin(Math.PI * u)
+    b.want.up = high / b.metres
+    settle(b, dt, much < 0.8 ? 14 : 24)
+    b.pose.up = b.mid.up = b.want.up
+    b.swing += (0.35 + 1.2 * (u - 0.5) - b.swing) * Math.min(1, dt * 9)
+    put(b, { x: mix(from.x, to.x, e), y: mix(from.y, to.y, e), z: mix(from.z, to.z, e), metre: mix(from.metre, to.metre, e), land: false })
+  }
+
+  /** On the grass, on the way they are going: feet and ground keep step, so many steps to so many metres. */
+  function onFoot(b: Body, k: { x: number; z: number; v: number; dx: number; dz: number }, at: Spot, dt: number, run: boolean) {
+    const gone = b.was ? Math.hypot(k.x - b.was.x, k.z - b.was.z) : 0
+    b.was = { x: k.x, z: k.z }
+    // A run is a walk until it is fast enough for one.
+    const fast = run ? smooth(Math.min(1, Math.max(0, (k.v - 0.7) / 0.35))) : 0
+    b.gait += gone / (b.metres * mix(0.36, 0.7, fast))
+    const n = Math.floor(b.gait)
+    const u = b.gait - n
+    towards(b.want, stand(), 1)
+    amble(b.want, u, (n % 2) as 0 | 1, Math.min(1, k.v / 0.5))
+    if (fast > 0) {
+      stride(b.run, u, (n % 2) as 0 | 1, 0.75)
+      b.run.up = 0.035 * Math.sin(Math.PI * u)
+      towards(b.want, b.run, fast)
     }
-    doing(b.want, k.act, k.t, k.lasts, k.id)
-    towards(b.pose, b.want, 1 - Math.exp(-dt * (k.act === 'jump' ? 30 : 11)))
+    const way = Math.atan2(k.dx, -k.dz)
+    // Into the turn, a little.
+    b.want.roll = Math.max(-0.1, Math.min(0.1, 0.1 * round(way - b.way))) * Math.min(1, k.v)
+    face(b, way, dt, 7)
+    settle(b, dt, 16)
+    b.swing += (0.1 + 0.3 * fast - b.swing) * Math.min(1, dt * 6)
+    put(b, at)
+  }
+
+  function drawChild(k: Child, b: Body, all: Spot[], dt: number) {
+    const from = placeOf(k, all)
+    if (k.at !== k.to) return overStones(b, k, from, all[k.to], dt, 1)
+    if (k.path) return onFoot(b, k, from, dt, k.fast)
+    b.was = null
+    doing(b.want, b.figure.m, k.act, k.t, k.lasts, k.id)
+    settle(b, dt, calm ? 1e3 : k.act === 'jump' ? 26 : 8)
+    if (k.act === 'jump') b.pose.up = b.mid.up = b.want.up
     b.swing += (0 - b.swing) * Math.min(1, dt * 5)
     const friend = play!.kids[k.eye]
     const way =
       k.act === 'wave' ? 0.25
+      // Their legs are out before them, and nobody else is: they sit looking out at the water.
+      : k.act === 'rest' ? 0.55 * Math.sin(k.id * 2.4 + 1)
       : k.act === 'splash' ? (k.id % 2 ? 1.25 : -1.25)
       : friend && friend !== k && friend.at !== 0 ? heading(from, placeOf(friend, all))
       : k.act === 'point' || k.act === 'look' ? 1.9 + 0.3 * (k.id % 3)
       : 0.8 * Math.sin(k.id * 2.4 + Math.floor(k.at) * 1.7)
-    face(b, way, dt, 7)
-    put(b, from, 0)
+    // Whoever sits has sat down some way, and only turns their head.
+    if (!(k.act === 'rest' || k.act === 'poke') || k.t < 0.35) face(b, way, dt, 4.5)
+    put(b, from)
   }
 
   function endPlay() {
@@ -366,14 +292,10 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
 
   // ── Two of them, in the evening ──
 
-  /** A long word, a look at the water, her head on his shoulder: seconds each. */
-  const TALK = [['out', 14], ['turn', 11], ['lean', 18], ['point', 5], ['turn', 8], ['out', 10], ['lean', 14]] as const
-  const place = () => Math.max(2, Math.round((d.path().stones.length - 1) * 0.5))
-
   function startPair(c: Couple, there: boolean) {
-    const m = place()
-    pair = { bodies: [body(c.who[0], pairWhen), body(c.who[1], pairWhen)], at: there ? m + 2 : 0, way: there ? 0 : 1, t: 0, left: between(200, 420), act: 0, next: 6 }
-    for (const b of pair.bodies) b.way = 2
+    survey()
+    pair = { it: new Pair({ r: Math.random, stones: d.path().stones.length, far, land: () => ground, there }), bodies: [body(c.who[0], pairWhen), body(c.who[1], pairWhen)] }
+    for (const b of pair.bodies) b.way = there ? OUTLOOK : Math.PI
   }
   function endPair() {
     if (pair) for (const b of pair.bodies) drop(b)
@@ -381,76 +303,87 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
   }
   function stepPair(dt: number, t: number) {
     if (!pair) return
-    const p = pair
-    const all = spots()
-    const m = place()
-    p.t += dt
-    if (p.way) {
-      // A step at a time, each stone looked at first; the one behind has a hand to hold on to.
-      p.at += p.way * dt * 1.15
-      if (p.way > 0 && p.at >= m + 2) [p.way, p.at, p.t] = [0, m + 2, 0]
-      else if (p.way < 0 && p.at <= 0) {
-        endPair()
-        pairIn = between(500, 1200)
-        return
-      }
-    } else {
-      p.left -= dt
-      p.next -= dt
-      if (p.next <= 0) {
-        p.act = (p.act + 1) % TALK.length
-        p.next = TALK[p.act][1] * between(0.8, 1.3)
-      }
-      if (p.left <= 0 || !may.evening) p.way = -1
+    const { it, bodies } = pair
+    if (it.stones !== d.path().stones.length) return endPair()
+    if (it.mood === 'stay' && !may.evening) it.leave()
+    if (!calm) it.step(dt)
+    if (it.mood === 'gone') {
+      endPair()
+      pairIn = between(500, 1200)
+      return
     }
-    const act = TALK[p.act][0]
-    // They come to stand together on the one stone, a little to each side of its middle.
-    const facing = 2.62
-    p.bodies.forEach((b, i) => {
-      const boy = i === 1
-      const mine = Math.min(m, Math.max(0, p.at - (boy ? 0 : 1.15)))
-      const n = Math.floor(mine)
-      const u = mine - n
-      const [from, to] = [all[n], all[Math.min(m, n + 1)]]
-      // Over in the first two thirds of a step, and stood in the rest.
-      const e = smooth(Math.min(1, u / 0.66))
-      const near = Math.min(1, Math.max(0, mine - (m - 1)))
-      const side = (boy ? 0.19 : -0.19) * near
-      const at: Spot = {
-        x: mix(from.x, to.x, e) + Math.cos(facing) * side * to.metre,
-        y: mix(from.y, to.y, e) + Math.sin(facing) * side * to.metre * 0.32,
-        z: mix(from.z, to.z, e) + (boy ? 0 : 8),
-        metre: mix(from.metre, to.metre, e),
-        land: n === 0,
-      }
-      const walking = p.way !== 0 && mine > 0 && mine < m && u < 0.66
-      const w = b.want
-      if (walking) {
-        towards(w, stand(), 1)
-        stride(w, p.way > 0 ? u / 0.66 : 1 - u / 0.66, (n % 2) as 0 | 1, 0.52)
-        w.up = 0.02 * Math.sin((Math.PI * u) / 0.66)
-        face(b, heading(from, to) + (p.way > 0 ? 0 : Math.PI), dt, 5)
-      } else {
-        doing(w, 'stand', t, 9, i * 3)
-        w.look = 0
-        const turned = act === 'turn' && !p.way ? 1 : 0
-        // To each other, or out over the water together.
-        face(b, p.way ? heading(all[Math.max(0, m - 1)], all[m]) + (p.way > 0 ? 0 : Math.PI) : facing + (boy ? -0.8 : 1.5) * turned, dt, 2.2)
-        w.look = (boy ? -1 : 1) * (turned ? 0.4 + 0.1 * Math.sin(t * 0.7 + i) : 0.12 + 0.12 * Math.sin(t * 0.23 + i * 2))
-        w.nod = turned ? (boy ? 0.12 : -0.1) + 0.05 * Math.sin(t * 1.9 + i) : 0
-        if (act === 'lean' && !p.way) {
-          w.roll = boy ? 0.02 : -0.09
-          w.tilt = boy ? 0.12 : -0.38
-          w.look *= 0.3
+    survey()
+    const all = spots()
+    const still = it.mood === 'stay'
+    it.who.forEach((w, i) => {
+      const b = bodies[i]
+      if (w.at !== w.to) return overStones(b, w, w.at === it.hump ? onLand(w.x, w.z) : all[w.at], all[w.to], dt, 0.5)
+      const at = w.at === it.hump ? onLand(w.x, w.z) : all[w.at]
+      if (w.path) return onFoot(b, w, at, dt, false)
+      if (still) return
+      doing(b.want, b.figure.m, 'stand', t, 9, i * 3 + 1)
+      if (w.at !== it.hump) b.want.look = 0
+      settle(b, dt, 7)
+      if (w.at === it.hump) face(b, OUTLOOK, dt, 3)
+      put(b, at)
+    })
+    if (still) together(it, bodies, dt, t)
+  }
+
+  /** The two of them where they stand: which way each is turned, and whose hand is where. */
+  function together(it: Pair, bodies: [Body, Body], dt: number, t: number) {
+    const act = it.doing
+    const s = (hz: number, by = 0) => Math.sin(t * Math.PI * 2 * hz + by)
+    bodies.forEach((b, i) => {
+      const [p, m] = [b.want, b.figure.m]
+      // Hers is on his right, and his on her left.
+      const to = i ? -1 : 1
+      // One talks, and then the other.
+      const says = s(0.06) > 0 === !!i
+      face(b, OUTLOOK + (act === 'turn' ? to * 1.32 : 0), dt, 2.4)
+      if (act === 'sit' || act === 'lean') {
+        sitting(p, m, 0, t, i * 3 + 1)
+        p.look = to * (act === 'sit' ? 0.3 + 0.2 * s(0.05, i) : 0.08)
+        p.nod += says ? 0.03 * s(0.7) : 0
+        if (act === 'lean') {
+          p.roll = i ? 0.02 : -0.2
+          p.tilt = i ? 0.17 : -0.3
         }
-        // The hands between them, held.
-        const hold = boy ? 1 : 0
-        w.arms[hold] = limb(0.1, 0.24, 0.12)
-        if (boy && act === 'point' && !p.way) w.arms[0] = limb(1.75, 0.2, 0.08)
-        if (!boy && act === 'point' && !p.way) w.nod = -0.2
+      } else {
+        doing(p, m, 'stand', t, 9, i * 3 + 1)
+        p.roll *= 0.4
+        p.look = act === 'turn' ? 0 : to * (0.16 + 0.2 * Math.max(0, s(0.07, 1)))
+        p.nod = act === 'turn' ? (i ? 0.1 : -0.12) + (says ? 0.04 * s(0.8) : 0) : 0
+        if (act === 'point') {
+          if (i) p.arms[0] = limb(1.38, 0.16, 0.1)
+          p.look = i ? 0.25 : 0.4
+        }
       }
-      towards(b.pose, w, 1 - Math.exp(-dt * (walking ? 14 : 2.6)))
-      put(b, at, 0)
+    })
+    if (act !== 'sit' && act !== 'lean') {
+      // Half way between them, as each of them sees it.
+      const [a, c] = it.who
+      const mid = { x: (a.x + c.x) / 2, z: (a.z + c.z) / 2 }
+      const hold = (b: Body, w: { x: number; z: number }, arm: 0 | 1, x: number, z: number, high: number) => {
+        const [dx, dz] = [mid.x + x - w.x, mid.z + z - w.z]
+        const [left, ahead] = [dx * Math.cos(b.way) + dz * Math.sin(b.way), dx * Math.sin(b.way) - dz * Math.cos(b.way)]
+        reach(b.want, b.figure.m, arm, (arm ? -left : left) / b.metres, high / b.metres, ahead / b.metres)
+      }
+      const turned = Math.min(1, Math.abs(round(bodies[0].way - OUTLOOK)) / 1.32)
+      const high = mix(0.8, 0.96, turned)
+      // Her left and his right; and turned to each other the other two as well.
+      // As far apart as their shoulders are: nearer, and the elbows are in their own ribs.
+      const [lx, lz] = [0.21 * turned * Math.cos(bodies[0].way), 0.21 * turned * Math.sin(bodies[0].way)]
+      hold(bodies[0], a, 0, lx, lz, high)
+      hold(bodies[1], c, 1, lx, lz, high)
+      if (turned > 0.75) {
+        hold(bodies[0], a, 1, -lx, -lz, high)
+        hold(bodies[1], c, 0, -lx, -lz, high)
+      }
+    }
+    bodies.forEach((b, i) => {
+      settle(b, dt, calm ? 1e3 : 3.4)
+      put(b, onLand(it.who[i].x, it.who[i].z))
     })
   }
 
@@ -491,7 +424,7 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
     layout() {},
     step(dt, t) {
       if (!root.visible) return
-      if (!play && may.play && day.children.length && d.path().stones.length > 3 && (called || (outing && !been.has(outing)))) {
+      if (!play && !pair && may.play && day.children.length && d.path().stones.length > 3 && (called || (outing && !been.has(outing)))) {
         const left = called || shown ? LOOK : (outing!.to - hourNow) * 3600
         // Out since before you came, they are at it already; setting out now, they come running.
         const there = calm || (called ? called === 'there' : !shown && (hourNow - outing!.from) * 3600 > 90)
@@ -521,7 +454,8 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
           if (play.mood === 'gone' || (calm && play.mood === 'home')) endPlay()
         }
       }
-      if (!pair && may.evening && day.couple) {
+      // One lot of them at a time: the stones are a line, and nobody goes through anybody on it.
+      if (!pair && !play && may.evening && day.couple) {
         pairIn -= dt
         if (pairIn <= 0 && d.path().stones.length > 3) startPair(day.couple, calm || (firstPair && Math.random() < 0.7))
         firstPair = false
@@ -533,7 +467,7 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
       const all = spots()
       for (const k of play.kids) {
         const s = placeOf(k, all)
-        if (k.at === k.to && !k.spot && k.act !== 'jump' && Math.hypot(s.x - x, (s.y - y) * 2) < 46) Object.assign(k, { act: 'jump', t: 0, lasts: 0.6 })
+        if (k.at === k.to && !k.path && k.act !== 'jump' && Math.hypot(s.x - x, (s.y - y) * 2) < 46) Object.assign(k, { act: 'jump', t: 0, lasts: 0.6 })
       }
       if (Math.random() < 0.02) play.notice()
     },
@@ -543,17 +477,20 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
       for (const k of play.kids) {
         const s = placeOf(k, all)
         if (Math.abs(x - s.x) > 0.4 * s.metre || y < s.y - 4 || y > s.y + 1.4 * s.metre) continue
-        if (k.at === k.to) Object.assign(k, { act: 'wave', t: 0, lasts: 2.4, spot: null })
+        if (k.at === k.to && !k.path) Object.assign(k, { act: 'wave', t: 0, lasts: 2.4 })
         return true
       }
       return false
     },
     call(years, evening = false) {
       if (evening) {
-        endPair()
+        // Whoever is out there goes home first.
+        play?.leave()
+        if (pair?.it.mood === 'home') endPair()
         pairIn = 0
       } else {
         endPlay()
+        pair?.it.leave()
         called = years ? 'there' : 'come'
       }
       if (years !== undefined) firstPair = years > 0
@@ -563,8 +500,8 @@ export function createVisitors(colors: PetColors, calm: boolean, d: VisitorDeps)
       may,
       outings: outings.map((o) => [+o.from.toFixed(2), +o.to.toFixed(2), been.has(o)]),
       wait: +pairIn.toFixed(0),
-      play: play && { mood: play.mood, kids: play.kids.map((k) => [k.at, k.to, k.act, +k.x.toFixed(2), +k.z.toFixed(2)]), bumps: play.bumps, land: ground },
-      pair: pair && { at: +pair.at.toFixed(2), way: pair.way, act: TALK[pair.act][0] },
+      play: play && { mood: play.mood, kids: play.kids.map((k) => [k.at, k.to, k.act, +k.x.toFixed(2), +k.z.toFixed(2)]), land: ground },
+      pair: pair && { mood: pair.it.mood, act: pair.it.doing, who: pair.it.who.map((w) => [w.at, w.to, +w.x.toFixed(2), +w.z.toFixed(2)]) },
     }),
     dispose() {
       endPlay()

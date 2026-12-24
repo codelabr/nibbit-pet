@@ -5,7 +5,7 @@
  * behind the wood darker, which is all the depth a flat willow has. Pure.
  */
 
-import { crownFoot, crownTop, moundTop, WILLOW_MOUND as MOUND } from '../pet/paint/land.ts'
+import { crownFoot, crownTop, crownWide, moundTop, WILLOW_MOUND as MOUND } from '../pet/paint/land.ts'
 import type { Pt } from '../pet/paint/brush.ts'
 import { dice } from './weather.ts'
 
@@ -20,17 +20,19 @@ export interface StrandSpec {
 }
 
 /** How many places there are in the crown for a strand, and how many are taken at a stage. */
-const PLACES = 37
-const strandsAt = (level: number) => 22 + 7 * level
+const PLACES = 67
+const strandsAt = (level: number) => 28 + 6.5 * level
 
-/** The strands at a stage: the same ones, and more in between. */
+/** The strands at a stage: the same ones and longer, more in between, and more as the crown gets wide. */
 export function willowStrands(level: number): StrandSpec[] {
   const out: StrandSpec[] = []
+  const wide = crownWide(level)
   for (let i = 0; i < PLACES; i += 1) {
     // Taken evenly out of the full crown, so a stage more fills the gaps.
-    if ((i * 11) % PLACES >= strandsAt(level)) continue
+    if ((i * 26) % PLACES >= strandsAt(level)) continue
     const r = dice(977 + i * 17)
     const x = -55 + (110 * (i + 0.2 + 0.6 * r())) / PLACES
+    if (Math.abs(x) > wide) continue
     const far = i % 3 === 1
     // Out of the crown at different heights, not off one line like a fringe.
     const y = crownFoot(x) - (far ? 10 : 1 + 6 * r())
@@ -38,7 +40,7 @@ export function willowStrands(level: number): StrandSpec[] {
     const room = moundTop(x, MOUND.w, MOUND.h) - 3 - y
     // Fewer hang all the way down in front of the trunk, or there is no tree in there.
     const trunk = Math.abs(x + 5) < 13 ? 0.6 : 1
-    const len = room * (0.62 + 0.36 * r()) * (far ? 0.92 : 1) * trunk
+    const len = room * (0.62 + 0.36 * r()) * (far ? 0.92 : 1) * trunk * (0.76 + 0.04 * Math.min(6, level))
     out.push({ x, y, len, far, curl: (r() - 0.5) * 7 })
   }
   return out
@@ -48,4 +50,4 @@ export function willowStrands(level: number): StrandSpec[] {
 export const restAt = (q: StrandSpec, u: number): Pt => [q.x + q.curl * u ** 1.6, q.y + q.len * u]
 
 /** Where a bird can sit in it: three places on top of the crown. */
-export const WILLOW_PERCH: Pt[] = [-34, 12, 40].map((x) => [x, crownTop(x) + 2])
+export const WILLOW_PERCH: Pt[] = [-28, 9, 30].map((x) => [x, crownTop(x) + 2])

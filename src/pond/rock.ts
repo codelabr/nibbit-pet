@@ -16,6 +16,8 @@
 export interface Sea {
   readonly moving: boolean
   level: (x: number, y: number) => number
+  /** The swell that is always there (`swell.ts`), px at the front; it lifts what is long or heavy enough to go with it. */
+  swell?: (x: number, y: number) => number
 }
 
 export const STILL_SEA: Sea = { moving: false, level: () => 0 }
@@ -38,6 +40,16 @@ export class Rock {
   private v = [0, 0, 0]
   /** Whether it is anywhere but at rest. */
   busy = false
+  private readonly spring: number
+  private readonly damp: number
+  private readonly heavy: boolean
+
+  /** `heavy`: it takes a big wave to lift it, it is slow to follow, and the swell under it is what it goes with. */
+  constructor(heavy = false) {
+    this.heavy = heavy
+    this.spring = heavy ? 4.6 : SPRING
+    this.damp = heavy ? 0.34 : DAMP
+  }
 
   /** Something has run into it: the side it was struck on goes up, px a second. */
   knock(across: number, along: number) {
@@ -48,14 +60,23 @@ export class Rock {
 
   /** `r` is half its width there, px; `slant` how flat a circle lies; `s` how big things are. */
   step(dt: number, sea: Sea, x: number, y: number, r: number, slant: number, s: number) {
-    if (!sea.moving && !this.busy) return
+    const swell = this.heavy ? sea.swell : undefined
+    if (!sea.moving && !this.busy && !swell) return
+    const [spring, damp] = [this.spring, this.damp]
     let to = [0, 0, 0]
     if (sea.moving) {
       const [dx, dy] = [r * RIM, r * RIM * slant]
       const [m, a, b, c, d] = [sea.level(x, y), sea.level(x - dx, y), sea.level(x + dx, y), sea.level(x, y - dy), sea.level(x, y + dy)]
-      const k = LIFT * s
+      const k = LIFT * s * (this.heavy ? 0.4 : 1)
       const tip = (v: number) => Math.max(-STEEP * r, Math.min(STEEP * r, v * k))
       to = [((2 * m + a + b + c + d) / 6) * k, tip((b - a) / 2), tip((d - c) / 2)]
+    }
+    if (swell) {
+      // All along it: a wave shorter than it is lifts none of it.
+      const [a, b, c] = [swell(x - r, y), swell(x, y), swell(x + r, y)]
+      const [n, m] = [swell(x - r / 2, y), swell(x + r / 2, y)]
+      to[0] += ((a + 2 * n + 2 * b + 2 * m + c) / 8) * s
+      to[1] += ((2 * (c - a) + (m - n)) / 5) * s
     }
     const now = [this.lift, this.across, this.along]
     let most = 0
@@ -63,11 +84,11 @@ export class Rock {
       const h = Math.min(left, 1 / 120)
       left -= h
       for (let i = 0; i < 3; i += 1) {
-        this.v[i] += ((to[i] - now[i]) * SPRING ** 2 - this.v[i] * 2 * DAMP * SPRING) * h
+        this.v[i] += ((to[i] - now[i]) * spring ** 2 - this.v[i] * 2 * damp * spring) * h
         now[i] += this.v[i] * h
       }
     }
-    for (let i = 0; i < 3; i += 1) most = Math.max(most, Math.abs(now[i]), Math.abs(this.v[i]) / SPRING)
+    for (let i = 0; i < 3; i += 1) most = Math.max(most, Math.abs(now[i]), Math.abs(this.v[i]) / spring)
     this.busy = sea.moving || most > 0.03
     if (!this.busy) {
       now.fill(0)

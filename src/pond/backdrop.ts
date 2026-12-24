@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { BEYOND, slantAt } from './depth'
 import type { PondColors } from './palette'
 import { heightAt, type Sky } from './sky'
+import { heave, TRAINS } from './swell'
 import { Water } from './water'
 import type { Sea } from './rock'
 import { dice } from './weather.ts'
@@ -111,8 +112,7 @@ void main() {
   // through the haze: there is less of it.
   float plain = mix(0.3, 1.0, smoothstep(0.2, 0.8, size));
   float up = uMoving > 0.5 ? level(vWorld) : 0.0;
-  float swell = train(at, vec2(0.2, 0.98), 150.0, 25.0, lie) + 0.7 * train(at, vec2(-0.34, 0.94), 83.0, 18.0, lie)
-    + 0.5 * train(at, vec2(0.52, 0.85), 47.0, 13.0, lie);
+  float swell = ${TRAINS.map(([x, y, len, pace, much]) => `${much.toFixed(2)} * train(at, vec2(${x.toFixed(2)}, ${y.toFixed(2)}), ${len.toFixed(1)}, ${pace.toFixed(1)}, lie)`).join(' + ')};
   c *= 1.0 + uSwell * swell;
   // The light on the small waves. They are as far apart as the eye can still
   // tell them: a stride at the front, and further out only the longer ones,
@@ -516,6 +516,7 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
         return sheet.moving
       },
       level: (x, y) => sheet.level(x, y),
+      swell: (x, y) => (calm ? 0 : heave(x, y, waterUniforms.uTime.value, width, horizon)),
     },
     setRain(on) {
       raining = on

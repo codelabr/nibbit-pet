@@ -10,6 +10,7 @@ import { type Body, Folk, PATH } from './folk'
 import { drawFisher, drawKite, drawPerson } from './folkArt'
 import { Herd } from './herd'
 import type { PondColors } from './palette'
+import { seasonOf } from './grove'
 import { paintShore, STRIP } from './shoreArt'
 
 /**
@@ -117,6 +118,8 @@ export interface Shore {
   afloat: () => { x: number; y: number; metre: number }[]
   /** The boats, which are on the pond and so not on the river. */
   boat: THREE.Object3D
+  /** The pond is this old, which its trees show. */
+  age: (years: number) => void
   layout: (width: number, horizon: number, height: number) => void
   setColors: (c: PondColors, night: number) => void
   /** The sun's height and the hour, for who is out; and how damp it is, 0..1. */
@@ -282,6 +285,7 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
   }
   /** How many are out today; the first boat is somebody's who lives here, and lies at the bank when it is not. */
   let out = 1
+  let season = 0
   const fishers: Fisher[] = fleet(seed, Math.floor(Date.now() / 864e5), 2).map((style, i) => {
     const layer = lively(4200, 0.1)
     root.remove(layer.mesh)
@@ -300,19 +304,29 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
   })
   const others = () => fishers.filter((f) => f.shown)
 
+  function paint() {
+    map?.dispose()
+    map = new THREE.CanvasTexture(paintShore(width, horizon, seed, Math.min(2, window.devicePixelRatio), season))
+    map.generateMipmaps = false
+    map.minFilter = THREE.LinearFilter
+    shared.uMap.value = map
+  }
+
   return {
     root,
+    age(years) {
+      const next = seasonOf(years)
+      if (next === season) return
+      season = next
+      if (map) paint()
+    },
     afloat: () => others().map((f) => seen(f.craft.x, f.craft.out)),
     boat: boats,
     layout(w, hz, high) {
       for (const f of fishers) f.resize(w, hz)
       width = w
       horizon = hz
-      map?.dispose()
-      map = new THREE.CanvasTexture(paintShore(w, hz, seed, Math.min(2, window.devicePixelRatio)))
-      map.generateMipmaps = false
-      map.minFilter = THREE.LinearFilter
-      shared.uMap.value = map
+      paint()
       shared.uWidth.value = w
       shared.uHorizon.value = hz
       bank.scale.set(w, STRIP, 1)

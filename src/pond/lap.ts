@@ -1,0 +1,224 @@
+import * as THREE from 'three'
+import { BEYOND } from './depth'
+import type { PondColors } from './palette'
+import { LIFT, type Sea } from './rock'
+
+/**
+ * The water's edge on what stands in it: the stones of the path, the willow's
+ * hump, the boulder, and round the log. The swell (`swell.ts`) and whatever
+ * wave a hand has sent climb the side of a stone and sink again; it stays dark
+ * where it was wet, the light runs broken along the line, and each time the
+ * water goes down it sends a small ring out.
+ *
+ * A square over each of them, and all the drawing of it here.
+ */
+
+export interface Shore {
+  /** The middle of its top, px on the screen, and how deep in the scene. */
+  x: number
+  y: number
+  z: number
+  /** Px to a unit of its own drawing. */
+  px: number
+  /** Units: half as wide and half as deep as its top, and how far down from there its foot is painted. */
+  rx: number
+  ry: number
+  deep: number
+  /** How much of its side the water can cover, units; 0: it goes up and down with it. */
+  climb: number
+}
+
+const VERT = /* glsl */ `
+attribute vec2 aAt;
+attribute vec4 aBody;
+attribute vec4 aLap;
+varying vec2 vAt;
+varying vec4 vBody;
+varying vec4 vLap;
+varying float vY;
+void main() {
+  vAt = aAt;
+  vBody = aBody;
+  vLap = aLap;
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vY = w.y;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`
+const FRAG = /* glsl */ `
+#define BEYOND ${BEYOND.toFixed(4)}
+uniform vec3 uFar;
+uniform vec3 uNear;
+uniform vec3 uLight;
+uniform vec3 uDark;
+uniform float uHorizon;
+uniform float uTime;
+uniform float uGleam;
+/** Units from the middle of its top, y up. */
+varying vec2 vAt;
+/** Half across and half deep, how far down its foot is, and which one it is. */
+varying vec4 vBody;
+/** How high the water stands on it, how high it was wet, px to a unit, and how hard it is going down. */
+varying vec4 vLap;
+varying float vY;
+vec4 over(vec4 top, vec4 on) {
+  float a = top.a + on.a * (1.0 - top.a);
+  return vec4((top.rgb * top.a + on.rgb * on.a * (1.0 - top.a)) / max(a, 1e-4), a);
+}
+/** How far outside that edge, px: the rim of it "high" over its foot. */
+float past(vec2 p, float high, float wobble) {
+  vec2 q = vec2(p.x / vBody.x, (p.y + vBody.z - high) / vBody.y);
+  float r = length(q);
+  // Its slope, for a distance on the screen out of a share of the way.
+  float g = length(vec2(q.x / vBody.x, q.y / vBody.y)) / max(r, 1e-3);
+  return (r - 1.0 - wobble) / max(g, 1e-4) * vLap.z;
+}
+void main() {
+  float seed = vBody.w * 2.37;
+  float a = atan((vAt.y + vBody.z) / vBody.y, vAt.x / vBody.x);
+  float wobble = 0.02 * sin(3.0 * a + seed) + 0.014 * sin(7.0 * a - seed + uTime * 0.6);
+  float line = past(vAt, vLap.x, wobble);
+  float wet = past(vAt, vLap.y, wobble);
+  float foot = past(vAt, 0.0, 0.0);
+  float top = past(vAt, vBody.z, 0.0);
+  bool side = vAt.y < 0.0 && vAt.y > -vBody.z && abs(vAt.x) < vBody.x;
+  float inside = max(1.0 - smoothstep(-0.7, 0.7, min(foot, top)), side ? 1.0 : 0.0);
+  float dry = 1.0 - smoothstep(-0.7, 0.7, top);
+  // Only the side turned to us shows an edge; behind it the stone is in the way.
+  float front = smoothstep(0.25, -0.1, (vAt.y + vBody.z - vLap.x) / vBody.y);
+  float depth = clamp((uHorizon - vY) / uHorizon, 0.0, 1.0);
+  vec3 water = mix(uFar, uNear, smoothstep(0.0, 1.0, depth));
+  vec4 c = vec4(uDark, 0.0);
+  if (vLap.y > 0.0) {
+    // Where it was wet just now, and a little under water what is still to be seen of it.
+    c = vec4(uDark, 0.42 * inside * (1.0 - dry) * smoothstep(-0.6, 0.6, wet) * (1.0 - smoothstep(-0.6, 0.6, line)));
+    // The shade it is painted with at its foot is under water as well; it has one at the water's edge instead, that goes with it.
+    float drowned = smoothstep(-0.5, 0.5, line) * front * (1.0 - smoothstep(3.0, 6.5, foot)) * (1.0 - dry);
+    c = over(vec4(water * 0.97, 0.9 * drowned), c);
+    c = over(vec4(uDark, 0.3 * smoothstep(-0.2, 0.6, line) * front * (1.0 - smoothstep(0.6, 4.5, line)) * (1.0 - dry)), c);
+  }
+  // Small rings going out from it, that the water sends each time it sinks back.
+  float out_ = max(line, 0.0) / vLap.z;
+  float along = 0.5 + 0.5 * sin(a * 2.0 + seed + 0.35 * uTime) * sin(a * 5.0 - 0.6 * uTime + seed * 3.0);
+  float ring = sin((out_ / 5.2 - uTime * 0.42) * 6.28318 + seed + 0.5 * sin(3.0 * a + seed));
+  float room = exp(-out_ / 6.5) * smoothstep(0.4, 2.2, out_) * smoothstep(-0.5, 0.5, line) * (1.0 - inside);
+  float much = (0.35 + 0.65 * along) * vLap.w * room;
+  c = over(vec4(uDark, 0.17 * smoothstep(0.1, 0.9, -ring) * much), c);
+  c = over(vec4(uLight, 0.62 * uGleam * smoothstep(0.35, 0.95, ring) * much), c);
+  // The line itself: light on the lip of the water, broken, and brightest as it climbs.
+  float lip = (1.0 - smoothstep(0.45, 1.35, abs(line - 0.5))) * front * (1.0 - dry);
+  float broken = smoothstep(0.05, 0.75, 0.5 + 0.3 * sin(a * 9.0 + seed + uTime * 0.9) + 0.3 * sin(a * 4.0 - uTime * 0.53 + seed));
+  c = over(vec4(uLight, lip * uGleam * (0.08 + 0.42 * broken)), c);
+  // Nothing at the edge of the square.
+  vec2 rim = abs(vAt + vec2(0.0, vBody.z)) / (vBody.xy + vec2(18.0, 9.0));
+  c.a *= 1.0 - smoothstep(0.8, 1.0, max(rim.x, rim.y));
+  if (c.a < 0.004) discard;
+  gl_FragColor = c;
+  #include <colorspace_fragment>
+}
+`
+
+export interface Lap {
+  root: THREE.Group
+  /** Everything the water has an edge on. */
+  set: (all: Shore[]) => void
+  /** One of them has gone somewhere else. */
+  move: (i: number, to: Shore) => void
+  step: (dt: number, t: number, sea: Sea) => void
+  setHorizon: (y: number) => void
+  setColors: (c: PondColors, night: number) => void
+  dispose: () => void
+}
+
+export function createLap(): Lap {
+  const uniforms = {
+    uFar: { value: new THREE.Color() },
+    uNear: { value: new THREE.Color() },
+    uLight: { value: new THREE.Color() },
+    uDark: { value: new THREE.Color() },
+    uHorizon: { value: 1 },
+    uTime: { value: 0 },
+    uGleam: { value: 1 },
+  }
+  const material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false })
+  const root = new THREE.Group()
+  let all: { at: Shore; mesh: THREE.Mesh; level: number; wet: number; stir: number }[] = []
+  const CORNERS = [[-1, 1], [1, 1], [1, -1], [-1, -1]]
+  /** Room round it for the rings, units. */
+  const ROOM = [18, 9]
+
+  function put({ at: { x, y, z, px }, mesh }: (typeof all)[number]) {
+    mesh.position.set(x, y, z)
+    mesh.scale.set(px, px, 1)
+  }
+  function show({ at, mesh, level, wet, stir }: (typeof all)[number]) {
+    const lap = mesh.geometry.getAttribute('aLap') as THREE.BufferAttribute
+    for (let k = 0; k < 4; k += 1) lap.setXYZW(k, level, at.climb ? wet : 0, at.px, stir)
+    lap.needsUpdate = true
+  }
+  function clear() {
+    for (const { mesh } of all) {
+      mesh.geometry.dispose()
+      root.remove(mesh)
+    }
+  }
+
+  return {
+    root,
+    set(next) {
+      clear()
+      // Each a sheet of its own, at its own depth: what lies nearer is drawn over it.
+      all = next.map((at, i) => {
+        const g = new THREE.BufferGeometry()
+        const corners = CORNERS.map(([u, v]) => [u * (at.rx + ROOM[0]), v * (at.ry + ROOM[1]) - at.deep])
+        g.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap(([x, y]) => [x, y, 0]), 3))
+        g.setAttribute('aAt', new THREE.Float32BufferAttribute(corners.flat(), 2))
+        g.setAttribute('aBody', new THREE.Float32BufferAttribute(CORNERS.flatMap(() => [at.rx, at.ry, at.deep, i]), 4))
+        g.setAttribute('aLap', new THREE.BufferAttribute(new Float32Array(16), 4).setUsage(THREE.DynamicDrawUsage))
+        g.setIndex([0, 3, 1, 1, 3, 2])
+        const mesh = new THREE.Mesh(g, material)
+        root.add(mesh)
+        const one = { at, mesh, level: at.climb * 0.45, wet: at.climb * 0.6, stir: 0.5 }
+        put(one)
+        show(one)
+        return one
+      })
+    },
+    move(i, to) {
+      if (!all[i]) return
+      all[i].at = to
+      put(all[i])
+    },
+    step(dt, t, sea) {
+      uniforms.uTime.value = t % 3600
+      for (const n of all) {
+        const s = n.at
+        // The water in front of it, which is the edge there is to see.
+        const y = s.y - (s.deep + s.ry) * s.px
+        const high = (sea.swell?.(s.x, y) ?? 0) + (sea.moving ? 0.3 * LIFT * sea.level(s.x, y) : 0)
+        const to = s.climb * Math.min(1, Math.max(0, 0.45 + high * 0.16))
+        const was = n.level
+        n.level += (to - n.level) * Math.min(1, dt * 7)
+        // Up at once, and dry again in its own time.
+        n.wet = Math.max(n.level + 0.12 * s.climb, n.wet - dt * 0.16 * s.climb)
+        const sinks = s.climb ? Math.max(0, was - n.level) / Math.max(dt, 1e-3) / s.climb : 0
+        n.stir += (Math.min(1, 0.4 + 2.6 * sinks) - n.stir) * Math.min(1, dt * 1.4)
+        show(n)
+      }
+    },
+    setHorizon(y) {
+      uniforms.uHorizon.value = y
+    },
+    setColors(c, night) {
+      uniforms.uFar.value.set(c.far)
+      uniforms.uNear.value.set(c.near)
+      uniforms.uLight.value.set(c.skyLow).lerp(new THREE.Color(c.moon), 0.5)
+      uniforms.uDark.value.set(c.line)
+      uniforms.uGleam.value = 1 - 0.5 * night
+    },
+    dispose() {
+      clear()
+      material.dispose()
+    },
+  }
+}

@@ -30,6 +30,13 @@ export function distance(s: number, wind: number): number {
   return (D_MIN + (D_MAX - D_MIN) * Math.min(1, Math.max(0, s))) * (1 + w)
 }
 
+/** The hold a hop of `d` wants: what the hand shows that shows how it is played. */
+export function holdFor(d: number, wind: number): number {
+  const w = Math.max(-WIND_MAX, Math.min(WIND_MAX, wind))
+  const s = Math.min(1, Math.max(0, (d / (1 + w) - D_MIN) / (D_MAX - D_MIN)))
+  return HOLD_MAX * s ** (1 / 1.1)
+}
+
 /** Seconds in the air: a longer hop takes a little longer. */
 export function airtime(d: number): number {
   return 0.42 + 0.06 * d

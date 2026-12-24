@@ -1,7 +1,7 @@
 // node --test src/pond/hop.test.ts
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { aim, distance, HOLD_MAX, judge, landOn, strength, streak } from './hop.ts'
+import { aim, distance, HOLD_MAX, holdFor, judge, landOn, strength, streak } from './hop.ts'
 import { HopCam } from './hopcam.ts'
 import { D_MAX, type Leaf, longestGap, river, WIND_MAX } from './river.ts'
 import { project, type View } from './tiers.ts'
@@ -134,4 +134,8 @@ test('the first gaps want a deliberate hold, not a twitch', () => {
       assert.ok(held >= 0.25 && held <= 0.75, `seed ${seed} leaf ${i}: ${held.toFixed(2)}s for ${need.toFixed(2)}`)
     }
   }
+})
+
+test('the hold it is shown with is the one that gets there', () => {
+  for (const wind of [-0.1, 0, 0.1]) for (const d of [1.2, 1.7, 2.1]) if (distance(1, wind) > d && distance(0, wind) < d) assert.ok(Math.abs(distance(strength(holdFor(d, wind)), wind) - d) < 1e-9)
 })

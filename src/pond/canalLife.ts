@@ -27,6 +27,8 @@ interface Around {
   horizon: number
   night: number
   wet: number
+  /** Whether there is only water there: a fish does not leap up through a leaf. */
+  clear: (x: number, z: number) => boolean
 }
 
 export interface CanalLife {
@@ -259,7 +261,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
   }
 
   /** What it does next; and how it holds itself while it does. */
-  function live(o: One, dt: number, t: number, splash: (x: number, z: number, s: number) => void): Mood {
+  function live(o: One, dt: number, t: number, splash: (x: number, z: number, s: number) => void, clear: (x: number, z: number) => boolean): Mood {
     const toward = (rate: number) => {
       const k = 1 - Math.exp(-rate * dt)
       if (Math.abs(o.goal.x - o.x) > 0.05) o.face = Math.sign(o.goal.x - o.x)
@@ -354,9 +356,14 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
       case 'fish': {
         if (o.doing === 'rest') {
           if (o.wait <= 0) {
+            o.face = pick([-1, 1])
+            if (![0, 0.4, 0.75].every((k) => clear(o.x + o.face * k, o.z))) {
+              o.x = (R() - 0.5) * 2 * (HALF - 0.8)
+              o.wait = 0.4
+              return { go: 1 }
+            }
             o.doing = 'go'
             o.u = 0
-            o.face = pick([-1, 1])
             o.goal.x = o.x
             splash(o.x, o.z, 0.6)
           }
@@ -387,7 +394,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
   return {
     root,
     settle,
-    step(dt, { from, at, course, horizon, night, wet }) {
+    step(dt, { from, at, course, horizon, night, wet, clear }) {
       const t = performance.now() / 1000
       const splash = (x: number, z: number, s: number) => {
         const p = at(course(z) + x, z)
@@ -395,7 +402,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
       }
       for (const o of all) {
         if (o.z < from - 0.8 || o.z > from + 13) place(o, from + 3 + 5 * R())
-        const mood: Mood = calm ? (o.kind === 'firefly' ? { up: 1, lit: 0.8 } : o.kind === 'dragonfly' ? { up: 1 } : {}) : live(o, dt, t, splash)
+        const mood: Mood = calm ? (o.kind === 'firefly' ? { up: 1, lit: 0.8 } : o.kind === 'dragonfly' ? { up: 1 } : {}) : live(o, dt, t, splash, (x, z) => clear(course(z) + x, z))
         const dark = night > 0.5
         // The bank is drawn a stretch at a time, as near as the nearest of it. What is over the
         // water beside it stands before all of that stretch, or it is lost among the leaves.
@@ -424,7 +431,7 @@ export function createCanalLife(paints: LotusPaints, ripple: (x: number, y: numb
         o.beast.step(dt, mood, calm)
         o.glow?.lit(mood.lit ?? 0)
       }
-      swallows(dt, { from, at, course, horizon, night, wet }, t, splash)
+      swallows(dt, { from, at, course, horizon, night, wet, clear }, t, splash)
       for (const l of leaves) {
         if (l.z < from - 0.8 || l.h < 0) {
           if (calm || (l.h < 0 && R() > dt * 0.12)) {

@@ -6,7 +6,7 @@
  */
 
 import { moundTop, WILLOW_MOUND } from '../pet/paint/land.ts'
-import { APART, type Land } from './play.ts'
+import { APART, type Land } from './walk.ts'
 
 /** Units of the picture, y up: this far in from its ends, its skyline and its foot there is room for two feet. */
 const WIDE = 47

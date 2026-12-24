@@ -70,7 +70,7 @@ export function showQuery(q: URLSearchParams): URLSearchParams {
   fill('jobs', 'guests')
   fill('ticket', '3600')
   fill('best', '24')
-  fill('rounds', '3')
+  fill('rounds', '0')
   return has
 }
 

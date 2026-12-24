@@ -360,6 +360,52 @@ body.pond {
   display: inline;
 }
 
+/* The finger that shows how Leaf Hop is played: down on the water, and a ring that fills while it stays. */
+.hop-hand {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  opacity: 0;
+  transition: opacity 200ms;
+  pointer-events: none;
+}
+
+.hop-hand.is-shown {
+  opacity: 1;
+}
+
+.hop-hand svg {
+  display: block;
+  overflow: visible;
+  filter: drop-shadow(0 2px 3px color-mix(in srgb, var(--pet-shadow) 40%, transparent));
+}
+
+.hop-hand path {
+  fill: var(--card);
+  stroke: var(--text-2);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+.hop-ring {
+  fill: none;
+  stroke: var(--card);
+  stroke-width: 4;
+  opacity: 0;
+}
+
+.hop-hand.is-down .hop-ring {
+  opacity: 0.75;
+}
+
+.hop-hand.is-down .hop-ring.is-full {
+  stroke: var(--text-2);
+  stroke-dasharray: 1;
+  opacity: 1;
+  transform: rotate(-90deg);
+  transform-origin: 24px 20px;
+}
+
 /*
  * How often it skipped, where it went under. The number comes up out of the
  * water and stands in it, darker towards its foot, with its own reflection; the

@@ -171,6 +171,14 @@ export class Wind {
     return this.breezeAt(x, t) + this.gustAt(x, t)
   }
 
+  /**
+   * The same, for what stands in it the whole day: it blows the day's way and
+   * comes and goes in strength, and only a gust is much of it.
+   */
+  along(x: number, t: number): number {
+    return this.options.dir * this.breeze * 0.7 * this.swell(t + 40) + 0.55 * this.breezeAt(x, t) + this.gustAt(x, t)
+  }
+
   /** Is a gust still crossing the pond? The water's dark streak needs to know where. */
   gusting(t: number): boolean {
     return this.gusts.length > 0 && t >= this.gusts[0].at

@@ -5,6 +5,8 @@ import type { LotusMesh, LotusPaints } from '../pet/lotus'
 import { buildFrog, LID_PARKED, type FrogRig, type PetColors } from '../pet/model'
 import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_RY, PAD_Y } from '../pet/pad'
 import { PoseSpring } from '../pet/poses'
+import { type CroakPlan, planCroak } from '../pet/croak'
+import { type DipPhase, dipAt } from './dip'
 import { Rock, type Sea } from './rock'
 import type { Solid } from './skip'
 
@@ -15,7 +17,8 @@ import type { Solid } from './skip'
  * blinks, and watches — the pointer, or whatever the pond is showing — and
  * holds the lunar new year's envelope out while there is one to give.
  *
- * Not the whole pet (`pet.ts`): nothing here hops, and the corner's chores,
+ * Clicked, it leaps into the water and comes back up (`dip.ts`); it is not
+ * picked up in here. Not the whole pet (`pet.ts`): the corner's chores,
  * guests and physics have no business in a window that is closed in a minute.
  */
 
@@ -47,6 +50,8 @@ export interface Home {
   solids: () => Solid[]
   /** Something is coming at it, low and quick: up, and down again when it has gone by. */
   hop: () => void
+  /** Clicked: it starts, and dives. False while it cannot. */
+  poke: () => boolean
   /** Claps: a new stone-skipping record. */
   cheer: () => void
   /** Hidden while Leaf Hop has the frog. */
@@ -58,7 +63,14 @@ export interface Home {
   dispose: () => void
 }
 
-export function createHome(colors: PetColors, paints: LotusPaints, size: number, calm: boolean): Home {
+/** What its dive does to the water and to the ear. */
+export interface HomeDrive {
+  ripple: (x: number, y: number, strength: number) => void
+  plop: (strength: number) => void
+  croak: (plan: CroakPlan) => void
+}
+
+export function createHome(colors: PetColors, paints: LotusPaints, size: number, calm: boolean, drive: HomeDrive): Home {
   const root = new THREE.Group()
   const pad = buildPad({ water: colors.water }, paints.album, calm)
   pad.setShown(true)
@@ -73,7 +85,33 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   rig.body.add(envelope.root)
   pad.setLoad(true)
 
+  // The water over it when it is in it: only in the depth buffer, after the
+  // pond and before the frog, as on the river (`hopview.ts`). The frog has to
+  // go after everything see-through for that, but only then.
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }))
+  under.renderOrder = 1
+  under.visible = false
+  root.add(under)
+  const parts: { o: THREE.Object3D; m: THREE.Material; clear: boolean }[] = []
+  rig.root.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | undefined
+    if (m) parts.push({ o, m, clear: m.transparent })
+  })
+  function wet(on: boolean) {
+    under.visible = on
+    for (const { o, m, clear } of parts) {
+      o.renderOrder = on ? (clear ? 3 : 2) : 0
+      m.transparent = on || clear
+    }
+  }
+
   let height = 1
+  let wide = 1
+  /** How long it has been diving, seconds; -1: it is not. */
+  let dip = -1
+  let phase: DipPhase = 'done'
+  let croak: CroakPlan | null = null
+  let ringIn = 0
   let lookAt: { x: number; y: number } | null = null
   let yaw = 0
   let pitch = 0
@@ -85,8 +123,96 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   let air = -1
   const HOP = { s: 0.62, high: 74 }
 
+  /** The side of its leaf it dives off: where the pond is. */
+  const side = () => (pad.x > wide / 2 ? -1 : 1)
+  const beside = () => ({ x: pad.x + side() * (PAD_R + size * 0.42), y: pad.surfaceY() - 10 })
+
+  function endDip() {
+    if (dip < 0) return
+    dip = -1
+    phase = 'done'
+    wet(false)
+    pad.setLoad(true)
+    limbs.set(holding ? 'hold' : 'sit')
+    rig.setGape(0)
+    rig.throat.scale.setScalar(1)
+    rig.turn.rotation.set(0, 0, 0)
+    rig.shadow.visible = true
+  }
+
+  /** Something new begins: a pose for it, and what is heard and seen of it. */
+  function turnTo(next: DipPhase) {
+    phase = next
+    const at = beside()
+    if (next === 'leap') {
+      limbs.set('leap')
+      pad.setLoad(false)
+      pad.kick(420)
+    } else if (next === 'under') {
+      wet(true)
+      drive.ripple(at.x, at.y, 1.5)
+      drive.plop(1.3)
+      pad.splash(0.5)
+      ringIn = 0.3
+    } else if (next === 'peep') {
+      limbs.set('surface')
+      drive.ripple(at.x, at.y, 0.8)
+      drive.plop(0.45)
+      ringIn = 0.7
+    } else if (next === 'climb') {
+      limbs.set('leap')
+      drive.ripple(at.x, at.y, 0.7)
+      drive.plop(0.5)
+    } else if (next === 'shake') {
+      wet(false)
+      limbs.set('sit')
+      pad.setLoad(true)
+      pad.splash(0.8)
+    }
+  }
+
+  /** Puts the frog where its dive has got to. */
+  function dive(dt: number, s: number) {
+    dip += dt
+    const d = dipAt(dip)
+    if (d.phase !== phase) {
+      if (d.phase === 'done') return endDip()
+      turnTo(d.phase)
+    }
+    // Its feet come down before it does.
+    if (d.phase === 'climb' && d.u > 0.62) limbs.set('touchdown')
+    const at = beside()
+    const way = side()
+    const base = pad.surfaceY() + (at.y - pad.surfaceY()) * d.over
+    // Afloat, it goes with the water.
+    const bob = d.phase === 'peep' ? Math.sin(s * 3.1) * 1.6 : 0
+    rig.root.position.set(pad.x + (at.x - pad.x) * d.over, base + d.up * size + bob, 0)
+    // The water off its head.
+    const shake = d.phase === 'shake' ? Math.sin(d.u * 34) * 0.32 * (1 - d.u) ** 1.5 : 0
+    rig.turn.rotation.set(0, way * d.face * 0.95 + shake, -way * d.tip + (d.over ? 0 : pad.roll() * 1.3))
+    rig.shadow.visible = d.over === 0
+    under.position.set(at.x, at.y - size * 1.5, size * 2)
+    under.scale.set(size * 3, size * 3, 1)
+    const swell = croak && dip < croak.duration + 0.05 ? Math.sin((Math.PI * dip) / (croak.duration + 0.05)) * croak.swell : 0
+    rig.throat.scale.setScalar(1 + 0.6 * swell)
+    // A gasp when it is touched; and up again, it laughs.
+    const gasp = d.phase === 'start' && !croak ? 0.7 * Math.sin(Math.PI * Math.min(1, d.u * 1.2)) : 0
+    const laugh = d.phase === 'peep' ? 0.75 * Math.min(1, 6 * d.u, 5 * (1 - d.u)) : 0
+    rig.setGape(Math.max(gasp, laugh))
+    if (d.phase === 'under' || d.phase === 'peep') {
+      ringIn -= dt
+      if (ringIn <= 0) {
+        // Where it is, down there, and round it once it is up.
+        ringIn = d.phase === 'under' ? 0.34 : 0.75
+        drive.ripple(at.x + (d.phase === 'under' ? (Math.random() - 0.5) * size * 0.5 : 0), at.y, 0.35)
+      }
+    }
+    return d
+  }
+
   function layout(width: number, h: number) {
     height = h
+    wide = width
     const want = padSpot() ?? { x: width - PAD_INSET, y: 0 }
     const top = Math.max(0, h - GROUND_PX - size * 1.12 - PAD_Y - 100)
     pad.setAt(Math.min(Math.max(want.x, PAD_R + 4), Math.max(PAD_R + 4, width - PAD_R - 4)), Math.min(Math.max(want.y, 0), top))
@@ -104,6 +230,7 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       lookAt = at
     },
     holdEnvelope(on) {
+      endDip()
       holding = on
       envelope.root.visible = on
       limbs.set(on ? 'hold' : 'sit')
@@ -123,24 +250,35 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       },
     ],
     hop() {
-      if (calm || holding || air >= 0) return
+      if (calm || holding || air >= 0 || dip >= 0) return
       air = 0
       pad.setLoad(false)
       pad.kick(520)
       window.clearTimeout(cheerTimer)
       limbs.set('leap')
     },
+    poke() {
+      if (holding || air >= 0 || dip >= 0) return false
+      window.clearTimeout(cheerTimer)
+      croak = Math.random() < 0.6 || calm ? planCroak() : null
+      if (croak) drive.croak(croak)
+      dip = 0
+      phase = 'start'
+      return true
+    },
     cheer() {
-      if (holding || air >= 0) return
+      if (holding || air >= 0 || dip >= 0) return
       window.clearTimeout(cheerTimer)
       limbs.set('cheer')
       cheerTimer = window.setTimeout(() => limbs.set(holding ? 'hold' : 'sit'), 1300)
     },
     setShown(on) {
+      endDip()
       root.visible = on
     },
     hit(x, y) {
       const fy = pad.surfaceY()
+      if (dip >= 0) return null
       if (Math.abs(x - pad.x) < size * 0.6 && y > fy && y < fy + size * 1.1) return holding ? 'envelope' : 'frog'
       return null
     },
@@ -167,11 +305,25 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
           limbs.set('sit')
         }
       }
-      rig.root.position.set(pad.x, pad.surfaceY() + up, 0)
-      rig.turn.rotation.z = pad.roll() * 1.3
+      let crouch = 0
+      if (dip >= 0 && calm) {
+        // It only says something: nothing leaps where nothing is to move.
+        dip += dt
+        const u = Math.min(1, dip / 0.6)
+        rig.throat.scale.setScalar(1 + 0.45 * Math.sin(Math.PI * u))
+        if (u >= 1) endDip()
+      } else if (dip >= 0) {
+        const d = dive(dt, s)
+        if (d?.phase === 'start') crouch = Math.sin(Math.PI * Math.min(1, d.u * 1.1)) * 0.16
+        if (d?.phase === 'shake') crouch = 0.14 * Math.exp(-6 * d.u) * Math.cos(d.u * 16)
+      }
+      if (dip < 0 || calm) {
+        rig.root.position.set(pad.x, pad.surfaceY() + up, 0)
+        rig.turn.rotation.z = pad.roll() * 1.3
+      }
       // Breath: slow, and nothing at all with reduced motion asked for.
       const breath = calm ? 0 : Math.sin(s * 2.1) * 0.018
-      rig.body.scale.set(1 - breath * 0.5, 1 + breath, 1 - breath * 0.5)
+      rig.body.scale.set(1 - breath * 0.5 + crouch * 0.6, 1 + breath - crouch, 1 - breath * 0.5 + crouch * 0.6)
       // Blink now and then, quickly.
       blinkIn -= dt
       if (blinkIn <= 0) {
@@ -199,7 +351,7 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       pitch += (wantPitch - pitch) * k
       rig.head.rotation.y = yaw
       rig.head.rotation.x = pitch
-      rig.setView(yaw * 0.5)
+      rig.setView(yaw * 0.5 + (dip >= 0 ? rig.turn.rotation.y : 0))
       rig.shadow.position.y = 0.004
     },
     setColors(c) {
@@ -210,6 +362,8 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       rig.dispose()
       pad.dispose()
       envelope.dispose()
+      under.geometry.dispose()
+      under.material.dispose()
     },
   }
 }

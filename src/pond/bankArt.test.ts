@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as THREE from 'three'
+import { WILLOW_STAGES } from './age.ts'
 import type { LotusPaints } from '../pet/lotus.ts'
 import { blankAlbum } from '../pet/paint/blank.ts'
 import { subject } from '../pet/paint/catalog.ts'
@@ -20,11 +21,14 @@ test('all twelve things on the bank are painted, about the size Appendix A draws
 })
 
 test('a stage thickens what grows, and leaves the rest as it was', () => {
-  for (const kind of ['reeds', 'cattail', 'fern', 'bamboo', 'pebbles', 'willow'] as const) {
+  for (const kind of ['reeds', 'cattail', 'fern', 'bamboo', 'pebbles'] as const) {
     const { name } = drawBank(kind).pictures[0]
     assert.equal(subject(name).variants, 3, kind)
     assert.deepEqual([0, 1, 2, 3].map((n) => drawBank(kind, n).pictures[0].variant), [0, 1, 2, 2])
   }
+  // The willow goes on for years.
+  assert.equal(subject(drawBank('willow').pictures[0].name).variants, WILLOW_STAGES)
+  assert.deepEqual([0, 3, 6, 9].map((n) => drawBank('willow', n).pictures[0].variant), [0, 3, 6, 6])
   // The stones of the path only get mossier: four of them, three ages each.
   assert.equal(subject('slab').variants, 12)
   assert.deepEqual([0, 1, 2, 3].map((n) => drawStep(5, n).pictures[0].variant), [3, 4, 5, 5])
@@ -62,11 +66,14 @@ test('what sways is cut in rows and bends from its ground, and the water shows w
 })
 
 test('the willow hangs down: every strand from its crown, none into the water, a stage only adding', () => {
-  const at = (n: number) => new Set(willowStrands(n).map((q) => `${q.x.toFixed(2)} ${q.len.toFixed(2)}`))
-  for (const n of [0, 1]) for (const q of at(n)) assert.ok(at(n + 1).has(q))
-  assert.ok(willowStrands(2).length > willowStrands(0).length)
-  for (const q of willowStrands(2)) {
-    assert.ok(q.y < -50 && q.len > 25 && q.len < 84, `${q.x}: from ${q.y}, ${q.len} long`)
+  const at = (n: number) => new Map(willowStrands(n).map((q) => [q.x.toFixed(2), q.len]))
+  for (let n = 0; n < WILLOW_STAGES - 1; n += 1) {
+    const next = at(n + 1)
+    assert.ok(next.size > at(n).size, `stage ${n}`)
+    for (const [x, len] of at(n)) assert.ok(next.get(x)! >= len)
+  }
+  for (const q of [0, 2, WILLOW_STAGES - 1].flatMap(willowStrands)) {
+    assert.ok(q.y < -50 && q.len > 18 && q.len < 84, `${q.x}: from ${q.y}, ${q.len} long`)
     assert.ok(restAt(q, 1)[1] < 4, `${q.x}: down to ${q.y + q.len}`)
   }
   for (const i of [0, 1, 2]) assert.ok(perchOn('willow', i)[1] < -70)

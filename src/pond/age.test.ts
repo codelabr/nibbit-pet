@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { sizeAtAge, stageAt, yearsOld } from './age.ts'
+import { sizeAtAge, stageAt, WILLOW_STAGES, yearsOld } from './age.ts'
 import { BANK_AT, BANK_KINDS } from './bankArt.ts'
 import { pathX, rightOfPath, steppingStones } from './stepping.ts'
 
@@ -21,7 +21,7 @@ test('everything on the bank is there on the first day, and only ever grows', ()
       assert.ok(stageAt(kind, y) >= stage && sizeAtAge(kind, y) >= size, `${kind} at ${y}`)
       ;[stage, size] = [stageAt(kind, y), sizeAtAge(kind, y)]
     }
-    assert.equal(stage, 2, kind)
+    assert.equal(stage, kind === 'willow' ? WILLOW_STAGES - 1 : 2, kind)
     assert.ok(size > 0.99 && size <= 1, kind)
   }
   assert.ok(sizeAtAge('willow', 0) < 0.7)

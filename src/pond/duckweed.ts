@@ -64,6 +64,29 @@ export function part(specks: Speck[], ax: number, ay: number, bx: number, by: nu
   return any
 }
 
+/**
+ * Something lies in it from a to b, `wide` to either side: whatever lives there
+ * lies along the side it is nearest to, and comes back when that has gone by.
+ * Half way over it slips under, to the other side. Whether anything was in the way.
+ */
+export function keepOff(specks: Speck[], ax: number, ay: number, bx: number, by: number, wide: number): boolean {
+  const len = Math.hypot(bx - ax, by - ay)
+  if (len < 1e-6) return false
+  const [ux, uy] = [(bx - ax) / len, (by - ay) / len]
+  let any = false
+  for (const s of specks) {
+    if (toSegment(s.x, s.y, ax, ay, bx, by) >= wide) continue
+    any = true
+    const along = Math.max(0, Math.min(len, (s.x - ax) * ux + (s.y - ay) * uy))
+    const [px, py] = [ax + ux * along, ay + uy * along]
+    const n = Math.hypot(s.x - px, s.y - py)
+    const [nx, ny] = n < 0.01 ? [-uy, ux] : [(s.x - px) / n, (s.y - py) / n]
+    s.gx = px + nx * (wide + 1) - s.x
+    s.gy = py + ny * (wide + 1) - s.y
+  }
+  return any
+}
+
 /** A tap at (x, y): they scatter into a ring. */
 export function scatter(specks: Speck[], x: number, y: number): boolean {
   let any = false

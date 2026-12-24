@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import { buildLotus, drawLotus, type LotusPaints } from '../pet/lotus'
+import { GROUND_PX } from '../pet/geometry'
 import { buildFrog, LID_PARKED, type FrogRig } from '../pet/model'
 import { buildPad, type LilyPad, PAD_R, PAD_Y } from '../pet/pad'
 import { type PoseName, PoseSpring } from '../pet/poses'
 import { drawBank } from './bankArt'
 import { type BankMesh, buildStanding } from './bankMesh'
-import { aim, airtime, distance, height, HOLD_MAX, landOn, streak, strength, type Verdict } from './hop'
+import { aim, airtime, distance, height, HOLD_MAX, holdFor, landOn, streak, strength, type Verdict } from './hop'
 import { HopCam } from './hopcam'
 import { CARRIED, drawPole, POLE } from './poleArt'
 import { createCanal } from './canal'
@@ -38,6 +39,8 @@ const POOL = 16
 const AHEAD = 16
 /** Seconds after a miss before a press starts the next round. */
 const AGAIN_S = 1
+/** Shown how, on the first leaf with nothing done: the first time; again after that; and to somebody who knows it, seconds. */
+const SHOW_IN = { first: 1.2, again: 6, idle: 7 }
 /** Report played time this often, seconds. */
 const REPORT_S = 5
 
@@ -52,6 +55,8 @@ export interface GameDeps {
   wind: number
   /** How it blows just now, for what grows: radians. */
   breeze: () => number
+  /** Rain on the leaves, 0 to 1. */
+  rain: () => number
   /** How dark it is and how hard it rains, 0..1. */
   weather: () => { night: number; wet: number }
   /** A ripple on the water at a world point. */
@@ -209,6 +214,18 @@ export function createGame(d: GameDeps): Game {
   hud.append(count)
   document.getElementById('pond')?.append(hud)
 
+  // How it is played, shown and not told: a finger that comes down, stays down
+  // while the ring round it fills, and lets go — and the frog hops.
+  const finger = document.createElement('div')
+  finger.className = 'hop-hand'
+  finger.innerHTML =
+    '<svg viewBox="0 0 60 60" width="66" height="66" aria-hidden="true">' +
+    '<circle class="hop-ring" cx="24" cy="20" r="15"/><circle class="hop-ring is-full" cx="24" cy="20" r="15" pathLength="1"/>' +
+    '<path d="M21.6 21.4a2.7 2.7 0 0 1 5.4 0v11.2l9.6 2a4.2 4.2 0 0 1 3.4 4.8l-1.1 7.2a7.2 7.2 0 0 1-7.1 6.1h-4.7a7.2 7.2 0 0 1-5.4-2.5l-8.3-9.7a2.7 2.7 0 0 1 3.9-3.7l4.3 3.8z"/>' +
+    '</svg>'
+  const ring = finger.querySelector<SVGCircleElement>('.is-full')!
+  document.getElementById('pond')?.append(finger)
+
   let width = 1
   let worldH = 1
   let horizon = 1
@@ -244,9 +261,60 @@ export function createGame(d: GameDeps): Game {
   let since = 0
   let unreported = 0
   let ticketOut = false
+  /** Somebody has let go of a hop of their own. */
+  let played = false
   let budget = 0
   let sunkAt = 0
   let face = Math.PI
+
+  /** Being shown how: the hand comes, holds, the frog goes over, waits there, and hops back for whoever is to play. */
+  let demo: { stage: 'come' | 'hold' | 'over' | 'there' | 'back'; t: number; want: number } | null = null
+  /** Seconds to wait on the first leaf before it is shown. */
+  let showIn = SHOW_IN.first
+  let saidAt = -9
+
+  function howto() {
+    if (clock - saidAt < 6) return
+    saidAt = clock
+    d.say('game.howto')
+  }
+  function endDemo() {
+    demo = null
+    finger.classList.remove('is-shown', 'is-down')
+  }
+  function show() {
+    const [a, b] = [leafAt(leaves[0], t), leafAt(leaves[1], t)]
+    demo = { stage: 'come', t: 0, want: holdFor(Math.hypot(b.x - a.x, b.z - a.z), d.wind) }
+    howto()
+  }
+  function stepDemo(dt: number) {
+    if (!demo) return
+    demo.t += dt
+    if (demo.stage === 'come' && demo.t >= 0.9) {
+      demo.stage = 'hold'
+      state = 'hold'
+      held = 0
+      pose('backCrouch')
+    } else if (demo.stage === 'hold' && held >= demo.want) {
+      demo.stage = 'over'
+      hop(1, null)
+    } else if (demo.stage === 'there' && demo.t >= 0.9) {
+      // Back, looking at whoever is to do it now.
+      demo.stage = 'back'
+      face = 0
+      hop(0, null)
+    }
+    const p = onLeaf(frog.x, frog.z)
+    const down = demo.stage === 'hold'
+    if (demo.stage === 'come' || down) {
+      const lift = down ? 0 : 16 * (1 - Math.min(1, demo.t / 0.9)) + 7
+      // Its fingertip beside the frog, on the water: anywhere will do.
+      finger.style.transform = `translate(${p.x + d.size * 0.85 - 26}px, ${-(p.y + GROUND_PX - 66 + 22 + lift - d.size * 0.1)}px)`
+    }
+    ring.style.strokeDashoffset = String(1 - (down ? Math.min(1, held / Math.max(0.01, demo.want)) : 0))
+    finger.classList.toggle('is-shown', demo.stage === 'come' || down)
+    finger.classList.toggle('is-down', down)
+  }
 
   let shownScore = 0
   /** The round is over: its number tall, and under it the most there ever was, or neither. */
@@ -303,13 +371,15 @@ export function createGame(d: GameDeps): Game {
     life.settle(0)
     setResult(false)
     setScore(0)
-    if (rounds <= 3 && !turn.moving && active) d.say('game.howto')
+    showIn = rounds <= 3 && !played ? SHOW_IN.first : SHOW_IN.idle
+    if (rounds <= 3 && !turn.moving && active) howto()
     return true
   }
 
   /** Out of the canal, back the way they came. */
   function leave() {
     if (!active || turned) return
+    endDemo()
     if (unreported > 0) d.played(Math.round(unreported))
     unreported = 0
     turned = true
@@ -328,6 +398,7 @@ export function createGame(d: GameDeps): Game {
   function gone() {
     active = false
     turned = false
+    endDemo()
     fresh = true
     turn.set(0)
     cam.set(0)
@@ -362,7 +433,7 @@ export function createGame(d: GameDeps): Game {
     const end = aim(from, to, dist)
     flight = { from, to: end, d: dist, t: 0, dur: airtime(dist), aimed }
     state = 'air'
-    pose('backLeap')
+    pose(face ? 'backLeap' : 'leap')
     pads[on % POOL]?.kick(260)
   }
 
@@ -375,6 +446,26 @@ export function createGame(d: GameDeps): Game {
     frog.z = f.to.z
     frog.h = 0
     const p = toScreen(frog.x, frog.z)
+    if (demo) {
+      // Shown, not played: it counts for nothing.
+      on = f.aimed
+      const l = leafAt(leaves[on], t)
+      offset = { x: frog.x - l.x, z: frog.z - l.z }
+      feel('land', p)
+      cam.land(leaves[on].z)
+      face = Math.PI
+      pose('backSit')
+      demo.t = 0
+      if (demo.stage === 'over') {
+        demo.stage = 'there'
+        state = 'ride'
+      } else {
+        endDemo()
+        showIn = SHOW_IN.again
+        state = 'ready'
+      }
+      return
+    }
     if (at.verdict === 'miss') {
       d.ripple(p.x, p.y, 1.3)
       d.plop(1)
@@ -477,7 +568,7 @@ export function createGame(d: GameDeps): Game {
   }
 
   function drawBanks() {
-    canal.draw(cam.z - turn.back, onScreen, horizon, width, clock, d.breeze(), open)
+    canal.draw(cam.z - turn.back, onScreen, horizon, width, clock, d.breeze(), open, d.rain())
   }
 
   const onScreen = (x: number, z: number) => {
@@ -568,6 +659,16 @@ export function createGame(d: GameDeps): Game {
     },
     press() {
       if (!active || turn.moving) return
+      if (demo) {
+        // They have seen enough. In the air it comes down first, and hops back at once.
+        if (demo.stage === 'come' || demo.stage === 'hold') {
+          endDemo()
+          state = 'ready'
+        } else {
+          if (demo.stage === 'there') demo.t = 9
+          return
+        }
+      }
       if (state === 'ready' || state === 'ride') {
         state = 'hold'
         held = 0
@@ -583,7 +684,8 @@ export function createGame(d: GameDeps): Game {
       }
     },
     release() {
-      if (!active || state !== 'hold') return
+      if (!active || state !== 'hold' || demo) return
+      played = true
       hop(on + 1, strength(held))
     },
     escape() {
@@ -621,7 +723,7 @@ export function createGame(d: GameDeps): Game {
         if (!turn.moving && turned) return gone()
         if (!turn.moving && state === 'coming') {
           state = 'ready'
-          if (rounds <= 3) d.say('game.howto')
+          if (rounds <= 3) howto()
         }
       } else if (turned) return gone()
       if (turned && cam.z < 0.01 && on !== 0) {
@@ -632,7 +734,13 @@ export function createGame(d: GameDeps): Game {
         face = 0
         pose('sit')
       }
-      if (!turn.moving) {
+      if (state === 'ready' && !demo && !turn.moving && !turned && !d.calm && !ticketOut) {
+        showIn -= dt
+        if (showIn <= 0) show()
+      }
+      stepDemo(dt)
+      // What it takes to be shown is not taken off anybody's time.
+      if (!turn.moving && !demo) {
         since += dt
         unreported += dt
       }
@@ -646,7 +754,7 @@ export function createGame(d: GameDeps): Game {
         if (state === 'ready' || state === 'ride' || state === 'sunk') tiredOut()
       }
       cam.step(dt)
-      if (state === 'hold') held = Math.min(HOLD_MAX + 0.5, held + dt)
+      if (state === 'hold') held = Math.min(HOLD_MAX + 0.5, held + dt * (demo ? 0.6 : 1))
       if (state === 'air' && flight) {
         flight.t += dt
         const u = Math.min(1, flight.t / flight.dur)
@@ -666,7 +774,7 @@ export function createGame(d: GameDeps): Game {
       for (const p of pads) if (p.root.visible) p.step(dt, performance.now())
       drawLeaves()
       drawBanks()
-      life.step(dt, { from: cam.z - Math.min(turn.back, 1), at: onScreen, course, horizon, ...d.weather() })
+      life.step(dt, { from: cam.z - Math.min(turn.back, 1), at: onScreen, course, horizon, ...d.weather(), clear: (x, z) => leaves.every((l) => Math.abs(l.z - z) > 2 || Math.hypot(l.x - x, l.z - z) > l.r * (l.kind === 'log' ? LOG_LONG : 1) + 0.35) })
       drawFrog(dt)
       hud.style.setProperty('--veil', String(Math.max(cam.veil, turn.veil)))
     },
@@ -674,6 +782,7 @@ export function createGame(d: GameDeps): Game {
       about: life.where(),
       turn: [+turn.pan.toFixed(2), +turn.ride.toFixed(2), +turn.back.toFixed(2)],
       state,
+      demo: demo?.stage ?? null,
       on,
       pads: pads0,
       camZ: +cam.z.toFixed(3),
@@ -706,6 +815,7 @@ export function createGame(d: GameDeps): Game {
       under.geometry.dispose()
       under.material.dispose()
       hud.remove()
+      finger.remove()
     },
   }
 }

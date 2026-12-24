@@ -8,11 +8,14 @@ import { createCurtain, type Curtain, hangStill } from './curtain'
 import { sizeAtAge, stageAt, yearsOld } from './age'
 import { BANK_AT, BANK_KINDS, type BankKind, drawBank, drawStep, duckweedAt } from './bankArt'
 import { type BankMesh, buildStanding } from './bankMesh'
-import { part, scatter, type Speck, speck, step as weedStep } from './duckweed'
+import { keepOff, part, scatter, type Speck, speck, step as weedStep } from './duckweed'
 import { livesAt, sizeAt } from './depth'
 import { metreAt } from './far'
 import { SLANT, type Stroke } from './hand'
-import { Buoy, Log, type Round } from './log'
+import { slabSize } from '../pet/paint/things'
+import { createLap, type Shore } from './lap'
+import { Buoy, type Knock, Log, LOG_THICK, type Round } from './log'
+import type { PondColors } from './palette'
 import { LIFT, Rock, type Sea } from './rock'
 import type { Blow, Solid } from './skip'
 import { type By, grassBy, NEAR } from './verge'
@@ -71,6 +74,13 @@ const BULK: Partial<Record<BankKind, Bulk[]>> = {
   bamboo: [{ x: 0, y: 0, rx: 26, ry: 6, top: 100, kind: 'stalks', sound: 'wood', keep: 0.35 }],
   bridge: [{ x: 0, y: 0, rx: 56, ry: 4, top: 8, kind: 'stalks', sound: 'wood', keep: 0.4 }],
 }
+/** The edge of the water on what stands in it (`lap.ts`): how wide and how deep each is there, how far its foot is painted down, and how much of that the water climbs. Units. */
+const EDGE = {
+  willow: { rx: 63, ry: 5, y: 4, deep: 1, climb: 1.7 },
+  stone: { rx: 34, ry: 8.4, y: 2, deep: 2, climb: 2.6 },
+  driftwood: { rx: 55, ry: 4, y: 0, deep: 0, climb: 0 },
+} as const
+const EDGED = Object.keys(EDGE) as (keyof typeof EDGE)[]
 const SLAB: Bulk = { x: 0, y: 1, rx: 17, ry: 7, top: 6, kind: 'hard', sound: 'stone', keep: 0.45 }
 
 interface Live {
@@ -107,6 +117,7 @@ export interface Bank {
   path: () => { stones: { x: number; y: number; s: number }[]; hump: { x: number; y: number; s: number } }
   drag: (s: Stroke) => void
   tap: (x: number, y: number) => void
+  setColors: (c: PondColors, night: number) => void
   /** Whether the water shows them upside down. */
   setMirror: (on: boolean) => void
   dispose: () => void
@@ -119,7 +130,7 @@ function weedOf(mesh: BankMesh, stage: number): Live['weed'] {
 }
 
 /** `drive`: which way the day's wind takes what drifts, and how hard; `clear`: what else is on the water, for it to go round. */
-export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear: () => Round[] = () => []): Bank {
+export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear: () => Round[] = () => [], knock: Knock = () => {}): Bank {
   const root = new THREE.Group()
   const live = new Map<BankKind, Live>()
   /** The path to the willow, stone by stone. */
@@ -130,12 +141,16 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
   let horizon = 1
   let mirrors = true
   const log = new Log(Math.random)
+  const lap = createLap()
+  root.add(lap.root)
   const buoy = new Buoy()
   /** The grass that comes by itself: a group of it by each thing it grows by. */
   const grass = new Map<string, { mesh: BankMesh; key: string; sway: Sway }>()
   /** What the log goes round, and seconds until that is looked at again. */
   let round: Round[] = []
   let lookIn = 0
+  /** How much further up the log the water stands than it would on a flat pond, units. */
+  let behind = 0
 
   const where = (kind: BankKind) => {
     if (kind === 'driftwood') {
@@ -158,7 +173,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
       const p = where(l.kind)
       return (BULK[l.kind] ?? []).map((b) => ({ x: p.x + b.x * BANK_PX * p.s, y: p.y - b.y * BANK_PX * p.s, r: b.rx * BANK_PX * p.s }))
     })
-    const path = steppingStones(width, horizon).map(({ x, d }) => ({ x, y: horizon * (1 - d), r: 26 * sizeAt(d) }))
+    const path = steppingStones(width, horizon).map(({ x, d }) => ({ x, y: horizon * (1 - d), r: 33 * sizeAt(d) }))
     round = [...own, ...path, ...clear()]
   }
 
@@ -170,10 +185,35 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
     const turned = l.kind === 'driftwood' ? log.at(width, horizon) : null
     if (afloat) l.mesh.root.rotation.z = (turned?.lean ?? 0) + (turned ? buoy.tip : 0) + Math.atan(l.rock.across / (afloat.r * p.s))
     // It is painted from its underside up, and lies as deep as it lies.
-    const under = turned ? buoy.deep * BANK_PX : 0
+    // Heavy as it is, it is a little behind the water: now deeper in it, and now less deep.
+    const under = turned ? (buoy.deep + behind) * BANK_PX : 0
     if (turned) l.mesh.float(under + (l.float?.dip ?? 0) / p.s, -Math.tan(buoy.tip) * turned.long)
-    l.mesh.root.position.set(p.x + at.x, p.y + at.y - under * p.s, -800 + (horizon - p.y) * 0.8 + (BANK_AT[l.kind].flat ? -2 : 2))
+    l.mesh.root.position.set(p.x + at.x, p.y + at.y - (turned ? buoy.deep * BANK_PX : 0) * p.s, -800 + (horizon - p.y) * 0.8 + (BANK_AT[l.kind].flat ? -2 : 2))
     l.mesh.root.scale.set(p.s * g * (turned?.long ?? 1), p.s * g, p.s * g)
+  }
+
+  /** Where the water has an edge. */
+  function edges(): Shore[] {
+    const out: Shore[] = steps.map((m, i) => {
+      const k = m.root.scale.x * BANK_PX
+      const { rx, ry, deep } = slabSize(i)
+      return { x: m.root.position.x, y: m.root.position.y, z: m.root.position.z + 0.5, px: k, rx, ry, deep, climb: deep * 0.78 }
+    })
+    for (const kind of EDGED) out.push(edgeOf(kind))
+    return out
+  }
+  function edgeOf(kind: keyof typeof EDGE): Shore {
+    const l = live.get(kind)
+    const { rx, ry, y, deep, climb } = EDGE[kind]
+    if (!l) return { x: -999, y: -999, z: -900, px: 1, rx, ry, deep, climb }
+    const p = where(kind)
+    const k = p.s * BANK_PX
+    // The log is a long thing that turns: as wide as it is seen, and its ring lies behind it.
+    if (kind === 'driftwood') {
+      const at = log.at(width, horizon)
+      return { x: p.x, y: p.y + l.rock.lift - 1.5 * p.s, z: l.mesh.root.position.z - 1, px: k, rx: rx * at.long, ry: ry + 10 * Math.abs(Math.sin(at.lean)), deep, climb }
+    }
+    return { x: p.x, y: p.y - y * k, z: l.mesh.root.position.z + 0.5, px: k, rx, ry, deep, climb }
   }
 
   function layPath() {
@@ -234,6 +274,16 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
     l.mesh.dispose()
     root.remove(l.mesh.root)
     live.delete(l.kind)
+  }
+
+  /** The log has run into something: it rocks, and whoever keeps the water is told. */
+  const bumped: Knock = (at) => {
+    const l = live.get('driftwood')
+    if (l) {
+      l.rock.knock(-at.end * 26 * Math.min(1, at.hard * 2), 0)
+      if (l.float) l.float.dipV += 8 * Math.min(1, at.hard * 2)
+    }
+    knock(at)
   }
 
   /** A stone has struck it. */
@@ -297,7 +347,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
           sway: STILL.has(kind) ? null : swayOf('leaf', mesh.height, kind.length / 14),
           grow: was && opts.grow && !calm ? SWELL : 1,
           float: AFLOAT[kind] ? tether() : null,
-          rock: new Rock(),
+          rock: new Rock(kind === 'driftwood'),
           weed: kind === 'duckweed' ? weedOf(mesh, stage) : null,
           curtain,
         }
@@ -305,6 +355,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
         place(l)
       }
       sow()
+      lap.set(edges())
     },
     layout(w, hz) {
       width = w
@@ -315,6 +366,8 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
       log.place(width, horizon, round)
       for (const l of live.values()) place(l)
       if (stepStage >= 0) sow()
+      lap.setHorizon(horizon)
+      lap.set(edges())
     },
     step(dt, t, wind, sea) {
       if (!calm) {
@@ -323,7 +376,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
           lookIn = 0.4
           lookRound()
         }
-        log.step(dt, drive, width, horizon, round)
+        log.step(dt, drive, width, horizon, round, bumped)
       }
       if (!calm)
         for (const g of grass.values()) {
@@ -342,8 +395,19 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
           drift(l.float, dt, slack * p.s)
           l.rock.step(dt, sea, p.x + l.float.dx, p.y + l.float.dy * SLANT + y * p.s, r * p.s, SLANT, sizeAt(1 - p.y / horizon))
           if (settled(l.float)) Object.assign(l.float, tether())
-          if (l.kind === 'driftwood') buoy.step(dt)
+          if (l.kind === 'driftwood') {
+            buoy.step(dt)
+            behind = Math.max(-0.2, Math.min(0.25, ((sea.swell?.(p.x, p.y) ?? 0) * livesAt(1 - p.y / horizon) - l.rock.lift) / (LOG_THICK * BANK_PX * p.s))) * LOG_THICK
+          }
           place(l)
+        }
+        if (l.weed && live.has('driftwood')) {
+          // The log goes through it, and it makes way.
+          const [at, p] = [log.at(width, horizon), where(l.kind)]
+          const s = LOG * livesAt(at.d)
+          const [half, up] = [50 * BANK_PX * s * Math.cos(at.lean), 50 * BANK_PX * s * Math.sin(at.lean)]
+          const to = (x: number, y: number) => [(at.x + x - p.x) / p.s, (at.y + 9 * s + y - p.y) / p.s / WEED_SLANT] as const
+          if (keepOff(l.weed.specks, ...to(-half, -up), ...to(half, up), (17 * s) / p.s / WEED_SLANT)) l.weed.moving = true
         }
         if (l.weed && (l.weed.moving || l.weed.lifted || sea.moving)) {
           l.weed.moving = weedStep(l.weed.specks, dt)
@@ -365,7 +429,11 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
         swayStep(l.sway, wind.at(l.mesh.root.position.x, t) * 0.35, dt)
         l.mesh.pose(l.sway.bend)
       }
+      if (calm) return
+      if (live.has('driftwood')) lap.move(steps.length + EDGED.indexOf('driftwood'), edgeOf('driftwood'))
+      lap.step(dt, t, sea)
     },
+    setColors: (c, night) => lap.setColors(c, night),
     spot(kind) {
       return live.has(kind) ? where(kind) : null
     },

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { CELL, paintCanal, type Plant } from './canalArt'
 import type { PondColors } from './palette'
+import { type Build, BUILDS, Gale, KEPT, RATE } from './gale'
 import { MOUTH } from './turn'
 import { dice } from './weather'
 
@@ -42,31 +43,57 @@ vec3 colourOf(float light, float far) {
   return mix(mix(uDark, uLight, l * mix(l, 1.0, 0.45)), uAir, far);
 }
 `
+/** How much later the wind is there, seconds a unit of the way. */
+const LATER = 0.11
+
 const PLANT_VERT = /* glsl */ `
 attribute vec4 aMap;
-/** px the wind moves this corner; how far down the canal; its own beat; and which bank, with how many px it bobs. */
+/** Its height in px, nought for what does not move; how far down the canal; its own beat; and which bank, with how many px it bobs. */
 attribute vec4 aSway;
+/** How far up it this is, 0 to 1; its build (gale.ts); and how far off its middle, -1 to 1. */
+attribute vec3 aBend;
+uniform sampler2D uPast;
+uniform vec2 uHead;
+uniform float uFrom;
 uniform float uTime;
-uniform float uWind;
+uniform float uRain;
 varying vec4 vMap;
 varying float vY;
+varying float vStir;
+vec4 moment(float back) {
+  return texelFetch(uPast, ivec2(int(mod(uHead.x - back, ${KEPT}.0)), 0), 0);
+}
 void main() {
   vMap = aMap;
   vY = position.y;
   float t = uTime;
-  float side = sign(aSway.w);
-  // A light air and no more: it is there to be hopped along, and the banks are only to be alive.
-  // The wind comes up the canal in gusts, and each bends to it as it gets there, and swings back after.
-  float gust = max(0.0, sin(aSway.y * 0.55 - t * 1.15 + 1.4 * sin(t * 0.21)) + 0.45 * sin(aSway.y * 0.21 - t * 0.7 + side));
-  gust *= gust;
-  float beat = t * (1.05 + 0.3 * sin(aSway.z)) + aSway.z;
-  // Which way it blows: turning about, it passes through a calm.
-  float way = uWind / (abs(uWind) + 0.03);
+  // What the wind did to its kind when it came by here, and no two get it in the same moment.
+  float ago = max(0.0, (aSway.y - uFrom) * ${LATER.toFixed(2)}) + 0.3 + 0.3 * sin(aSway.z * 3.0);
+  float back = clamp(ago * ${RATE}.0 - uHead.y + 1.0, 1.0, ${KEPT - 3}.0);
+  vec4 lean = mix(moment(floor(back)), moment(floor(back) + 1.0), fract(back));
+  float build = aBend.y;
+  float over = build < 0.5 ? lean.x : build < 1.5 ? lean.y : build < 2.5 ? lean.z : lean.w;
+  // How hard it blows here, 0 to 1, by the grass.
+  float hard = clamp(abs(lean.x) / 0.13, 0.0, 1.0);
+  float h = aBend.x;
+  // It is held at the foot: bent like a rod, and a trunk not at all before its crown.
+  float rod = build > 2.5 ? smoothstep(0.2, 1.0, h) * h : h * h;
+  float x = over * rod * (0.85 + 0.3 * fract(aSway.z * 7.3));
+  // Within that the boughs go each at a time of its own, the more the harder it blows; blades quicker than boughs.
+  float bough = build > 2.5 ? 0.0065 : build > 1.5 ? 0.011 : 0.012;
+  float beat = build > 2.5 ? 2.6 : build > 1.5 ? 3.0 : 5.2;
+  x += bough * (0.12 + hard) * rod * sin(t * beat * (0.9 + 0.2 * fract(aSway.z * 3.7)) + aSway.z + aBend.z * 1.7 + h * 2.4);
+  // A drop on it, now and then.
+  float drop = fract(t * 0.9 + aSway.z * 5.1);
+  x += uRain * (build > 1.5 ? 0.0015 : 0.012) * rod * exp(-7.0 * drop) * sin(drop * 34.0);
   vec3 p = position;
-  p.x += aSway.x * (uWind * 0.8 + way * 0.018 * gust + (0.005 + 0.009 * gust + 0.03 * abs(uWind)) * sin(beat) + 0.002 * sin(beat * 2.3));
+  p.x += aSway.x * x;
   #ifndef MIRROR
+  // Over to the side is also down.
+  p.y -= aSway.x * 0.6 * x * x / max(h, 0.2);
   p.y += (abs(aSway.w) - 1.0) * sin(t * 1.4 + aSway.z);
   #endif
+  vStir = 0.35 + 2.2 * hard + uRain;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }
 `
@@ -77,6 +104,7 @@ uniform float uTime;
 uniform float uStir;
 varying vec4 vMap;
 varying float vY;
+varying float vStir;
 void main() {
   vec2 at = vMap.xy;
   #ifdef MIRROR
@@ -88,7 +116,7 @@ void main() {
   // The leaves of the trees, that is: the top row of the sheet, and not their stems.
   // Not where they are drawn small, though: there it is no leaf that moves, it is a flicker.
   float close = 1.0 - smoothstep(1.2, 3.0, 2048.0 * abs(dFdx(vMap.x)));
-  at += close * uStir * step(at.y, 0.25) * (1.0 - smoothstep(0.42, 0.62, at.y * 4.0)) * vec2(sin(vY * 0.31 + uTime * 2.7 + at.x * 90.0) + 0.6 * sin(at.x * 260.0 - uTime * 3.9), 0.7 * sin(at.x * 210.0 + uTime * 3.1));
+  at += close * uStir * vStir * step(at.y, 0.25) * (1.0 - smoothstep(0.42, 0.62, at.y * 4.0)) * vec2(sin(vY * 0.31 + uTime * 2.7 + at.x * 90.0) + 0.6 * sin(at.x * 260.0 - uTime * 3.9), 0.7 * sin(at.x * 210.0 + uTime * 3.1));
   #endif
   vec4 s = texture2D(uMap, at);
   float light = s.r / max(s.a, 0.004);
@@ -144,10 +172,17 @@ interface Item {
   size: number
   flip: boolean
   light: number
-  /** How much of the wind it takes. */
+  /** Whether the wind takes it: a stone and what is miles off stand still. */
   give: number
   phase: number
 }
+
+/** What the wind has to do with. */
+const BUILD: Partial<Record<Plant, Build>> = {
+  broad: 'tree', oak: 'tree', willow: 'tree', bamboo: 'cane', palm: 'cane', banana: 'cane', shrub: 'herb', hibiscus: 'herb', fern: 'herb', taro: 'herb', iris: 'herb',
+  plume: 'herb', cattail: 'herb', daisy: 'herb', spike: 'herb', clover: 'herb', hyacinth0: 'herb', hyacinth1: 'herb',
+}
+const buildOf = (p: Plant) => BUILDS.indexOf(BUILD[p] ?? 'grass')
 
 /** How high the bank is, `out` from its foot. */
 export const rise = (out: number) => (out <= 0 ? 0 : 0.2 * Math.min(1, out / 0.22) + 0.12 * Math.min(1, out / 1.6) + 0.03 * Math.min(7, Math.max(0, out - 1.6)))
@@ -222,7 +257,7 @@ export interface Canal {
    * says how big a unit is there; `open` is how far the reeds have parted at
    * its mouth.
    */
-  draw: (from: number, at: (x: number, z: number) => { x: number; y: number; px: number }, horizon: number, width: number, t: number, wind: number, open: number) => void
+  draw: (from: number, at: (x: number, z: number) => { x: number; y: number; px: number }, horizon: number, width: number, t: number, wind: number, open: number, rain: number) => void
   /** `night`: 0 noon, 1 midnight. */
   setColors: (c: PondColors, night: number) => void
   dispose: () => void
@@ -234,6 +269,7 @@ class Quads {
   private readonly at: THREE.BufferAttribute
   private readonly map: THREE.BufferAttribute
   private readonly sway: THREE.BufferAttribute
+  private readonly bend: THREE.BufferAttribute
   n = 0
   private readonly most: number
   constructor(most: number, kind = 'aMap') {
@@ -243,25 +279,44 @@ class Quads {
     this.geometry.setAttribute('position', this.at)
     this.geometry.setAttribute(kind, this.map)
     this.sway = new THREE.BufferAttribute(new Float32Array(most * 4 * 4), 4).setUsage(THREE.DynamicDrawUsage)
-    if (kind === 'aMap') this.geometry.setAttribute('aSway', this.sway)
+    this.bend = new THREE.BufferAttribute(new Float32Array(most * 4 * 3), 3).setUsage(THREE.DynamicDrawUsage)
+    if (kind === 'aMap') this.geometry.setAttribute('aSway', this.sway).setAttribute('aBend', this.bend)
     const index = new Uint32Array(most * 6)
     for (let i = 0; i < most; i += 1) index.set([0, 1, 2, 0, 2, 3].map((k) => i * 4 + k), i * 6)
     this.geometry.setIndex(new THREE.BufferAttribute(index, 1))
   }
-  /** Four corners in turn, the upper two first: where, and what goes with it. `sway` is how the wind takes them. */
-  put(c: readonly (readonly [number, number, number, number, number, number])[], sway?: readonly [number, number, number, number]) {
+  /** Four corners in turn, the upper two first: where, and what goes with it. */
+  put(c: readonly (readonly [number, number, number, number, number, number])[]) {
     if (this.n >= this.most) return
     const i = this.n * 4
     for (let k = 0; k < 4; k += 1) {
       this.at.setXYZ(i + k, c[k][0], c[k][1], 0)
       this.map.setXYZW(i + k, c[k][2], c[k][3], c[k][4], c[k][5])
-      if (sway) this.sway.setXYZW(i + k, k < 2 ? sway[0] : 0, sway[1], sway[2], sway[3])
     }
     this.n += 1
   }
+  /**
+   * A whole picture, its foot at (x, y), `high` px up (or down, in the water),
+   * in as many rows as it takes for it to bend and not to lean: `v` is its top
+   * and foot in the sheet, `light` too.
+   */
+  stand(x: number, y: number, px: number, high: number, u: readonly [number, number], v: readonly [number, number], fog: number, light: readonly [number, number], sway: readonly [number, number, number, number], build: number, rows: number) {
+    for (let r = 0; r < rows && this.n < this.most; r += 1) {
+      const i = this.n * 4
+      for (let k = 0; k < 4; k += 1) {
+        const h = (k < 2 ? r + 1 : r) / rows
+        const right = k === 1 || k === 2
+        this.at.setXYZ(i + k, x + (right ? px / 2 : -px / 2), y + h * high, 0)
+        this.map.setXYZW(i + k, u[right ? 1 : 0], v[1] + (v[0] - v[1]) * h, fog, light[1] + (light[0] - light[1]) * h)
+        this.sway.setXYZW(i + k, sway[0], sway[1], sway[2], sway[3])
+        this.bend.setXYZ(i + k, h, build, right ? 1 : -1)
+      }
+      this.n += 1
+    }
+  }
   send() {
     this.geometry.setDrawRange(0, this.n * 6)
-    for (const a of [this.at, this.map, this.sway]) {
+    for (const a of [this.at, this.map, this.sway, this.bend]) {
       a.clearUpdateRanges()
       a.addUpdateRange(0, this.n * 4 * a.itemSize)
       a.needsUpdate = true
@@ -271,13 +326,19 @@ class Quads {
 
 export function createCanal(seed: number, calm: boolean): Canal {
   const root = new THREE.Group()
+  const gale = new Gale()
+  const past = new THREE.DataTexture(gale.past, KEPT, 1, THREE.RGBAFormat, THREE.FloatType)
+  let clock = -1
   const uniforms = {
     uDark: { value: new THREE.Color() },
     uLight: { value: new THREE.Color() },
     uAir: { value: new THREE.Color() },
     uMap: { value: null as THREE.Texture | null },
     uTime: { value: 0 },
-    uWind: { value: 0 },
+    uPast: { value: past },
+    uHead: { value: new THREE.Vector2() },
+    uFrom: { value: 0 },
+    uRain: { value: 0 },
     uStir: { value: calm ? 0 : 0.0007 },
   }
   const flat = { transparent: true, depthWrite: false, side: THREE.DoubleSide } as const
@@ -291,11 +352,11 @@ export function createCanal(seed: number, calm: boolean): Canal {
   const plantMat = new THREE.ShaderMaterial({ uniforms, vertexShader: PLANT_VERT, fragmentShader: PLANT_FRAG, ...flat })
   const mirrorMat = new THREE.ShaderMaterial({ uniforms, vertexShader: PLANT_VERT, fragmentShader: PLANT_FRAG, defines: { MIRROR: '' }, ...flat })
   const landMat = new THREE.ShaderMaterial({ uniforms, vertexShader: LAND_VERT, fragmentShader: LAND_FRAG, ...flat })
-  const below = new Quads(1900)
+  const below = new Quads(3200)
   const land = new Quads(1400, 'aAt')
   mesh(below, mirrorMat, -940)
   mesh(land, landMat, -930)
-  const stretches = Array.from({ length: STRETCH }, () => new Quads(1500))
+  const stretches = Array.from({ length: STRETCH }, () => new Quads(3000))
   const parts = stretches.map((q) => mesh(q, plantMat, -920))
   const slots = new Map<number, Item[]>()
   let grows = seed
@@ -322,9 +383,16 @@ export function createCanal(seed: number, calm: boolean): Canal {
       slots.clear()
       built = ''
     },
-    draw(from, at, horizon, width, t, wind, open) {
+    draw(from, at, horizon, width, t, wind, open, rain) {
       uniforms.uTime.value = t % 7200
-      uniforms.uWind.value = calm ? 0 : wind
+      if (!calm) {
+        gale.step(clock < 0 ? 0 : t - clock, wind)
+        clock = t
+        past.needsUpdate = true
+        uniforms.uHead.value.set(gale.head % KEPT, gale.part)
+        uniforms.uFrom.value = from
+        uniforms.uRain.value = rain
+      }
       const o = at(0, MOUTH)
       const now = [from, o.x, o.y, o.px, horizon, width, open].map((n) => n.toFixed(3)).join()
       if (now === built) return
@@ -385,20 +453,21 @@ export function createCanal(seed: number, calm: boolean): Canal {
         const high = up * p.px
         const bob = b.out < 0 && !calm ? 0.02 * p.px : 0
         const y = p.y + high
-        const sway = [calm ? 0 : b.give * px, b.z, b.phase, b.side * (1 + bob)] as const
+        const sway = [calm || !b.give ? 0 : px, b.z, b.phase, b.side * (1 + bob)] as const
         const [cx, cy, side] = CELL[b.plant]
         const inset = 1.5 / 2048
         const [u0, u1] = b.flip ? [cx + side - inset, cx + inset] : [cx + inset, cx + side - inset]
         const [v0, v1] = [cy + inset, cy + side - 4 / 2048]
         const fog = hazeAt(away)
-        const [x0, x1] = [p.x - px / 2, p.x + px / 2]
+        const build = buildOf(b.plant)
+        const rows = calm || !b.give || px < 26 ? 1 : px < 70 ? 2 : px < 180 ? 4 : 6
         // What stands well back does not reach the water, unless it is tall.
         if (b.out < 1 || b.size > 2) {
           const foot2 = p.y - high
-          below.put([[x0, foot2 - px * 0.94, u0, v0, fog, 1], [x1, foot2 - px * 0.94, u1, v0, fog, 1], [x1, foot2, u1, v1, fog, 0], [x0, foot2, u0, v1, fog, 0]], sway)
+          below.stand(p.x, foot2, px, -px * 0.94, [u0, u1], [v0, v1], fog, [1, 0], sway, build, Math.min(3, rows))
         }
         const low = 0.72 * b.light
-        stretches[s].put([[x0, y + px, u0, v0, fog, b.light], [x1, y + px, u1, v0, fog, b.light], [x1, y, u1, v1, fog, low], [x0, y, u0, v1, fog, low]], sway)
+        stretches[s].stand(p.x, y, px, px, [u0, u1], [v0, v1], fog, [b.light, low], sway, build, rows)
         levels[s] = Math.max(levels[s], horizon - p.y)
       }
       // A wood at the end of it, too far off to come any nearer.
@@ -440,6 +509,7 @@ export function createCanal(seed: number, calm: boolean): Canal {
     },
     dispose() {
       uniforms.uMap.value?.dispose()
+      past.dispose()
       for (const m of [plantMat, mirrorMat, landMat]) m.dispose()
       for (const q of [below, land, ...stretches]) q.geometry.dispose()
     },
