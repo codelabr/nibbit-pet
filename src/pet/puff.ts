@@ -4,9 +4,9 @@ import * as THREE from 'three'
  * Cartoon gas: a few soft clouds that bloom, drift and thin out.
  *
  * Drawn in the pet's own scene, so like everything else there it is measured in
- * CSS pixels. Each cloud is two meshes — a filled disc and a ring around it —
- * because a filled blob alone reads as a smudge next to a frog that has a hard
- * outline. Matching the outline is what makes it belong to the same drawing.
+ * CSS pixels. Each cloud is two meshes: a soft blob, and a darker, wider one
+ * under it, low, which is the cloud's own shade and what parts it from a page
+ * as pale as it is.
  *
  * The pool is fixed and reused. A burst allocating geometry would hitch the
  * frame it happens on, which is the one frame anybody is looking at.
@@ -16,8 +16,8 @@ const POOL = 10
 
 /** Where a cloud is in its life, and what it looked like getting there. */
 interface Cloud {
-  disc: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>
-  ring: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>
+  disc: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>
+  shade: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>
   x: number
   y: number
   vx: number
@@ -43,35 +43,45 @@ const rand = (low: number, high: number) => low + Math.random() * (high - low)
 
 export function buildPuffs(fill: string, line: string): PuffCloud {
   const root = new THREE.Group()
-  const discGeom = new THREE.CircleGeometry(1, 20)
-  const ringGeom = new THREE.RingGeometry(0.86, 1, 22)
+  // Full in the middle and nothing at the edge, over six rings, so that it
+  // falls off as a cloud does and not as a cone.
+  const geometry = new THREE.RingGeometry(0.001, 1, 28, 6)
+  const alpha = (q: number) => (1 - q * q) ** 1.6
+  const at = geometry.getAttribute('position')
+  geometry.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(
+      Array.from({ length: at.count }, (_, i) => [1, 1, 1, alpha(Math.min(1, Math.hypot(at.getX(i), at.getY(i))))]).flat(),
+      4,
+    ),
+  )
   const clouds: Cloud[] = []
 
   for (let i = 0; i < POOL; i += 1) {
     const disc = new THREE.Mesh(
-      discGeom,
-      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false }),
+      geometry,
+      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, vertexColors: true }),
     )
-    const ring = new THREE.Mesh(
-      ringGeom,
-      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false }),
+    const shade = new THREE.Mesh(
+      geometry,
+      new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, vertexColors: true }),
     )
     // Behind the frog. Gas leaving an animal goes away from the viewer, and
     // more to the point the animal is the thing worth looking at.
     disc.renderOrder = -12
-    ring.renderOrder = -11
+    shade.renderOrder = -13
     disc.visible = false
-    ring.visible = false
+    shade.visible = false
     disc.frustumCulled = false
-    ring.frustumCulled = false
-    root.add(disc, ring)
-    clouds.push({ disc, ring, x: 0, y: 0, vx: 0, vy: 0, size: 1, grow: 0, age: 0, life: 0 })
+    shade.frustumCulled = false
+    root.add(shade, disc)
+    clouds.push({ disc, shade, x: 0, y: 0, vx: 0, vy: 0, size: 1, grow: 0, age: 0, life: 0 })
   }
 
   const setColors = (nextFill: string, nextLine: string) => {
     for (const cloud of clouds) {
       cloud.disc.material.color.setStyle(nextFill)
-      cloud.ring.material.color.setStyle(nextLine)
+      cloud.shade.material.color.setStyle(nextLine)
     }
   }
   setColors(fill, line)
@@ -105,7 +115,7 @@ export function buildPuffs(fill: string, line: string): PuffCloud {
     for (const cloud of clouds) {
       if (cloud.age >= cloud.life) {
         cloud.disc.visible = false
-        cloud.ring.visible = false
+        cloud.shade.visible = false
         continue
       }
       alive += 1
@@ -125,13 +135,13 @@ export function buildPuffs(fill: string, line: string): PuffCloud {
       const fade = through < 0.16 ? through / 0.16 : 1 - (through - 0.16) / 0.84
 
       cloud.disc.visible = true
-      cloud.ring.visible = true
+      cloud.shade.visible = true
       cloud.disc.position.set(cloud.x, cloud.y, 0)
-      cloud.ring.position.set(cloud.x, cloud.y, 0)
-      cloud.disc.scale.setScalar(size)
-      cloud.ring.scale.setScalar(size)
-      cloud.disc.material.opacity = 0.38 * fade
-      cloud.ring.material.opacity = 0.5 * fade
+      cloud.shade.position.set(cloud.x + size * 0.06, cloud.y - size * 0.12, 0)
+      cloud.disc.scale.setScalar(size * 1.2)
+      cloud.shade.scale.setScalar(size * 1.35)
+      cloud.disc.material.opacity = 0.8 * fade
+      cloud.shade.material.opacity = 0.34 * fade
     }
   }
 
@@ -142,11 +152,10 @@ export function buildPuffs(fill: string, line: string): PuffCloud {
     busy: () => alive > 0,
     setColors,
     dispose() {
-      discGeom.dispose()
-      ringGeom.dispose()
+      geometry.dispose()
       for (const cloud of clouds) {
         cloud.disc.material.dispose()
-        cloud.ring.material.dispose()
+        cloud.shade.material.dispose()
       }
     },
   }

@@ -15,6 +15,7 @@ import { buildEnvelope, createBlossom } from './blossom'
 import type { GuestKind } from './guestArt'
 import { Visit } from './guests'
 import { lotusPaints } from './lotus'
+import { HALO } from './paint/light'
 import type { Sample } from './touch'
 import { createDent, type Dent, type Grab } from './dent'
 import type { Habit } from './settings'
@@ -55,7 +56,7 @@ import {
  * **The world is measured in CSS pixels.** The camera is orthographic with a
  * frustum exactly the size of the viewport, so a world unit *is* a pixel: the
  * ground is y=0, the walls are the window's edges, gravity is in px/s², and the
- * outline shader's thickness is a width on screen. Nothing has to be converted
+ * halo shader's thickness is a width on screen. Nothing has to be converted
  * anywhere, which is the only reason the physics reads as plainly as it does.
  *
  * Orthographic and not perspective on purpose: a pet that is dragged into a
@@ -366,7 +367,7 @@ export function createPet(options: {
   scene.add(fill)
   scene.add(new THREE.AmbientLight(0xffffff, 0.9))
 
-  const rig: FrogRig = buildFrog(options.colors)
+  const rig: FrogRig = buildFrog(options.colors, { halo: HALO })
   rig.root.scale.setScalar(PET_PX)
   scene.add(rig.root)
 
@@ -375,25 +376,15 @@ export function createPet(options: {
   const puffs: PuffCloud = buildPuffs(options.colors.puff, options.colors.line)
   scene.add(puffs.root)
 
-  // Home. Added before the frog so that where the two overlap the depth buffer
-  // decides — and it decides correctly, because the leaf is tilted: its near
-  // rim is genuinely closer to the camera than the frog's feet and draws over
-  // them, which is most of what says the animal is *on* the leaf rather than
-  // in front of it.
-  const pad: LilyPad = buildPad(
-    {
-      pad: options.colors.pad,
-      vein: options.colors.padVein,
-      water: options.colors.water,
-      line: options.colors.line,
-    },
-    calm,
-  )
+  // Home. It lies well behind the frog and writes no depth: the frog is solid
+  // and drawn first, and the leaf goes round it.
+  // Painted for a window with nothing behind it: a halo parts it from the desktop.
+  const paints = lotusPaints(options.colors, { size: 512, most: 4, halo: HALO, fog: false })
+  const pad: LilyPad = buildPad({ water: options.colors.water }, paints.album, calm)
   scene.add(pad.root)
 
   // ── The corner pond (M2-12) ─────────────────────────────────────────────
   // Plants and pods share their materials with the guests, one set a theme.
-  const paints = lotusPaints(options.colors)
   const today = new Date()
   const daySeed = today.getFullYear() * 400 + today.getMonth() * 32 + today.getDate()
   const garden: Garden = createGarden(pad, paints, calm, daySeed)
@@ -1780,7 +1771,7 @@ export function createPet(options: {
     camera.top = height - GROUND_PX
     camera.bottom = -GROUND_PX
     camera.updateProjectionMatrix()
-    // 0.625 is where the haunches actually end; the rest is the outline plus
+    // 0.625 is where the haunches actually end; the rest is the halo plus
     // enough not to have the frog pressed flat against the glass.
     bounds.left = PET_PX * 0.7
     bounds.right = width - PET_PX * 0.7
@@ -2819,12 +2810,7 @@ export function createPet(options: {
       rig.setColors(colors)
       puffs.setColors(colors.puff, colors.line)
       fly.setColors(colors.pupil, colors.puff)
-      pad.setColors({
-        pad: colors.pad,
-        vein: colors.padVein,
-        water: colors.water,
-        line: colors.line,
-      })
+      pad.setColors({ water: colors.water })
       paints.setColors(colors)
       beads.setColors({ leaf: colors.pad, eye: colors.eye, line: colors.line })
     },

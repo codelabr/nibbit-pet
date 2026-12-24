@@ -54,7 +54,7 @@ export interface Home {
 
 export function createHome(colors: PetColors, paints: LotusPaints, size: number, calm: boolean): Home {
   const root = new THREE.Group()
-  const pad = buildPad({ pad: colors.pad, vein: colors.padVein, water: colors.water, line: colors.line }, calm)
+  const pad = buildPad({ water: colors.water }, paints.album, calm)
   pad.setShown(true)
   root.add(pad.root)
   const rig: FrogRig = buildFrog(colors)
@@ -155,7 +155,7 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
     },
     setColors(c) {
       rig.setColors(c)
-      pad.setColors({ pad: c.pad, vein: c.padVein, water: c.water, line: c.line })
+      pad.setColors({ water: c.water })
     },
     dispose() {
       rig.dispose()

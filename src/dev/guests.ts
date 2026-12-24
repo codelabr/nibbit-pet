@@ -1,109 +1,91 @@
 /**
- * Every guest's poses beside Appendix A's drawings (plan M2-11), and every
- * one at the size it visits the corner. Dev only: /src/dev/guests.html.
+ * Every guest moving, beside Appendix A's drawings (plan M2-32, 33), and every
+ * one at the size it visits the corner. Dev only: /src/dev/guests.html, with
+ * `?t=2.5` to hold them all at one moment.
  */
 import * as THREE from 'three'
 import '../shared/tokens.css'
+import { readColors } from './colors'
 import './rig.css'
-import type { PetColors } from '../pet/model'
-import { buildLotus, lotusPaints } from '../pet/lotus'
-import { drawGuest, FLAT, GUEST_PX, type GuestKind, type Pose } from '../pet/guestArt'
+import { Beast, guestPx, type Mood } from '../pet/beast'
+import type { GuestKind } from '../pet/guestArt'
 import { PET_PX } from '../pet/geometry'
+import { HALO } from '../pet/paint/light'
+import { createAlbum } from '../pet/paint/sprites'
 
 const BOX = 240
 const UNIT = BOX / 120 // the symbols' viewBox is -60 -60 120 120
 
 interface Cell {
   kind: GuestKind
-  pose: Pose
+  label: string
+  mood: Mood
   ref: string
-  /** The reference drawing's own transform, where it differs from the pose's. */
+  /** Where its feet are in the frame, units, y down. */
+  at: [number, number]
   zoom?: number
-  shift?: [number, number]
+  seat?: boolean
 }
 
 const CELLS: Cell[] = [
-  { kind: 'dragonfly', pose: 'flutter', ref: 'cast-dragonfly' },
-  { kind: 'dragonfly', pose: 'perch', ref: 'cast-dragonfly-perch' },
-  { kind: 'butterfly', pose: 'fly', ref: 'cast-butterfly' },
-  { kind: 'butterfly', pose: 'perch', ref: 'cast-butterfly-perch' },
-  { kind: 'fish', pose: 'swim', ref: 'cast-fish', shift: [0, 12] },
-  { kind: 'fish', pose: 'gulp', ref: 'cast-fish-gulp' },
-  { kind: 'snail', pose: 'crawl', ref: 'cast-snail' },
-  { kind: 'firefly', pose: 'perch', ref: 'cast-firefly', zoom: 1.9, shift: [-4, 0] },
-  { kind: 'firefly', pose: 'lit', ref: 'cast-firefly-night', zoom: 1.7, shift: [-6, 0] },
-  { kind: 'tadpole', pose: 'tail0', ref: 'cast-tadpole' },
-  { kind: 'turtle', pose: 'stand', ref: 'cast-turtle' },
-  { kind: 'turtle', pose: 'hide', ref: 'cast-turtle-hide' },
-  { kind: 'kingfisher', pose: 'perch', ref: 'cast-kingfisher' },
-  { kind: 'kingfisher', pose: 'dive', ref: 'cast-kingfisher-dive' },
-  { kind: 'heron', pose: 'stand', ref: 'cast-heron' },
+  { kind: 'dragonfly', label: 'up', mood: { up: 1 }, ref: 'cast-dragonfly', at: [12, 20] },
+  { kind: 'dragonfly', label: 'sitting', mood: {}, ref: 'cast-dragonfly-perch', at: [6, 14] },
+  { kind: 'butterfly', label: 'up', mood: { up: 1 }, ref: 'cast-butterfly', at: [6, 34] },
+  { kind: 'butterfly', label: 'sitting', mood: {}, ref: 'cast-butterfly-perch', at: [8, 30] },
+  { kind: 'butterfly', label: 'open', mood: { open: 1 }, ref: 'cast-butterfly-perch', at: [8, 30] },
+  { kind: 'fish', label: 'going', mood: { go: 1 }, ref: 'cast-fish', at: [0, 12] },
+  { kind: 'fish', label: 'gulp', mood: { gulp: 1 }, ref: 'cast-fish-gulp', at: [0, 4] },
+  { kind: 'snail', label: 'going', mood: { go: 1 }, ref: 'cast-snail', at: [-4, 17] },
+  { kind: 'snail', label: 'hiding', mood: { hide: 1 }, ref: 'cast-snail', at: [-4, 17] },
+  { kind: 'firefly', label: 'day', mood: {}, ref: 'cast-firefly', at: [-2, 6], zoom: 1.7 },
+  { kind: 'firefly', label: 'lit', mood: { lit: 1 }, ref: 'cast-firefly-night', at: [-2, 6], zoom: 1.7 },
+  { kind: 'tadpole', label: 'going', mood: { go: 1 }, ref: 'cast-tadpole', at: [-20, 0] },
+  { kind: 'turtle', label: 'on its stone', mood: {}, ref: 'cast-turtle', at: [0, 30], seat: true },
+  { kind: 'turtle', label: 'hiding', mood: { hide: 1 }, ref: 'cast-turtle-hide', at: [0, 30], seat: true },
+  { kind: 'kingfisher', label: 'sitting', mood: {}, ref: 'cast-kingfisher', at: [0, 28], seat: true },
+  { kind: 'kingfisher', label: 'up', mood: { up: 1 }, ref: 'cast-kingfisher', at: [0, 26] },
+  { kind: 'kingfisher', label: 'diving', mood: { dive: 1 }, ref: 'cast-kingfisher-dive', at: [4, 26] },
+  { kind: 'heron', label: 'standing', mood: {}, ref: 'cast-heron', at: [-4, 50] },
+  { kind: 'heron', label: 'other leg', mood: { swap: 1 }, ref: 'cast-heron', at: [-4, 50] },
 ]
 
-function readColors(): PetColors {
-  const style = getComputedStyle(document.documentElement)
-  const token = (name: string) => style.getPropertyValue(name).trim() || '#808080'
-  return {
-    skin: token('--pet-skin'),
-    belly: token('--pet-belly'),
-    line: token('--pet-line'),
-    eye: token('--pet-eye'),
-    pupil: token('--pet-pupil'),
-    spot: token('--pet-spot'),
-    puff: token('--pet-puff'),
-    shadow: token('--pet-shadow'),
-    pad: token('--pet-pad'),
-    padVein: token('--pet-pad-vein'),
-    water: token('--pet-water'),
-  }
-}
-
+const held = new URLSearchParams(location.search).get('t')
 const dpr = Math.min(window.devicePixelRatio, 2)
 const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
-const paints = lotusPaints(readColors())
+renderer.setPixelRatio(dpr)
 const grid = document.getElementById('grid')!
-const canvases: HTMLCanvasElement[] = []
 
-/** Draws a pose so that drawing point (0, 0) lands where the symbol's (0, 0) is. */
-function render(kind: GuestKind, pose: Pose, px: number, w: number, h: number, ratio: number, out: HTMLCanvasElement, at: [number, number] = [0, 0], flat = false) {
-  renderer.setPixelRatio(ratio)
-  renderer.setSize(w, h, false)
+/** A scene of one guest, and the canvas it is copied to. */
+interface View {
+  beast: Beast
+  scene: THREE.Scene
+  mood: Mood
+  px: number
+  g: CanvasRenderingContext2D
+  x: number
+}
+const views: View[] = []
+const big = createAlbum(readColors(), { size: 1024, most: 3, fog: false })
+const small = createAlbum(readColors(), { size: 512, most: 3, fog: false, halo: HALO })
+
+function view(c: Cell, px: number, box: number, g: CanvasRenderingContext2D, x: number) {
+  const beast = new Beast(c.kind, px > 1 ? big : small, px, { seat: c.seat })
   const scene = new THREE.Scene()
-  const d = drawGuest(kind, pose, flat)
-  const mesh = buildLotus(d, paints, px)
-  // buildLotus hangs the head at the anchor; put the drawing's origin at `at`.
-  mesh.root.position.set(at[0] * px, -at[1] * px, 0)
-  scene.add(mesh.root)
-  const camera = new THREE.OrthographicCamera(-w / 2, w / 2, h / 2, -h / 2, -100, 100)
-  renderer.render(scene, camera)
-  const g = out.getContext('2d')!
-  g.imageSmoothingEnabled = false
-  g.clearRect(0, 0, out.width, out.height)
-  g.drawImage(renderer.domElement, 0, 0, out.width, out.height)
-  mesh.dispose()
+  beast.root.position.set(c.at[0] * px, -c.at[1] * px, 0)
+  scene.add(beast.root)
+  views.push({ beast, scene, mood: c.mood, px: box, g, x })
 }
 
-function draw() {
-  paints.setColors(readColors())
-  CELLS.forEach((c, i) => {
-    const z = c.zoom ?? 1
-    render(c.kind, c.pose, UNIT * z, BOX, BOX, dpr, canvases[i], c.shift ?? [0, 0])
-  })
-  const strips = document.querySelectorAll<HTMLCanvasElement>('#corner canvas')
-  strips.forEach((strip) => {
-    const ratio = Number(strip.dataset.ratio)
-    const zoom = Number(strip.dataset.zoom)
-    const g = strip.getContext('2d')!
-    g.imageSmoothingEnabled = false
-    g.clearRect(0, 0, strip.width, strip.height)
-    CELLS.forEach((c, i) => {
-      const tmp = document.createElement('canvas')
-      tmp.width = 80 * ratio
-      tmp.height = 80 * ratio
-      render(c.kind, c.pose, GUEST_PX[c.kind] * (PET_PX / 72), 80, 80, ratio, tmp, c.shift ?? [0, 0], FLAT.has(c.kind))
-      g.drawImage(tmp, i * 80 * ratio * zoom, 0, tmp.width * zoom, tmp.height * zoom)
-    })
-  })
+function draw(dt: number) {
+  for (const v of views) {
+    v.beast.step(dt, v.mood)
+    renderer.setSize(v.px, v.px, false)
+    const camera = new THREE.OrthographicCamera(-v.px / 2, v.px / 2, v.px / 2, -v.px / 2, -100, 100)
+    renderer.render(v.scene, camera)
+    const side = v.px * dpr
+    v.g.clearRect(v.x, 0, side, side)
+    v.g.drawImage(renderer.domElement, v.x, 0, side, side)
+  }
 }
 
 async function main() {
@@ -123,26 +105,38 @@ async function main() {
     for (const d of doc.querySelectorAll('svg defs')) defs.append(document.importNode(d, true))
     document.body.prepend(defs)
   }
-  for (const c of CELLS) {
+  const strip = document.createElement('canvas')
+  strip.width = 80 * CELLS.length * dpr
+  strip.height = 80 * dpr
+  strip.style.cssText = `width:${80 * CELLS.length}px;height:80px;background:var(--surface)`
+  const corner = document.getElementById('corner')!
+  corner.innerHTML = `<h3>at the size each visits the corner (${dpr}x)</h3>`
+  corner.append(strip)
+  CELLS.forEach((c, i) => {
     const sym = doc?.getElementById(c.ref)
     const el = document.createElement('section')
     el.className = 'cell'
-    el.innerHTML = `<h3>${c.kind} · ${c.pose} <span>${c.ref}</span></h3>
+    el.innerHTML = `<h3>${c.kind} · ${c.label} <span>${c.ref}</span></h3>
       <div class="pair"><div class="frame"><svg viewBox="-60 -60 120 120" aria-hidden="true">${sym ? sym.innerHTML : ''}</svg></div>
       <div class="frame three"><canvas width="${BOX * dpr}" height="${BOX * dpr}"></canvas></div></div>`
     grid.append(el)
-    canvases.push(el.querySelector('canvas')!)
+    const z = c.zoom ?? 1
+    view(c, UNIT * z * 0.94, BOX, el.querySelector('canvas')!.getContext('2d')!, 0)
+    view(c, guestPx(c.kind, PET_PX), 80, strip.getContext('2d')!, i * 80 * dpr)
+  })
+  if (held !== null) {
+    while (!big.ready || !small.ready) await new Promise((done) => setTimeout(done, 50))
+    for (let t = 0; t < Number(held); t += 1 / 60) for (const v of views) v.beast.step(1 / 60, v.mood)
+    draw(0)
+    return
   }
-  const n = CELLS.length
-  const strip = (ratio: number, zoom: number, label: string) => {
-    const w = 80 * n * ratio * zoom
-    const h = 80 * ratio * zoom
-    return `<h3>${label}</h3><canvas data-ratio="${ratio}" data-zoom="${zoom}" width="${w}" height="${h}"
-      style="width:${w / dpr}px;height:${h / dpr}px;image-rendering:pixelated;background:var(--surface)"></canvas>`
+  let last = performance.now()
+  const frame = (now: number) => {
+    draw(Math.min(0.05, (now - last) / 1000))
+    last = now
+    requestAnimationFrame(frame)
   }
-  document.getElementById('corner')!.innerHTML =
-    strip(1, 1, 'at the size each visits the corner, 1x') + strip(dpr, 1, `at this screen (${dpr}x)`) + strip(1, 3, '1x, magnified ×3')
-  draw()
+  requestAnimationFrame(frame)
 }
 
 const html = document.documentElement
@@ -151,7 +145,9 @@ document.getElementById('theme')!.addEventListener('click', (e) => {
   if (dark) html.dataset.theme = 'dark'
   else delete html.dataset.theme
   ;(e.target as HTMLButtonElement).textContent = dark ? 'Paper' : 'Night'
-  draw()
+  big.setColors(readColors())
+  small.setColors(readColors())
+  draw(0)
 })
 document.getElementById('overlay')!.addEventListener('click', () => grid.classList.toggle('overlaid'))
 void main()

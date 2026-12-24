@@ -12,6 +12,8 @@ import * as THREE from 'three'
 import '../shared/tokens.css'
 import './rig.css'
 import { buildPad, PAD_R, type LilyPad } from '../pet/pad'
+import { lotusPaints } from '../pet/lotus'
+import { readColors } from './colors'
 import { buildBeads } from '../pet/beads'
 import { type Bead, kick, lay, padSurface, step } from '../pet/dew'
 
@@ -22,12 +24,8 @@ const ZOOM = 3
 function token(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#808080'
 }
-const padColors = () => ({
-  pad: token('--pet-pad'),
-  vein: token('--pet-pad-vein'),
-  water: token('--pet-water'),
-  line: token('--pet-line'),
-})
+const padColors = () => ({ water: token('--pet-water') })
+const paints = lotusPaints(readColors(), { fog: false })
 const beadColors = () => ({ leaf: token('--pet-pad'), eye: token('--pet-eye'), line: token('--pet-line') })
 
 const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
@@ -67,10 +65,11 @@ const outs: HTMLCanvasElement[] = []
 
 function draw() {
   if (!pad) {
-    pad = buildPad(padColors(), true)
+    pad = buildPad(padColors(), paints.album, true)
     scene.add(pad.root)
   }
   pad.setColors(padColors())
+  paints.setColors(readColors())
   beads.setColors(beadColors())
   pad.step(0, 0)
   const x = pad.root.position.x
@@ -123,6 +122,12 @@ async function main() {
     outs.push(...el.querySelectorAll('canvas'))
   }
   draw()
+  again()
+}
+/** The leaf is painted a moment after it is first asked for. */
+function again() {
+  if (paints.album.ready) draw()
+  else setTimeout(again, 50)
 }
 
 const html = document.documentElement

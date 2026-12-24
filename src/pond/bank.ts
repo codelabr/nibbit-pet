@@ -1,10 +1,12 @@
 import * as THREE from 'three'
-import { buildLotus, type LotusMesh, type LotusPaints, type Pieces, piecesOf } from '../pet/lotus'
+import { type LotusPaints, type Pieces, piecesIn } from '../pet/lotus'
 import { step as swayStep, type Sway, swayOf } from '../pet/sway'
 import { drift, push, settled, type Tether, tether, toSegment } from '../pet/touch'
+import type { Album, Run } from '../pet/paint/sprites'
 import type { Wind } from '../pet/wind'
-import { createCurtain, type Curtain } from './curtain'
-import { BANK_AT, type BankKind, drawBank, DUCKWEED_MARKS } from './bankArt'
+import { createCurtain, type Curtain, hangStill } from './curtain'
+import { BANK_AT, type BankKind, drawBank, duckweedAt } from './bankArt'
+import { type BankMesh, buildStanding } from './bankMesh'
 import { type BankItem, bankStage } from './data'
 import { part, scatter, type Speck, speck, step as weedStep } from './duckweed'
 import { sizeAt } from './depth'
@@ -12,8 +14,8 @@ import { SLANT, type Stroke } from './hand'
 
 /**
  * The bank: one thing a month, each in its fixed place, a stage bigger each
- * time its month comes round again. What grows sways a little, every stalk
- * from its own foot; the willow's strands hang and swing (`curtain.ts`); stones
+ * time its month comes round again. What grows sways a little, bending
+ * from the ground up; the willow's strands hang and swing (`curtain.ts`); stones
  * do neither.
  *
  * A hand gets the same answers (UX "Chạm vào ao"): what is rooted bows and
@@ -21,7 +23,7 @@ import { SLANT, type Stroke } from './hand'
  * a stone is a stone.
  */
 
-const STILL = new Set<BankKind>(['stone', 'bridge', 'pebbles', 'duckweed', 'waterLily', 'driftwood', 'steppingStones'])
+const STILL = new Set<BankKind>(['willow', 'stone', 'bridge', 'pebbles', 'duckweed', 'waterLily', 'driftwood', 'steppingStones'])
 export const BANK_PX = 1.25
 /** A tree is bigger than a reed bed. */
 const BIG: Partial<Record<BankKind, number>> = { willow: 1.5 }
@@ -29,8 +31,8 @@ const BIG: Partial<Record<BankKind, number>> = { willow: 1.5 }
 /** The duckweed's plane is tipped less than the water's: at its true slant a lane drawn across it is four pixels wide, and nobody would see it part. */
 const WEED_SLANT = 0.6
 
-/** How far each gives under a hand: bamboo is stiffest. The willow's is for the bushes at its foot. */
-const GIVE: Partial<Record<BankKind, number>> = { reeds: 1, cattail: 0.9, fern: 0.8, willow: 0.5, bamboo: 0.3 }
+/** How far each gives under a hand: bamboo is stiffest. */
+const GIVE: Partial<Record<BankKind, number>> = { reeds: 1, cattail: 0.9, fern: 0.8, bamboo: 0.3 }
 /** What floats: how wide it is on the water, px, and how far it can be dragged. */
 const AFLOAT: Partial<Record<BankKind, { r: number; slack: number; y: number }>> = {
   waterLily: { r: 58, slack: 26, y: -8 },
@@ -40,7 +42,7 @@ const AFLOAT: Partial<Record<BankKind, { r: number; slack: number; y: number }>>
 interface Live {
   kind: BankKind
   stage: number
-  mesh: LotusMesh
+  mesh: BankMesh
   sway: Sway | null
   grow: number
   float: Tether | null
@@ -60,19 +62,15 @@ export interface Bank {
   offset: (kind: BankKind) => { x: number; y: number }
   drag: (s: Stroke) => void
   tap: (x: number, y: number) => void
+  /** Whether the water shows them upside down. */
+  setMirror: (on: boolean) => void
   dispose: () => void
 }
 
 /** The duckweed's specks where they were drawn, on the water's plane. */
-function weedOf(mesh: LotusMesh, stage: number): Live['weed'] {
-  const specks = drawBank('duckweed', stage)
-    .marks.filter((_, i) => i % DUCKWEED_MARKS === 0)
-    .map((m) => {
-      const run = m.runs[0]
-      const mid = run.reduce((s, [x, y]) => [s[0] + x / run.length, s[1] + y / run.length], [0, 0])
-      return speck(mid[0] * BANK_PX, (-mid[1] * BANK_PX) / WEED_SLANT)
-    })
-  return { specks, pieces: piecesOf(mesh, DUCKWEED_MARKS), moving: false }
+function weedOf(mesh: BankMesh, stage: number): Live['weed'] {
+  const specks = duckweedAt(stage).map(({ x, y }) => speck(x * BANK_PX, (-y * BANK_PX) / WEED_SLANT))
+  return { specks, pieces: piecesIn(mesh.meshes), moving: false }
 }
 
 export function createBank(paints: LotusPaints, calm: boolean): Bank {
@@ -81,6 +79,7 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
   let items: BankItem[] = []
   let width = 1
   let horizon = 1
+  let mirrors = true
 
   const where = (kind: BankKind) => {
     const at = BANK_AT[kind]
@@ -126,8 +125,11 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
       }
       for (const [kind, stage] of want) {
         if (live.has(kind)) continue
-        const mesh = buildLotus(drawBank(kind, stage, false), paints, BANK_PX)
-        const curtain = kind === 'willow' ? createCurtain(paints, stage, BANK_PX) : null
+        const seen = BANK_PX * where(kind).s
+        const hung = kind === 'willow' ? (runs: Run[], album: Album) => hangStill(stage, album, BANK_PX, seen, runs) : undefined
+        const mesh = buildStanding(drawBank(kind, stage), paints, BANK_PX, seen, hung)
+        mesh.setMirror(mirrors)
+        const curtain = kind === 'willow' ? createCurtain(paints, stage, BANK_PX, seen) : null
         if (curtain) mesh.root.add(curtain.root)
         root.add(mesh.root)
         const l: Live = {
@@ -172,7 +174,7 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
         if (!l.sway) continue
         // About a third of a lotus's swing: these are rooted on land.
         swayStep(l.sway, wind.at(l.mesh.root.position.x, t) * 0.35, dt)
-        l.mesh.pose(l.sway.bend, 0)
+        l.mesh.pose(l.sway.bend)
       }
     },
     spot(kind) {
@@ -237,6 +239,10 @@ export function createBank(paints: LotusPaints, calm: boolean): Bank {
           if (Math.hypot(dx, (dy - afloat.y) / SLANT) < afloat.r) l.float.dipV += 34
         } else if (l.weed && scatter(l.weed.specks, dx, dy / WEED_SLANT)) l.weed.moving = true
       }
+    },
+    setMirror(on) {
+      mirrors = on
+      for (const l of live.values()) l.mesh.setMirror(on)
     },
     dispose() {
       for (const l of [...live.values()]) drop(l)

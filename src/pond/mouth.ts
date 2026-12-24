@@ -1,6 +1,7 @@
-import { buildLotus, type LotusMesh, type LotusPaints } from '../pet/lotus'
+import type { LotusPaints } from '../pet/lotus'
 import * as THREE from 'three'
 import { drawBank } from './bankArt'
+import { type BankMesh, buildStanding } from './bankMesh'
 import { sizeAt } from './depth'
 import type { PondColors } from './palette'
 
@@ -48,8 +49,8 @@ export function createMouth(paints: LotusPaints, colors: PondColors, calm: boole
   const channel = new THREE.Mesh(channelGeo, channelMat)
   root.add(channel)
   let horizonY = 0
-  const reeds: LotusMesh[] = [0, 1].map(() => {
-    const m = buildLotus(drawBank('reeds', 1), paints, 1.25)
+  const reeds: BankMesh[] = [0, 1].map(() => {
+    const m = buildStanding(drawBank('reeds', 1), paints, 1.25, 1.25 * TALL)
     root.add(m.root)
     return m
   })

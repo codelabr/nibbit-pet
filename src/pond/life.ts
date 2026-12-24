@@ -1,6 +1,7 @@
 import * as THREE from 'three'
-import { drawGuest, FACING, FLAT, GUEST_PX, type GuestKind, type Pose, posesOf } from '../pet/guestArt'
-import { buildLotus, type LotusMesh, type LotusPaints } from '../pet/lotus'
+import { Beast, guestPx, type Mood } from '../pet/beast'
+import { FACING, type GuestKind } from '../pet/guestArt'
+import type { LotusPaints } from '../pet/lotus'
 import { toSegment } from '../pet/touch'
 import { type Bank, BANK_PX } from './bank'
 import { BANK_AT, perchOn } from './bankArt'
@@ -41,6 +42,8 @@ const WAY: Record<GuestKind, Way> = {
 
 /** Its own size in the pond, a little bigger than the corner's: the pond is a bigger stage. */
 const SCALE = 1.25
+/** How long a kingfisher is off its perch for a dive, seconds. */
+const DIVE_S = 1.2
 
 interface Spot {
   x: number
@@ -52,7 +55,7 @@ interface Spot {
 interface Live {
   guest: Guest
   root: THREE.Group
-  poses: Map<Pose, LotusMesh>
+  beast: Beast
   x: number
   y: number
   /**
@@ -110,6 +113,8 @@ export interface Life {
   where: (id: number) => { x: number; y: number } | null
   /** Something wet happened at a guest (a fish gulping, a dive). */
   onSplash: (run: (x: number, y: number, strength: number) => void) => void
+  /** Whether the water shows whoever stands in it. */
+  setMirror: (on: boolean) => void
   dispose: () => void
 }
 
@@ -122,6 +127,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
   /** Seconds of pond time: what `Patience` counts in. */
   let clock = 0
   let visitor: number | null = null
+  let mirror = true
   let spot: { x: number; y: number } | null = null
 
   /** A home for each kind, as a share of the water down from the horizon. */
@@ -179,10 +185,6 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
   const over = (x: number, d: number, up: number): Spot => ({ x, y: horizon * (1 - d) + up * sizeAt(d), d })
   const downAt = (y: number) => Math.min(1, Math.max(0, 1 - y / Math.max(1, horizon)))
 
-  function show(l: Live, pose: Pose) {
-    for (const [p, m] of l.poses) m.root.visible = p === pose
-  }
-
   function newGoal(l: Live) {
     const r = l.rand
     const way = WAY[l.guest.kind]
@@ -205,22 +207,36 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
     }
   }
 
+  /** Whether it has to bring something along to sit on: the log is seat enough for a turtle, and a rail for a kingfisher. */
+  const seated = (kind: GuestKind) =>
+    kind === 'turtle' ? !bank.spot('driftwood') : kind === 'kingfisher' && !(['bridge', 'bamboo', 'willow'] as const).some((k) => bank.spot(k))
+
+  function creature(g: Guest): Beast {
+    const px = guestPx(g.kind) * SCALE
+    const seat = seated(g.kind)
+    // Whoever stands in the water has the water show it.
+    const beast = new Beast(g.kind, paints.album, px, { seen: px * 1.1, mirror: g.kind === 'heron' || (g.kind === 'turtle' && seat), seat }, g.id * 3.7)
+    beast.setMirror(mirror)
+    return beast
+  }
+
+  /** The bank has changed under it: a log has drifted in, or the pond is being played back to before there was one. */
+  function reseat(l: Live) {
+    if (l.beast.seat === seated(l.guest.kind)) return
+    l.beast.dispose()
+    l.beast = creature(l.guest)
+    l.root.add(l.beast.root)
+  }
+
   function build(g: Guest): Live {
     const group = new THREE.Group()
-    const poses = new Map<Pose, LotusMesh>()
-    const px = GUEST_PX[g.kind] * SCALE
-    for (const pose of posesOf(g.kind)) {
-      const m = buildLotus(drawGuest(g.kind, pose, FLAT.has(g.kind)), paints, px)
-      m.root.position.set(-m.head.position.x, -m.head.position.y, 0)
-      m.root.visible = false
-      group.add(m.root)
-      poses.set(pose, m)
-    }
+    const beast = creature(g)
+    group.add(beast.root)
     root.add(group)
     const l: Live = {
       guest: g,
       root: group,
-      poses,
+      beast,
       x: 0,
       y: 0,
       d: 1,
@@ -348,35 +364,33 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
   const OWN_SPEED: Partial<Record<GuestKind, number>> = { dragonfly: 260, butterfly: 70, firefly: 70, fish: 26, tadpole: 26, snail: 3 }
   const FLEE_SPEED: Partial<Record<GuestKind, number>> = { dragonfly: 620, butterfly: 190, firefly: 420, tadpole: 190, kingfisher: 340, heron: 26 }
 
-  function poseNow(l: Live, moving: boolean, night: number): Pose {
-    const k = l.guest.kind
-    const flick = Math.floor(l.t * 14) % 2 === 0
-    switch (k) {
+  /** What it is about, for its wings and legs. */
+  function mood(l: Live, moving: boolean, night: number): Mood {
+    const visiting = visitor === l.guest.id
+    switch (l.guest.kind) {
       case 'dragonfly':
         // On the tip of a still pointer, as on a finger.
-        if (visitor === l.guest.id && !moving) return 'perch'
-        return moving || flick ? 'fly' : 'flutter'
+        return { up: visiting && !moving ? 0 : 1 }
       case 'butterfly':
-        if (visitor === l.guest.id && !moving) return Math.sin(l.t * 3) > 0 ? 'perch' : 'open'
-        return flick ? 'fly' : 'flutter'
+        return visiting && !moving ? { open: 0.5 + 0.5 * Math.sin(l.t * 3) } : { up: 1 }
       case 'firefly':
         // Touched, it puts its light out.
-        return l.flee <= 0 && night > 0.5 && Math.sin(l.t * 2.2 + l.guest.id) > -0.2 ? 'lit' : 'perch'
-      case 'fish':
-        if (visitor === l.guest.id && !moving) return l.t % 2.6 < 0.5 ? 'gulp' : 'swim'
-        if (l.wait < 0.5 && !moving && l.y > horizon * 0.5) return 'gulp'
+        return { up: 1, lit: l.flee <= 0 && night > 0.5 && Math.sin(l.t * 2.2 + l.guest.id) > -0.2 ? 1 : 0 }
+      case 'fish': {
+        const up = visiting ? !moving && l.t % 2.6 < 0.9 : l.wait < 0.8 && !moving && l.y > horizon * 0.5
         // Its tail beats while it goes, and hardly while it hangs there.
-        return (['swim', 'sweep', 'swept', 'sweep'] as const)[Math.floor(l.t * (moving ? 11 : 3)) % 4]
+        return { go: moving ? 0.35 + 0.65 * l.way : 0, gulp: up ? 1 : 0 }
+      }
       case 'tadpole':
-        return (['tail0', 'tail1', 'tail2'] as const)[Math.floor(l.t * 9) % 3]
+        return { go: moving ? 1 : 0 }
       case 'snail':
-        return l.away > 0 ? 'hide' : 'crawl'
       case 'turtle':
-        return l.away > 0 ? 'hide' : 'stand'
+        return { hide: l.away > 0 ? 1 : 0, go: 1 }
       case 'kingfisher':
-        return l.away > 0 ? 'dive' : l.home.d !== undefined ? 'sit' : 'perch'
+        // Down with its wings shut, and up again on them.
+        return l.away > 0 ? (l.away > DIVE_S * 0.5 ? { dive: 1 } : { up: 1 }) : { up: moving ? 1 : 0 }
       case 'heron':
-        return Math.floor(l.t / 7 + l.guest.id) % 2 ? 'swap' : 'stand'
+        return { swap: Math.floor(l.t / 7 + l.guest.id) % 2 }
     }
   }
 
@@ -386,12 +400,14 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
       const want = new Set(guests.map((g) => g.id))
       for (const [id, l] of [...live]) {
         if (want.has(id)) continue
-        for (const m of l.poses.values()) m.dispose()
+        l.beast.dispose()
         root.remove(l.root)
         live.delete(id)
       }
       for (const g of guests) {
-        if (live.has(g.id)) continue
+        const here = live.get(g.id)
+        if (here) reseat(here)
+        if (here) continue
         const l = build(g)
         if (opts.arrive?.includes(g.id) && !calm) l.arrive = 0
         live.set(g.id, l)
@@ -401,6 +417,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
       width = w
       horizon = hz
       for (const l of live.values()) {
+        reseat(l)
         l.home = homeOf(l)
         l.x = l.home.x
         l.y = l.home.y
@@ -438,7 +455,12 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
             }
           }
         } else if (l.arrive < 1) l.arrive = Math.min(1, l.arrive + dt / (l.guest.kind === 'fish' ? 0.5 : 1.6))
-        if (l.away > 0) l.away = Math.max(0, l.away - dt)
+        if (l.away > 0) {
+          const half = l.guest.kind === 'kingfisher' && l.away > DIVE_S / 2
+          l.away = Math.max(0, l.away - dt)
+          // It hits the water at the bottom of its dive, not when it leaves the rail.
+          if (half && l.away <= DIVE_S / 2) splash(l.x + 26 * l.face * l.depthScale, horizon * (1 - l.d), 0.8)
+        }
         if (l.flee > 0) l.flee = Math.max(0, l.flee - dt)
         const visiting = visitor === l.guest.id && spot !== null
         if (visiting) {
@@ -480,8 +502,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
               // A fish comes up for something now and then; the kingfisher dives.
               if (l.guest.kind === 'fish' && l.rand() < 0.35) splash(l.x, l.y, 0.45)
               if (l.guest.kind === 'kingfisher' && l.rand() < 0.2) {
-                l.away = 1.2
-                splash(l.x + 26 * l.face * l.depthScale, horizon * (1 - l.d), 0.8)
+                l.away = DIVE_S
               }
               newGoal(l)
             }
@@ -489,8 +510,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         }
         if (!moving) l.pitch -= l.pitch * Math.min(1, dt * 3)
         l.turn = calm ? l.face : l.turn + (l.face - l.turn) * Math.min(1, dt * (way === 'air' ? 16 : 8))
-        const pose = poseNow(l, moving, night)
-        show(l, pose)
+        l.beast.step(dt, mood(l, moving, night), calm)
         // A butterfly bobs; everything airborne drifts a hair.
         const sitting = visiting && !moving
         const bob = way === 'air' && !calm && !sitting ? Math.sin(l.t * (l.guest.kind === 'butterfly' ? 5 : 2)) * 3 * l.depthScale : 0
@@ -502,7 +522,10 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         l.root.visible = a > 0
         // The way in and out of the pond is the sky for whatever flies.
         const fly = way === 'air' || way === 'perch'
-        l.root.position.set(l.x + ride.x, l.y + ride.y + bob + (1 - a) * (fly ? horizon * 1.5 : 0), -800 + horizon * l.d * 0.8 + 6)
+        // Off its perch, down to the water beside it, and back.
+        const down = l.guest.kind === 'kingfisher' && l.away > 0 ? Math.sin((Math.PI * l.away) / DIVE_S) ** 1.4 : 0
+        const under = down * Math.max(0, l.y - horizon * (1 - l.d) - 14 * s)
+        l.root.position.set(l.x + ride.x + 26 * l.face * s * down, l.y + ride.y - under + bob + (1 - a) * (fly ? horizon * 1.5 : 0), -800 + horizon * l.d * 0.8 + 6)
         // Coming round it is narrow for a moment, never a line.
         const side = l.turn < 0 ? -1 : 1
         l.root.scale.set(s * side * Math.max(0.2, Math.abs(l.turn)) * FACING[l.guest.kind], s, 1)
@@ -565,8 +588,12 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
     onSplash(run) {
       splash = run
     },
+    setMirror(on) {
+      mirror = on
+      for (const l of live.values()) l.beast.setMirror(on)
+    },
     dispose() {
-      for (const l of live.values()) for (const m of l.poses.values()) m.dispose()
+      for (const l of live.values()) l.beast.dispose()
       live.clear()
     },
   }

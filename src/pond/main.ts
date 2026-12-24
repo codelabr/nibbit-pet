@@ -26,7 +26,7 @@ import { type Job, jobsOf, Queue } from './queue'
 import { createShore } from './shore'
 import { createSkipper } from './skipview'
 import { closeSound, plop } from './sound'
-import { nightness, skyAt, where } from './sky'
+import { nightness, skyAt, where, shineThrough } from './sky'
 import { frosty, hemisphereOf, mix, raining, seasonOf, weatherOf } from './weather'
 
 /**
@@ -106,10 +106,10 @@ async function main() {
   fill.position.set(0.7, 0.2, 0.6)
   scene.add(key, fill, new THREE.AmbientLight(0xffffff, 0.9))
 
-  const paints = lotusPaints(colors)
+  const paints = lotusPaints(colors, { size: 2048, most: 3 })
   const backdrop = createBackdrop(snap.pond.seed, calm)
   const shore = createShore(snap.pond.seed, calm, (x, y, s) => backdrop.ripple(x, y, s))
-  const clumps = createClumps(paints, colors, colors.far, calm)
+  const clumps = createClumps(paints, calm)
   const bank = createBank(paints, calm)
   const life = createLife(paints, bank, calm)
   const size = PET_SIZES[prefs.size] ?? PET_SIZES.normal
@@ -139,7 +139,7 @@ async function main() {
 
   // ── Leaf Hop and the stones (architecture §9) ──
   const mouth = createMouth(paints, colors, calm)
-  const skipper = createSkipper(colors, {
+  const skipper = createSkipper(paints, {
     horizon: () => horizon,
     ripple: (x, y, s) => backdrop.ripple(x, y, s),
     plop: (s) => plop(s, sound()),
@@ -207,6 +207,21 @@ async function main() {
     sky()
   }
 
+  let sunAlt = 90
+  /** On battery the water stops showing what stands in it. */
+  let saving = false
+  const power = (navigator as { getBattery?: () => Promise<EventTarget & { charging: boolean }> }).getBattery
+  void power?.call(navigator).then((battery) => {
+    const read = () => {
+      saving = !battery.charging
+      clumps.setMirror(!saving)
+      bank.setMirror(!saving)
+      life.setMirror(!saving)
+    }
+    battery.addEventListener('chargingchange', read)
+    read()
+  }, () => {})
+
   /** Over the pond, not over the river: that has a camera of its own, and depths that are not the pond's. */
   function setHaze() {
     const { near, far } = game.active ? { near: 5000, far: 6000 } : hazeOver(horizon)
@@ -221,19 +236,21 @@ async function main() {
     backdrop.setSky(now, night)
     backdrop.setRain(wet)
     shore.setTime(now.sun.alt, d.getHours() + d.getMinutes() / 60, wet ? 1 : 0)
+    sunAlt = now.sun.alt
   }
 
   function recolour() {
     colors = tint()
     paints.setColors(colors)
-    clumps.setColors(colors, colors.far)
     home.setColors(colors)
     game.setColors(colors)
-    skipper.setColors(colors)
     mouth.setColors(colors)
     backdrop.setColors(colors, night)
     shore.setColors(colors, night)
     haze.color.set(colors.far)
+    clumps.setMirror(!saving)
+    bank.setMirror(!saving)
+    life.setMirror(!saving)
     sky()
   }
 
@@ -292,9 +309,12 @@ async function main() {
   function seek(i: number) {
     if (!playing) return
     const p = playing
+    const was = p.frames[p.i]
     p.i = Math.max(0, Math.min(p.frames.length - 1, i))
     const f = p.frames[p.i]
-    clumps.set(clumpsOf(f.pond), frameYear(f), { grow: true })
+    // A new year, played through and not dragged to: the old ones move back to make room.
+    const move = !p.dragging && frameYear(f) === frameYear(was) + 1
+    clumps.set(clumpsOf(f.pond), frameYear(f), { grow: true, move })
     bank.set(f.pond.bank, { grow: true })
     life.set(shownGuests(f.pond.guests))
     track.style.setProperty('--at', `${(100 * p.i) / Math.max(1, p.frames.length - 1)}%`)
@@ -764,6 +784,7 @@ async function main() {
     const t = now / 1000
     wind.advance(t)
     backdrop.step(dt, t)
+    paints.album.setLight(shineThrough(sunAlt) * (1 - backdrop.wet), t)
     shore.step(dt, t, wind.at(width / 2, t))
     clumps.step(dt, t, wind)
     bank.step(dt, t, wind)

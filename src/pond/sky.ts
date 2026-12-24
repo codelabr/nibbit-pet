@@ -148,3 +148,16 @@ export function nightness(sunAlt: number, nightTheme: boolean): number {
   const n = t * t * (3 - 2 * t)
   return nightTheme ? Math.max(0.5, n) : n
 }
+
+/**
+ * How much of the sun comes through a petal, 0..1, from how high it stands:
+ * nothing at noon, when it falls on them from above, and most of it when it is
+ * low behind them, early and late.
+ */
+export function shineThrough(sunAlt: number): number {
+  const step = (a: number, b: number, x: number) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  return step(-3, 2, sunAlt) * (1 - step(7, 30, sunAlt))
+}

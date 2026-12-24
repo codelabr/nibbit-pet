@@ -11,12 +11,14 @@
  */
 import * as THREE from 'three'
 import '../shared/tokens.css'
+import { readColors } from './colors'
 import './rig.css'
-import { buildFrog, type PetColors } from '../pet/model'
+import { buildFrog } from '../pet/model'
 import { POSES, PoseSpring, type PoseName } from '../pet/poses'
 import { buildPad, type LilyPad } from '../pet/pad'
-import { buildLotus, type LotusMesh, lotusPaints } from '../pet/lotus'
+import { lotusPaints } from '../pet/lotus'
 import { holdPole } from '../pond/hopview'
+import { buildStanding } from '../pond/bankMesh'
 import { drawPole } from '../pond/poleArt'
 
 const PX = 120 // the frog's size in this page
@@ -72,24 +74,6 @@ const CELLS: Cell[] = [
   { key: 'carry-pole', label: 'carryPole', pose: 'carryPole', yaw: Math.PI, pole: true },
 ]
 
-function readColors(): PetColors {
-  const style = getComputedStyle(document.documentElement)
-  const token = (name: string) => style.getPropertyValue(name).trim() || '#808080'
-  return {
-    skin: token('--pet-skin'),
-    belly: token('--pet-belly'),
-    line: token('--pet-line'),
-    eye: token('--pet-eye'),
-    pupil: token('--pet-pupil'),
-    spot: token('--pet-spot'),
-    puff: token('--pet-puff'),
-    shadow: token('--pet-shadow'),
-    pad: token('--pet-pad'),
-    padVein: token('--pet-pad-vein'),
-    water: token('--pet-water'),
-  }
-}
-
 // One WebGL context for the whole page; every cell is copied out of it.
 const dpr = Math.min(window.devicePixelRatio, 2)
 const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
@@ -103,12 +87,12 @@ key.position.set(-0.45, 1, 0.85)
 const fill = new THREE.DirectionalLight(0xffffff, 0.45)
 fill.position.set(0.7, 0.2, 0.6)
 scene.add(key, fill, new THREE.AmbientLight(0xffffff, 0.9))
-const rig = buildFrog(readColors())
+const rig = buildFrog(readColors(), { halo: 0.5 })
 rig.root.scale.setScalar(PX)
 scene.add(rig.root)
 const springs = new PoseSpring('sit')
 const paints = lotusPaints(readColors())
-const pole: LotusMesh = buildLotus(drawPole(), paints, 0.01)
+const pole = buildStanding(drawPole(), paints, 0.01, 1)
 holdPole(pole)
 rig.body.add(pole.root)
 
@@ -117,10 +101,7 @@ rig.body.add(pole.root)
 const padScene = new THREE.Scene()
 padScene.add(key.clone(), fill.clone(), new THREE.AmbientLight(0xffffff, 0.9))
 let pad: LilyPad | null = null
-const padColors = () => {
-  const c = readColors()
-  return { pad: c.pad, vein: c.padVein, water: c.water, line: c.line }
-}
+const padColors = () => ({ water: readColors().water })
 
 const grid = document.getElementById('grid')!
 const canvases = new Map<string, HTMLCanvasElement>()
@@ -157,7 +138,7 @@ function draw() {
 
 function drawPad(out: HTMLCanvasElement) {
   if (!pad) {
-    pad = buildPad(padColors(), true)
+    pad = buildPad(padColors(), paints.album, true)
     padScene.add(pad.root)
   }
   pad.setColors(padColors())
@@ -217,6 +198,12 @@ async function main() {
   grid.prepend(leaf)
   padCanvas = leaf.querySelector('canvas')!
   draw()
+  again()
+}
+/** The leaf is painted a moment after it is first asked for. */
+function again() {
+  if (paints.album.ready) draw()
+  else setTimeout(again, 50)
 }
 let padCanvas: HTMLCanvasElement | null = null
 

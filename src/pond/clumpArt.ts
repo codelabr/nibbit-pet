@@ -11,14 +11,12 @@
  * ones small, so the plant they see on the 3rd is in the one they have on the
  * 30th.
  *
- * And the far one (`far_clump`): at a few pixels an outline is all there
- * would be of a clump, so far off it is a few flat shapes and no line.
- *
  * Pure: drawings out, meshes are `clumps.ts`'s job.
  */
 
 import type { Body } from '../pet/sway.ts'
-import { ellipse, Pen, type Pt, Sheet, translate } from '../pet/ink.ts'
+import { FLAT, NOTCHES } from '../pet/paint/plants.ts'
+import type { Placed } from '../pet/paint/sprites.ts'
 import { type Drawing, drawLotus, drawStandingLeaf, type LotusStage } from '../pet/lotus.ts'
 import { dice, type Season } from './weather.ts'
 
@@ -60,55 +58,30 @@ const gauss = (r: () => number, mean: number, sd: number) => {
 const between = (r: () => number, a: number, b: number) => a + (b - a) * r()
 const pick = <T>(r: () => number, xs: readonly T[]) => xs[Math.floor(r() * xs.length)]
 
-/** A leaf lying on the water (`floating_leaf`): notched, no veins at this size. */
+/** A leaf lying on the water, notched. */
 export function drawFloatingLeaf(rx: number, notch = 70): Drawing {
-  const s = new Sheet()
-  floatingLeafInto(s, rx, notch)
-  return { marks: s.marks, anchor: [0, 0] }
+  return { anchor: [0, 0], art: { base: [paintedFloat(rx, notch, 0, 0)] } }
 }
 
-function floatingLeafInto(s: Sheet, rx: number, notch: number) {
-  const ry = rx * 0.24
-  const gap = 12
-  const leaf: Pt[] = [[0, 0]]
-  const a0 = notch + gap
-  const a1 = notch - gap + 360
-  for (let i = 0; i <= 36; i += 1) {
-    const a = ((a0 + ((a1 - a0) * i) / 36) * Math.PI) / 180
-    leaf.push([rx * Math.cos(a), ry * Math.sin(a)])
-  }
-  leaf.push([0, 0])
-  s.as('base', () => {
-    s.fill('padVein', [leaf])
-    // The lit leaf over its own shade, pinned at the lit corner: what is left
-    // of the shade is a crescent on the far side, which is what says "flat on
-    // water" rather than "cut out of card".
-    const ax = -rx * 0.35
-    const ay = -ry * 0.5
-    s.fill('pad', [leaf.map(([x, y]) => [ax + (x - ax) * 0.94, ay + (y - ay) * 0.94] as Pt)])
-    s.stroke('line', [leaf], 2, true)
+/** The painted leaf whose notch opens nearest the same way. */
+function paintedFloat(rx: number, notch: number, x: number, y: number): Placed {
+  let variant = 0
+  NOTCHES.forEach((n, i) => {
+    if (Math.abs(n - notch) < Math.abs(NOTCHES[variant] - notch)) variant = i
   })
+  return { name: 'flat', variant, x, y, scale: rx / FLAT }
 }
 
 /**
  * A clump's floating leaves as one drawing: they lie on the water and bob as
  * one, so they are one mesh rather than nine. (A hand still moves them one by
- * one: `piecesOf`.) Back to front, so the nearer
- * leaf's outline crosses the farther one and not the other way round. The
+ * one: `piecesIn`.) Back to front, so the nearer
+ * leaf lies over the farther one and not the other way round. The
  * water is seen at a slant, so a leaf in front is lower by a third of its
  * distance.
  */
-/** Marks one floating leaf is drawn with (`floatingLeafInto`): its shade, itself, its line. */
-export const FLOAT_MARKS = 3
-
 export function drawFloats(parts: ClumpPart[]): Drawing {
-  const s = new Sheet()
-  for (const p of parts) {
-    if (!p.leaf) continue
-    const { rx, notch } = p.leaf
-    s.within(translate(p.x, p.dy * FORE), () => floatingLeafInto(s, rx, notch))
-  }
-  return { marks: s.marks, anchor: [0, 0] }
+  return { anchor: [0, 0], art: { base: parts.flatMap((p) => (p.leaf ? [paintedFloat(p.leaf.rx, p.leaf.notch, p.x, p.dy * FORE)] : [])) } }
 }
 
 /** How much of a step towards you shows as a step down the screen. */
@@ -218,7 +191,7 @@ export function growClump(shape: number, o: ClumpOptions = {}): ClumpPart[] {
     const x = gauss(r, 0, spread * 0.7)
     const bend = between(r, -9, 9)
     tops.push(x + bend)
-    const leaf = drawStandingLeaf(between(r, 26, 60) * size, between(r, 12, 19), bend, between(r, -14, 14))
+    const leaf = drawStandingLeaf(between(r, 26, 60) * size, between(r, 12, 19), bend, between(r, -14, 14), shape + i)
     const dy = between(r, -2, 6)
     const up = partUp(i, stands, 0.35, grown)
     if (up === null) continue
@@ -229,7 +202,7 @@ export function growClump(shape: number, o: ClumpOptions = {}): ClumpPart[] {
     o.own.forEach((f, i) => {
       const spot = spots[f.place % OWN_PLACES]
       const body: Body = f.stage === 6 ? 'dry' : f.stage === 5 ? 'pod' : f.stage === 4 ? 'bloom' : 'bud'
-      parts.push({ kind: f.stage >= 5 ? 'pod' : 'flower', x: spot.x - (f.stage === 6 ? POD_LEAN * OWN_SCALE * size : 0), dy: spot.dy, drawing: drawLotus(f.stage), scale: OWN_SCALE * size, tilt: spot.tilt, body, own: i })
+      parts.push({ kind: f.stage >= 5 ? 'pod' : 'flower', x: spot.x - (f.stage === 6 ? POD_LEAN * OWN_SCALE * size : 0), dy: spot.dy, drawing: drawLotus(f.stage, { variant: shape + i }), scale: OWN_SCALE * size, tilt: spot.tilt, body, own: i })
     })
   }
   // Still coming up, it has the flowers they grew and no others; whole, and
@@ -249,47 +222,11 @@ export function growClump(shape: number, o: ClumpOptions = {}): ClumpPart[] {
     const n = o.season ? seasonStage(o.season, r) : drawn
     // The Tết lotus is a double flower whatever the month: it was given open.
     const double = o.tet && k === 0
-    const drawing = double ? drawLotus(4, { double: true }) : drawLotus(n)
+    const drawing = double ? drawLotus(4, { double: true, variant: shape }) : drawLotus(n, { variant: shape + k })
     const pod = n >= 5 && !double
     const body: Body = n === 6 && !double ? 'dry' : pod ? 'pod' : n === 4 || double ? 'bloom' : 'bud'
     parts.push({ kind: pod ? 'pod' : 'flower', x, dy: between(r, 0, 8), drawing, scale: between(r, 0.48, 0.7) * size, tilt: between(r, -9, 9), body })
   }
   // Back to front by where each meets the water.
   return parts.sort((a, b) => a.dy - b.dy)
-}
-
-/**
- * Far clumps, flat: every clump of a far year in one drawing, in screen
- * pixels from the band's left edge and its front line (y down). `at` is one
- * entry per clump: where, and how big.
- */
-export function drawFarYear(at: { x: number; y: number; s: number; shape: number }[]): Drawing {
-  const sheet = new Sheet()
-  sheet.as('base', () => {
-    for (const c of at) {
-      const r = dice(c.shape ^ 0x5bd1e995)
-      const { x, y, s } = c
-      const n = 3 + Math.floor(r() * 4)
-      for (let i = 0; i < n; i += 1) {
-        const cx = x + gauss(r, 0, 5 * s)
-        const rx = between(r, 3, 6) * s
-        const yy = y + between(r, -0.6, 0.6) * s
-        sheet.fill('padVein', [ellipse(cx, yy, rx, rx * 0.26, 12)])
-        sheet.fill('pad', [ellipse(cx - rx * 0.1, yy - rx * 0.06, rx * 0.9, rx * 0.2, 12)])
-      }
-      for (let i = pick(r, [0, 1, 1, 2]); i > 0; i -= 1) {
-        const sx = x + gauss(r, 0, 3 * s)
-        const h = between(r, 3, 6) * s
-        sheet.stroke({ tone: 'line', over: 'water', alpha: 0.45 }, new Pen().M(sx, y).l(between(r, -1, 1) * s, -h).done(), Math.max(0.6, 0.4 * s))
-        sheet.fill('padVein', [ellipse(sx, y - h, between(r, 2.4, 3.4) * s, 1.1 * s, 10)])
-      }
-      if (r() < 0.6) {
-        const fx = x + gauss(r, 0, 3 * s)
-        const h = between(r, 4, 7) * s
-        sheet.stroke({ tone: 'line', over: 'water', alpha: 0.6 }, new Pen().M(fx, y).l(0, -h).done(), Math.max(0.6, 0.4 * s))
-        sheet.fill('belly', [ellipse(fx, y - h - 1.2 * s, 1.6 * s, 1.9 * s, 10)])
-      }
-    }
-  })
-  return { marks: sheet.marks, anchor: [0, 0] }
 }

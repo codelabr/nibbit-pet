@@ -12,8 +12,8 @@
  */
 import * as THREE from 'three'
 import '../shared/tokens.css'
+import { readColors } from './colors'
 import './rig.css'
-import type { PetColors } from '../pet/model'
 import { buildLotus, drawLotus, drawStandingLeaf, lotusPaints, type Drawing, type LotusMesh } from '../pet/lotus'
 import { LOTUS_PX } from '../pet/corner'
 import { Wind } from '../pet/wind'
@@ -38,24 +38,6 @@ const CELLS: Cell[] = [
   { key: '', label: '4 · double (Tết)', draw: () => drawLotus(4, { double: true }) },
   { key: '', label: 'standing leaf, tipped 12°', draw: () => drawStandingLeaf(70, 22, 5, 12) },
 ]
-
-function readColors(): PetColors {
-  const style = getComputedStyle(document.documentElement)
-  const token = (name: string) => style.getPropertyValue(name).trim() || '#808080'
-  return {
-    skin: token('--pet-skin'),
-    belly: token('--pet-belly'),
-    line: token('--pet-line'),
-    eye: token('--pet-eye'),
-    pupil: token('--pet-pupil'),
-    spot: token('--pet-spot'),
-    puff: token('--pet-puff'),
-    shadow: token('--pet-shadow'),
-    pad: token('--pet-pad'),
-    padVein: token('--pet-pad-vein'),
-    water: token('--pet-water'),
-  }
-}
 
 const dpr = Math.min(window.devicePixelRatio, 2)
 const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })

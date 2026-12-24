@@ -1,7 +1,7 @@
 // node --test src/pond/sky.test.ts
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { type Body, heightAt, nightness, type Sky, skyAt, where } from './sky.ts'
+import { type Body, heightAt, nightness, shineThrough, type Sky, skyAt, where } from './sky.ts'
 import { placeOf } from './zones.ts'
 
 const SAIGON = placeOf('Asia/Ho_Chi_Minh')!
@@ -98,4 +98,11 @@ test('a zone has a place, by its old name too, and one that names none still get
   assert.equal(placeOf('Mars/Olympus'), null)
   const d = new Date()
   assert.deepEqual(where('Etc/Unknown', d, 'south'), { lat: -30, lon: -d.getTimezoneOffset() / 4 })
+})
+
+test('the sun comes through a petal early and late, not at noon and not at night', () => {
+  assert.equal(shineThrough(60), 0)
+  assert.equal(shineThrough(-6), 0)
+  assert.equal(shineThrough(5), 1)
+  assert.ok(shineThrough(15) > 0.3 && shineThrough(15) < 1)
 })

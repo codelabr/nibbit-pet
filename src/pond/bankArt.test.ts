@@ -1,27 +1,33 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bounds } from '../pet/ink.ts'
-import { BANK_AT, BANK_KINDS, drawBank, perchOn } from './bankArt.ts'
-import { willowStrands } from './willowArt.ts'
+import * as THREE from 'three'
+import type { LotusPaints } from '../pet/lotus.ts'
+import { blankAlbum } from '../pet/paint/blank.ts'
+import { subject } from '../pet/paint/catalog.ts'
+import { BANK_AT, BANK_KINDS, drawBank, DUCKWEED_SPECKS, duckweedAt, perchOn } from './bankArt.ts'
+import { buildStanding } from './bankMesh.ts'
+import { restAt, willowStrands } from './willowArt.ts'
 
-test('all twelve things on the bank draw, about the size Appendix A draws them, standing on the water', () => {
+test('all twelve things on the bank are painted, about the size Appendix A draws them, standing on the water', () => {
   assert.equal(BANK_KINDS.length, 12)
-  for (const kind of BANK_KINDS) {
-    for (const stage of [0, 1, 2]) {
-      const d = drawBank(kind, stage)
-      assert.ok(d.marks.length >= 3, `${kind} ${stage}: ${d.marks.length} marks`)
-      const b = bounds(d.marks)
-      assert.ok(b.x0 > -66 && b.x1 < 66, `${kind}: ${b.x0}..${b.x1}`)
-      assert.ok(b.y0 > -110 && b.y1 < 26, `${kind}: ${b.y0}..${b.y1}`)
-    }
-  }
+  for (const kind of BANK_KINDS)
+    for (const stage of [0, 1, 2])
+      for (const p of drawBank(kind, stage).pictures) {
+        const [x0, y0, x1, y1] = subject(p.name).box
+        assert.ok(p.x + x0 > -72 && p.x + x1 < 72, `${kind}: ${x0}..${x1}`)
+        assert.ok(p.y + y0 > -115 && p.y + y1 < 26, `${kind}: ${y0}..${y1}`)
+      }
 })
 
 test('a stage thickens what grows, and leaves the rest as it was', () => {
-  for (const kind of ['reeds', 'cattail', 'fern', 'bamboo', 'pebbles', 'duckweed', 'steppingStones', 'willow'] as const) {
-    assert.ok(drawBank(kind, 2).marks.length > drawBank(kind, 0).marks.length, kind)
+  for (const kind of ['reeds', 'cattail', 'fern', 'bamboo', 'pebbles', 'steppingStones', 'willow'] as const) {
+    const { name } = drawBank(kind).pictures[0]
+    assert.equal(subject(name).variants, 3, kind)
+    assert.deepEqual([0, 1, 2, 3].map((n) => drawBank(kind, n).pictures[0].variant), [0, 1, 2, 2])
   }
-  assert.equal(drawBank('bridge', 2).marks.length, drawBank('bridge', 0).marks.length)
+  assert.equal(subject(drawBank('bridge', 2).pictures[0].name).variants, 1)
+  for (const [n, many] of DUCKWEED_SPECKS.entries()) assert.equal(duckweedAt(n).length, many)
+  assert.deepEqual(duckweedAt(2).slice(0, DUCKWEED_SPECKS[0]), duckweedAt(0))
 })
 
 test('the bank keeps clear of the frog: nothing stands in the bottom-right corner', () => {
@@ -31,23 +37,34 @@ test('the bank keeps clear of the frog: nothing stands in the bottom-right corne
   }
 })
 
-test('what grows on land stands on earth, and the earth does not sway', () => {
-  for (const kind of ['willow', 'fern', 'bamboo'] as const) {
-    const d = drawBank(kind, 2, false)
-    const ground = d.marks.find((m) => m.part === 'base')!
-    const b = bounds([ground])
-    assert.ok(b.x1 - b.x0 > 60 && b.y1 >= 4 && b.y0 < 0, `${kind}: ${b.x0}..${b.x1}, ${b.y0}..${b.y1}`)
-    assert.ok(d.marks.some((m) => m.part === 'stem'), `${kind} has something that sways`)
-  }
+const paints = { album: blankAlbum() } as unknown as LotusPaints
+
+test('what sways is cut in rows and bends from its ground, and the water shows what stands in it upside down', () => {
+  const m = buildStanding(drawBank('bamboo', 2), paints, 1, 1)
+  const at = m.meshes[0].geometry.getAttribute('position')
+  assert.ok(at.count > 20)
+  assert.ok(m.height > 70 && m.height < 100, `${m.height}`)
+  m.root.updateMatrixWorld(true)
+  const mirror = m.root.children.at(-1)!.children[0] as THREE.Mesh
+  const under = mirror.geometry.getAttribute('position')
+  const top = Math.max(...Array.from({ length: at.count }, (_, i) => at.getY(i)))
+  const low = Math.min(...Array.from({ length: under.count }, (_, i) => under.getY(i)))
+  assert.ok(low < 0 && -low > top * 0.7 && -low < top, `${top} above, ${low} below`)
+  // Higher up in the thing, fainter in the water.
+  for (let i = 0; i < under.count; i += 1) assert.ok(under.getZ(i) >= 0 && (under.getY(i) > -20 || under.getZ(i) > 5))
+  m.setMirror(false)
+  assert.equal(m.root.children.at(-1)!.visible, false)
+  m.dispose()
+  assert.equal(buildStanding(drawBank('stone'), paints, 1, 1).meshes[0].geometry.getAttribute('position').count, 4)
 })
 
-test('the willow hangs down: every strand from a bough, none into the water, a stage only adding', () => {
+test('the willow hangs down: every strand from its crown, none into the water, a stage only adding', () => {
   const at = (n: number) => new Set(willowStrands(n).map((q) => `${q.x.toFixed(2)} ${q.len.toFixed(2)}`))
   for (const n of [0, 1]) for (const q of at(n)) assert.ok(at(n + 1).has(q))
   assert.ok(willowStrands(2).length > willowStrands(0).length)
   for (const q of willowStrands(2)) {
-    assert.ok(q.y < -50 && q.len > 25, `${q.x}: from ${q.y}, ${q.len} long`)
-    assert.ok(q.y + q.len < 4, `${q.x}: down to ${q.y + q.len}`)
+    assert.ok(q.y < -50 && q.len > 25 && q.len < 84, `${q.x}: from ${q.y}, ${q.len} long`)
+    assert.ok(restAt(q, 1)[1] < 4, `${q.x}: down to ${q.y + q.len}`)
   }
   for (const i of [0, 1, 2]) assert.ok(perchOn('willow', i)[1] < -70)
 })

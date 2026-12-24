@@ -5,13 +5,12 @@ import { type Bead, MAX_BEADS, radius } from './dew.ts'
  * The drops of `dew.ts`, drawn: one instanced mesh of camera-facing quads, a
  * small shader, `MAX_BEADS` at most (architecture §"Sương và mưa trên lá").
  *
- * A drop of water on a leaf is clear, so it is drawn as `bead()` in
- * `docs/tools/cast.py` draws it — mostly the leaf seen through it, its weight
- * at the bottom as a darker lower rim, a hard highlight top left where it
- * catches the sky, and a small shadow thrown down and to the right. Without
- * the shadow it floats; without the rim it is a sequin. Every one of those is
- * a mix of two of the pet's tokens, worked out here rather than blended on
- * screen, so a drop is the right colour whatever is drawn behind it.
+ * A drop of water on a leaf is clear: the leaf's own veins are seen through
+ * it. What is seen of the water is what it does to the light, which is to
+ * gather it — so a drop is darker on the side the light comes from, brightest
+ * on the side away from it, and has one hard point of sky up to the left. Its
+ * shadow falls down and to the right, soft. Without the shadow it floats;
+ * without the dark side it is a sequin.
  *
  * Drawn after the leaf and writing no depth, so a drop never cuts a hole in
  * whatever is drawn after it — the frog stands among them, not behind them.
@@ -22,7 +21,7 @@ export interface BeadColors {
   leaf: string
   /** The sky caught in them (`--pet-eye`). */
   eye: string
-  /** Ink (`--pet-line`). */
+  /** The dark of it (`--pet-line`). */
   line: string
 }
 
@@ -75,22 +74,26 @@ float ell(vec2 p, vec2 c, vec2 ab) {
 
 void main() {
   vec2 p = vP;
-  vec3 body = mix(uLeaf, uEye, 0.5);
   // The shadow, a flat ellipse down and to the right (y is up here).
-  float shadow = ell(p, vec2(0.45, -0.75), vec2(0.95, 0.4));
+  float shadow = 0.5 * smoothstep(1.35, 0.5, length((p - vec2(0.34, -0.5)) / vec2(1.05, 0.62)));
   float inside = ell(p, vec2(0.0), vec2(1.0, 0.86));
-  // The heavy lower rim: a band inside the edge, on the lower half only.
   float edge = length(p / vec2(1.0, 0.86));
-  float band = max(0.28, 0.6 / vR);
-  float rim = step(1.0 - band, edge) * smoothstep(0.15, -0.25, p.y);
-  float shine = ell(p, vec2(-0.35, 0.38), vec2(0.3, 0.22));
-  vec3 colour = mix(uLeaf, uLine, 0.22);
-  colour = mix(colour, body, inside);
-  colour = mix(colour, mix(body, uLine, 0.6), rim * inside);
-  colour = mix(colour, uEye, shine * inside);
-  float alpha = max(inside, shadow);
+  // Dark where the light goes in, and round the edge, where you look along the skin of it.
+  float across = dot(p, normalize(vec2(-0.62, 0.78)));
+  float dark = 0.42 * smoothstep(-0.2, 0.9, across) + 0.34 * smoothstep(0.62, 1.0, edge);
+  // Light where it has been gathered.
+  float lit = 0.72 * smoothstep(0.1, -0.75, across) * smoothstep(1.02, 0.7, edge);
+  float shine = ell(p, vec2(-0.36, 0.36), vec2(0.27, 0.2));
+  vec3 colour = mix(uLine, uEye, lit / max(lit + dark, 1e-3));
+  float body = max(lit, dark);
+  // A veil of its own over all of it, or a small one is lost on a pale vein.
+  colour = mix(mix(uLeaf, uEye, 0.4), colour, body);
+  body = max(body, 0.3);
+  colour = mix(colour, uEye, shine);
+  body = max(body, shine);
+  float alpha = mix(shadow, body, inside);
   if (alpha < 0.01) discard;
-  gl_FragColor = vec4(colour, alpha);
+  gl_FragColor = vec4(mix(uLine, colour, inside), alpha);
 }`
 
 export function buildBeads(colors: BeadColors): BeadsMesh {

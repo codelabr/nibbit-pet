@@ -157,7 +157,7 @@ export interface View {
  * Where a point on the water (x across, z away from you, in world units) is
  * drawn, with the camera at depth `camZ`: px across, px below the horizon,
  * and how big. The same orthographic camera as the pond, with depth done by
- * hand so outlines keep their weight; only `z − camZ` matters, which is why a
+ * hand so soft edges keep their width; only `z − camZ` matters, which is why a
  * hop of the same strength looks the same length at every depth once the
  * camera has caught up.
  */

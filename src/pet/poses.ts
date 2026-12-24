@@ -135,7 +135,7 @@ const dir2 = (deg: number, z = 0): V3 => {
 // haunches and two front feet, nothing else. So the thigh, folded forward under
 // the body, *is* the haunch — at the haunch's place and the haunch's size — and
 // the hand, palm down, *is* the front foot. The upper arm and forearm are
-// tucked inside the body, and the hind foot inside the haunch's outline.
+// tucked inside the body, and the hind foot inside the haunch.
 
 const SIT_ARM: ArmPose = {
   shoulder: [0.27, 0.42, 0.1],
@@ -150,7 +150,7 @@ const SIT_ARM: ArmPose = {
 
 // Knee, shin and foot all inside the haunch: from the front a sitting frog is
 // a haunch and nothing else, as the drawing has it, and anything that broke
-// out of it would bring its own ring of ink with it.
+// out of it would bring its own dark edge with it.
 const SIT_LEG: LegPose = {
   hip: [0.385, 0.215, 0.03],
   knee: [0.405, 0.185, 0.09],
@@ -266,7 +266,7 @@ const TUCK_ARM: ArmPose = {
 /** From behind, a sitting frog's feet show, out to either side past the haunches. */
 const BACK_SIT_LEG: LegPose = {
   ...SIT_LEG,
-  // The haunches stand out from its back as whole rounds, a ring of ink each.
+  // The haunches stand out from its back as whole rounds.
   hip: [0.385, 0.215, -0.42],
   knee: [0.405, 0.185, -0.35],
   ankle: F(46, -6, -0.08),

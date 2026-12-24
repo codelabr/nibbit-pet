@@ -4,8 +4,8 @@ import * as THREE from 'three'
  * A fly, and the way a fly moves.
  *
  * Six pixels of insect, which is all it can be: the frog is 72px tall and a
- * housefly is a tenth of that. At this size the drawing is three marks — a dark
- * body, two pale wings — and everything that makes it read as *alive* is in the
+ * housefly is a tenth of that. At this size the drawing is five marks — a dark
+ * body and head, a glint on its back, two pale wings with no edge — and everything that makes it read as *alive* is in the
  * flight, not in the mesh.
  *
  * Flies do not travel, they dash. A straight line at constant speed reads as a
@@ -82,17 +82,36 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
   root.renderOrder = 10
 
   const bodyGeom = new THREE.SphereGeometry(1, 12, 10)
-  const wingGeom = new THREE.CircleGeometry(1, 14)
+  // Clear at the edge: at 200Hz a wing is a blur.
+  const wingGeom = new THREE.RingGeometry(0.001, 1, 16, 3)
+  const spread = wingGeom.getAttribute('position')
+  wingGeom.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(
+      Array.from({ length: spread.count }, (_, i) => [1, 1, 1, 1 - Math.min(1, Math.hypot(spread.getX(i), spread.getY(i))) ** 3]).flat(),
+      4,
+    ),
+  )
   const bodyPaint = new THREE.MeshBasicMaterial({ depthTest: false })
   const wingPaint = new THREE.MeshBasicMaterial({
     depthTest: false,
     transparent: true,
-    opacity: 0.5,
+    opacity: 0.72,
+    vertexColors: true,
   })
 
   const insect = new THREE.Mesh(bodyGeom, bodyPaint)
   insect.scale.set(3.1, 2.3, 2.3)
   root.add(insect)
+  const head = new THREE.Mesh(bodyGeom, bodyPaint)
+  head.scale.setScalar(1.5)
+  head.position.set(3.2, 0.2, 0)
+  const glintPaint = new THREE.MeshBasicMaterial({ depthTest: false, transparent: true, opacity: 0.45 })
+  const glint = new THREE.Mesh(bodyGeom, glintPaint)
+  glint.scale.set(1, 0.5, 0.5)
+  glint.position.set(-0.7, 1, 0)
+  glint.renderOrder = 11
+  root.add(head, glint)
 
   const wings = [-1, 1].map((side) => {
     const wing = new THREE.Mesh(wingGeom, wingPaint)
@@ -119,6 +138,7 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
 
   bodyPaint.color.set(bodyColor)
   wingPaint.color.set(wingColor)
+  glintPaint.color.set(wingColor)
 
   function waypoint() {
     // Early on, deliberately wide: it is doing laps of the room. Afterwards
@@ -268,6 +288,7 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
     setColors(body, wing) {
       bodyPaint.color.set(body)
       wingPaint.color.set(wing)
+      glintPaint.color.set(wing)
     },
 
     dispose() {
@@ -275,6 +296,7 @@ export function buildFly(bodyColor: string, wingColor: string): Fly {
       wingGeom.dispose()
       bodyPaint.dispose()
       wingPaint.dispose()
+      glintPaint.dispose()
     },
   }
 }

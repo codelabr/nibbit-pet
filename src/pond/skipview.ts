@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { GROUND_PX } from '../pet/geometry'
+import type { LotusPaints } from '../pet/lotus'
+import { type BankMesh, buildStanding } from './bankMesh'
 import { sizeAt } from './depth'
-import type { PondColors } from './palette'
 import { fromFlick, skip } from './skip'
 
 /**
@@ -18,7 +19,7 @@ import { fromFlick, skip } from './skip'
 const READY = 3
 /** One throw a second. */
 const REFILL_S = 1
-/** Stone size, px. */
+/** Stone size, px: half of one across, as it is painted (`paint/things.ts`). */
 const STONE = 15
 
 export interface SkipDeps {
@@ -45,13 +46,12 @@ export interface Skipper {
   hit: (x: number, y: number) => boolean
   layout: (width: number) => void
   step: (dt: number) => void
-  setColors: (c: PondColors) => void
   setShown: (on: boolean) => void
   dispose: () => void
 }
 
 interface Flight {
-  mesh: THREE.Group
+  mesh: BankMesh
   x0: number
   y0: number
   /** Unit direction across the screen (x) and away (up). */
@@ -63,23 +63,16 @@ interface Flight {
   next: number
 }
 
-export function createSkipper(colors: PondColors, d: SkipDeps): Skipper {
+export function createSkipper(paints: LotusPaints, d: SkipDeps): Skipper {
   const root = new THREE.Group()
-  const fill = new THREE.MeshBasicMaterial({ color: colors.bank })
-  const ink = new THREE.MeshBasicMaterial({ color: colors.line })
-  const disc = new THREE.CircleGeometry(1, 20)
+  // No two next to each other alike.
+  let made = 0
   const makeStone = () => {
-    const g = new THREE.Group()
-    const edge = new THREE.Mesh(disc, ink)
-    edge.scale.set(STONE + 1.6, STONE * 0.52 + 1.6, 1)
-    const face = new THREE.Mesh(disc, fill)
-    face.scale.set(STONE, STONE * 0.52, 1)
-    face.position.z = 0.1
-    g.add(edge, face)
-    root.add(g)
-    return g
+    const stone = buildStanding({ pictures: [{ name: 'flint', x: 0, y: 0, variant: made++ % 3 }], sway: null, foot: null }, paints, 1, 1)
+    root.add(stone.root)
+    return stone
   }
-  const ready: THREE.Group[] = []
+  const ready: BankMesh[] = []
   for (let i = 0; i < READY; i++) ready.push(makeStone())
   const flying: Flight[] = []
   const counts = document.createElement('div')
@@ -95,7 +88,7 @@ export function createSkipper(colors: PondColors, d: SkipDeps): Skipper {
 
   function place() {
     const at = spots()
-    ready.forEach((g, i) => {
+    ready.forEach(({ root: g }, i) => {
       g.visible = shown && (held?.i !== i || false) && !(cool > 0 && i === 0)
       if (held?.i === i) {
         g.visible = shown
@@ -210,8 +203,8 @@ export function createSkipper(colors: PondColors, d: SkipDeps): Skipper {
         const s = a.s + (b.s - a.s) * u
         const p = at(f, s)
         const hop = 4 * u * (1 - u) * Math.min(40, (b.s - a.s) * 0.12) * p.scale
-        f.mesh.position.set(p.x, p.y + hop, 380)
-        f.mesh.scale.setScalar(p.scale)
+        f.mesh.root.position.set(p.x, p.y + hop, 380)
+        f.mesh.root.scale.setScalar(p.scale)
         d.watch({ x: p.x, y: p.y })
         d.brush(p.x, p.y, f.side * 600)
         while (f.next < f.bounces.length && f.bounces[f.next].t <= f.t) {
@@ -225,17 +218,14 @@ export function createSkipper(colors: PondColors, d: SkipDeps): Skipper {
           d.ripple(q.x, q.y, 0.9)
           d.plop(0.5)
           flying.splice(flying.indexOf(f), 1)
-          root.remove(f.mesh)
+          root.remove(f.mesh.root)
+          f.mesh.dispose()
           d.watch(null)
           const n = f.bounces.length
           void d.sank(n).then((record) => showCount(n, q.x, q.y + 14, record))
         }
       }
       void width
-    },
-    setColors(c) {
-      fill.color.set(c.bank)
-      ink.color.set(c.line)
     },
     setShown(on) {
       shown = on
@@ -244,9 +234,7 @@ export function createSkipper(colors: PondColors, d: SkipDeps): Skipper {
       place()
     },
     dispose() {
-      disc.dispose()
-      fill.dispose()
-      ink.dispose()
+      for (const s of [...ready, ...flying.map((f) => f.mesh)]) s.dispose()
       counts.remove()
     },
   }

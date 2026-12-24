@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { LiveArm, LiveLeg, LivePose, V3 } from './poses'
+import { BLOBS, followBlobs, pupilMaterial, shellMaterial, skinMaterial, skinUniforms } from './paint/skin'
 import { type P2, type Ring, RINGS, TIP_RING, tongueRings, type TongueState } from './tongue'
 
 /**
@@ -10,21 +11,12 @@ import { type P2, type Ring, RINGS, TIP_RING, tongueRings, type TongueState } fr
  * more than fidelity here, because the proportions have to be argued with a
  * dozen times before the thing stops looking like a toad.
  *
- * Two things make it read as a drawing rather than as grey geometry:
- *
- * - **Toon shading.** `MeshToonMaterial` with a three-step gradient map, so
- *   light lands in flat bands instead of a smooth falloff.
- * - **An inverted-hull outline.** Every part carries a back-facing copy of
- *   itself whose vertices are pushed out along their normals *in view space*,
- *   which is the whole trick: pushing in model space makes the outline thick on
- *   the body and hairline-thin on the eyes, and the eyes are where a cartoon
- *   frog lives. In view space one number is one number of pixels everywhere.
- *
- * The world is measured in CSS pixels (see `scene.ts`), so `OUTLINE_PX` is
- * literally the outline's width on screen.
+ * What makes it read as a frog rather than as grey geometry is its skin
+ * (`paint/skin.ts`): soft, wet and mottled, and run together where two spheres
+ * meet. It has no outline. Over a desktop every part carries a back-facing
+ * copy of itself, pushed out along its normals *in view space* so that it is
+ * as wide round the eyes as round the body, which is a soft dark halo.
  */
-
-export const OUTLINE_PX = 2.1
 
 /**
  * Where the mouth's pivot sits at rest.
@@ -135,8 +127,8 @@ export interface PetColors {
  * each frame — no bone hierarchy, so there is no chain of rotations to unpick:
  * a sphere at each joint, a tapered tube between each pair, and the hand or
  * foot as a group set on the end. The pieces overlap at the joints, and since
- * each carries its own outline and the outlines lose to any skin in front of
- * them, the whole limb draws as one silhouette with one line round it.
+ * each carries its own halo and the halos lose to any skin in front of
+ * them, the whole limb draws as one silhouette with one soft edge round it.
  */
 interface Limb {
   joints: THREE.Mesh[]
@@ -233,40 +225,6 @@ export interface FrogRig {
   dispose: () => void
 }
 
-/** Three flat bands. Four looks airbrushed, two looks like a bug. */
-export function toonRamp(): THREE.DataTexture {
-  const steps = new Uint8Array([90, 175, 255])
-  const texture = new THREE.DataTexture(steps, steps.length, 1, THREE.RedFormat)
-  texture.minFilter = THREE.NearestFilter
-  texture.magFilter = THREE.NearestFilter
-  texture.needsUpdate = true
-  return texture
-}
-
-const OUTLINE_VERTEX = [
-  'uniform float uThickness;',
-  'void main() {',
-  '  vec4 view = modelViewMatrix * vec4(position, 1.0);',
-  '  view.xyz += normalize(normalMatrix * normal) * uThickness;',
-  '  gl_Position = projectionMatrix * view;',
-  '}',
-].join('\n')
-
-const OUTLINE_FRAGMENT = [
-  'uniform vec3 uColor;',
-  'void main() { gl_FragColor = vec4(uColor, 1.0); }',
-].join('\n')
-
-/** Shared with the lily pad, so one drawing cannot drift from the other. */
-export function outlineMaterial(color: THREE.Color): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: { uThickness: { value: OUTLINE_PX }, uColor: { value: color } },
-    vertexShader: OUTLINE_VERTEX,
-    fragmentShader: OUTLINE_FRAGMENT,
-    side: THREE.BackSide,
-  })
-}
-
 /**
  * A blurred ellipse, drawn once into a canvas — cheaper and softer than a real
  * shadow map, and a shadow map for one object is all cost and no benefit.
@@ -292,16 +250,24 @@ function shadowTexture(): THREE.CanvasTexture {
   return new THREE.CanvasTexture(canvas)
 }
 
-export function buildFrog(colors: PetColors): FrogRig {
-  const ramp = toonRamp()
-  const skin = new THREE.MeshToonMaterial({ gradientMap: ramp })
-  const belly = new THREE.MeshToonMaterial({ gradientMap: ramp })
-  const eyeWhite = new THREE.MeshToonMaterial({ gradientMap: ramp })
-  const spotSkin = new THREE.MeshToonMaterial({ gradientMap: ramp })
-  const pupil = new THREE.MeshBasicMaterial()
-  const line = new THREE.MeshBasicMaterial()
+/** `halo`: how dark the halo round it is, for a frog with nothing behind it but a desktop. */
+export function buildFrog(colors: PetColors, { halo = 0 } = {}): FrogRig {
+  const u = skinUniforms()
+  /** Limbs and lids; the balls that run together; the two the throat's pale spreads over. */
+  const skin = skinMaterial('limb', u)
+  const ballSkin = skinMaterial('blob', u)
+  const trunk = skinMaterial('trunk', u)
+  const belly = skinMaterial('blob', u)
+  const eyeWhite = skinMaterial('eye', u)
+  const spotSkin = skinMaterial('spot', u)
   const lineColor = new THREE.Color()
-  const outline = outlineMaterial(lineColor)
+  const shine = new THREE.Color()
+  const hollow = new THREE.MeshBasicMaterial()
+  const pupil = pupilMaterial(hollow.color, shine)
+  const line = new THREE.MeshBasicMaterial()
+  const aura = shellMaterial(lineColor, { value: halo })
+  /** What runs together: the torso, then the throat (`THROAT`), then the rest. */
+  const blobs: { mesh: THREE.Object3D; r: number }[] = []
 
   const geometries: THREE.BufferGeometry[] = []
   const track = <T extends THREE.BufferGeometry>(geometry: T): T => {
@@ -309,10 +275,10 @@ export function buildFrog(colors: PetColors): FrogRig {
     return geometry
   }
 
-  /** A part plus its outline, as one object the animator can move. */
+  /** A part and its halo, if it has one, as one object the animator can move. */
   const part = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
     const mesh = new THREE.Mesh(track(geometry), material)
-    mesh.add(new THREE.Mesh(geometry, outline))
+    if (halo) mesh.add(new THREE.Mesh(geometry, aura))
     return mesh
   }
 
@@ -326,7 +292,7 @@ export function buildFrog(colors: PetColors): FrogRig {
 
   // The torso is the frog: head and body are one blob, the way they are in the
   // reference sticker. Everything else is a bump on it.
-  const torso = part(new THREE.SphereGeometry(0.46, 40, 28), skin)
+  const torso = part(new THREE.SphereGeometry(0.46, 40, 28), trunk)
   torso.scale.set(1.04, 0.94, 0.97)
   torso.position.y = 0.44
   body.add(torso)
@@ -334,17 +300,18 @@ export function buildFrog(colors: PetColors): FrogRig {
   /** Spots and ridges: drawn on the torso, so they go where the torso goes. */
   const marks: THREE.Object3D[] = []
 
-  const snout = part(new THREE.SphereGeometry(1, 32, 20), skin)
+  const snout = part(new THREE.SphereGeometry(1, 32, 20), trunk)
   snout.scale.set(SNOUT_A, SNOUT_B, SNOUT_C)
   snout.position.set(0, SNOUT_Y, SNOUT_Z)
   body.add(snout)
 
   // The throat sac sits *inside* the torso at rest, so it costs nothing until
-  // it inflates past the surface — at which point its outline comes with it.
+  // it inflates past the surface — at which point its halo comes with it.
   const throat = part(new THREE.SphereGeometry(0.2, 24, 18), belly)
   throat.scale.set(1, 0.78, 0.62)
   throat.position.set(0, 0.315, 0.235)
   body.add(throat)
+  blobs.push({ mesh: torso, r: 0.46 }, { mesh: throat, r: 0.2 }, { mesh: snout, r: 1 })
 
   // The face rides in its own group whose origin is the torso's centre, so a
   // yaw orbits the eyes around the blob instead of sliding them across it.
@@ -363,7 +330,7 @@ export function buildFrog(colors: PetColors): FrogRig {
     head.add(eye)
     eyes.push(eye)
 
-    // No outline on a pupil: it is already the darkest thing on the face, and
+    // No halo on a pupil: it is already the darkest thing on the face, and
     // ringing it turns two eyes into two buttons.
     //
     // Proud of the eyeball, and it has to be: sunk inside an opaque sphere it
@@ -407,8 +374,8 @@ export function buildFrog(colors: PetColors): FrogRig {
     // does stick out all round, and that costs nothing: the lid is the skin
     // colour and what is behind the eye is skin.
     //
-    // No outline. An inverted hull here would ring the eye with 2.1px of ink
-    // even wide open, and the eye already draws its own circle. The edge where
+    // No halo. An inverted hull here would ring the eye with dark even wide
+    // open, and the eye already draws its own circle. The edge where
     // skin crosses eye-white is the lid line, and it needs no help.
     const hinge = new THREE.Group()
     gaze.add(hinge)
@@ -444,7 +411,7 @@ export function buildFrog(colors: PetColors): FrogRig {
   mouth.position.set(0, MOUTH_Y, 0)
   mouth.add(
     new THREE.Mesh(
-      track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 26, 0.021, 8, false)),
+      track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(smile), 26, 0.016, 8, false)),
       line,
     ),
   )
@@ -456,37 +423,44 @@ export function buildFrog(colors: PetColors): FrogRig {
   // has had a shock rather than one that is laughing. This is a lens — the
   // smile along the top, a deeper arc under it, meeting at the two corners — so
   // it has corners, which is the difference between an open mouth and a hole.
-  const lens = new THREE.Shape()
-  const SAMPLES = 18
+  //
+  // It lies on the face, every point of it, a hair in front of the lip's own
+  // line, which an open mouth covers. A flat one stood in front of the torso
+  // and *behind* the end of the snout, so the middle of the mouth was a chin
+  // and what was left of it at either side was a pair of fangs. The jaw drops
+  // from the lip: opened less, the lower edge comes up and the upper stays.
+  const COLS = 24
+  const ROWS = 8
   const smileY = (t: number) => SMILE_Y + SMILE_RISE * t * t
-  for (let i = 0; i <= SAMPLES; i += 1) {
-    const t = -1 + (2 * i) / SAMPLES
-    const y = smileY(t) - SMILE_Y
-    if (i === 0) lens.moveTo(SMILE_X * t, y)
-    else lens.lineTo(SMILE_X * t, y)
+  const mawPoints = new THREE.BufferAttribute(new Float32Array((COLS + 1) * (ROWS + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage)
+  const mawFaces: number[] = []
+  for (let i = 0; i < COLS; i += 1)
+    for (let j = 0; j < ROWS; j += 1) {
+      const a = i * (ROWS + 1) + j
+      const b = a + ROWS + 1
+      mawFaces.push(a, a + 1, b, b, a + 1, b + 1)
+    }
+  const openMaw = (gape: number) => {
+    for (let i = 0; i <= COLS; i += 1) {
+      const t = -1 + (2 * i) / COLS
+      const x = SMILE_X * t
+      const top = smileY(t)
+      // ^0.75 rather than a plain parabola: a fuller lower lip, and it still
+      // closes on the corners at t = ±1, which is what makes them corners.
+      const drop = OPEN_DROP * (1 - t * t) ** 0.75 * gape
+      for (let j = 0; j <= ROWS; j += 1) {
+        const y = top - (drop * j) / ROWS
+        mawPoints.setXYZ(i * (ROWS + 1) + j, x, y - MOUTH_Y, faceZ(x, y, 0.026))
+      }
+    }
+    mawPoints.needsUpdate = true
   }
-  for (let i = SAMPLES; i >= 0; i -= 1) {
-    const t = -1 + (2 * i) / SAMPLES
-    // ^0.75 rather than a plain parabola: a fuller lower lip, and it still
-    // closes on the corners at t = ±1, which is what makes them corners.
-    lens.lineTo(SMILE_X * t, smileY(t) - SMILE_Y - OPEN_DROP * (1 - t * t) ** 0.75)
-  }
-  // Its own group, hung from the smile's lowest point, because *that* is the
-  // pivot the jaw drops from: scaling this in y leaves the top edge where it is
-  // and takes the lower lip down, which is what a mouth does. Scaled from
-  // anywhere else the whole mouth slides up the face as it closes.
-  const maw = new THREE.Group()
-  maw.position.set(0, SMILE_Y - MOUTH_Y, 0.47)
-  maw.scale.y = 0
+  const mawGeometry = track(new THREE.BufferGeometry())
+  mawGeometry.setAttribute('position', mawPoints)
+  mawGeometry.setIndex(mawFaces)
+  const maw = new THREE.Mesh(mawGeometry, hollow)
+  maw.frustumCulled = false
   maw.visible = false
-  // Well proud of the face, not on it. The torso bulges to z=0.446 at its
-  // middle, so anything placed at the surface *under* the mouth is inside the
-  // head: two builds of this "opened" and nothing appeared, leaving a mouth
-  // line that had been tilted for no reason. Standing 0.05 in front of the face
-  // is, under an orthographic camera, exactly what a hole in it looks like —
-  // and it puts the opening in front of the lip tube as well, so an open mouth
-  // covers its own line instead of drawing a second one beside it.
-  maw.add(part(new THREE.ExtrudeGeometry(lens, { depth: 0.03, bevelEnabled: false }), pupil))
   // Inside the mouth's pivot, not beside it. One smirk, one rotation, one
   // widening: when these were two objects with two tilts of their own, the lip
   // and the opening leaned by different amounts and the corners of the line
@@ -542,7 +516,7 @@ export function buildFrog(colors: PetColors): FrogRig {
   const gulletGeometry = track(new THREE.BufferGeometry())
   gulletGeometry.setAttribute('position', new THREE.Float32BufferAttribute(dark, 3))
   gulletGeometry.setIndex(darkFaces)
-  const gullet = new THREE.Mesh(gulletGeometry, pupil)
+  const gullet = new THREE.Mesh(gulletGeometry, hollow)
   gob.add(gullet)
   const jaw = new THREE.Group()
   gob.add(jaw)
@@ -583,7 +557,7 @@ export function buildFrog(colors: PetColors): FrogRig {
     gaping = gape
     const open = gape > 0.02
     maw.visible = open && !profile
-    maw.scale.y = gape
+    if (maw.visible) openMaw(gape)
     gob.visible = open && profile
     gullet.scale.y = Math.max(gape, 0.01)
     jaw.rotation.x = Math.atan2(GOB_DROP * gape, GOB_LONG - 0.045)
@@ -647,15 +621,11 @@ export function buildFrog(colors: PetColors): FrogRig {
   // ── the side and the back
   //
   // Eardrums: a flat disc behind each eye, the frog's most recognisable mark
-  // from the side. A thin ring of ink rather than the 2.1px outline, which on
-  // something this small would be most of it.
-  const puffSkin = new THREE.MeshToonMaterial({ gradientMap: ramp })
-  const thinOutline = outlineMaterial(lineColor)
-  thinOutline.uniforms.uThickness.value = 1.1
+  // from the side. Its own shade, set into the skin, and nothing round it.
+  const puffSkin = skinMaterial('limb', u)
   const eardrums = [-1, 1].map((side) => {
     const geometry = track(new THREE.SphereGeometry(1, 16, 12))
     const disc = new THREE.Mesh(geometry, puffSkin)
-    disc.add(new THREE.Mesh(geometry, thinOutline))
     const y = 0.64
     const z = 0.1
     disc.position.set(side * flankX(y, z, -0.012), y, z)
@@ -671,7 +641,8 @@ export function buildFrog(colors: PetColors): FrogRig {
   const cheeks = [-1, 1].map((side) => {
     const points: THREE.Vector3[] = []
     for (let i = 0; i <= 8; i += 1) {
-      const t = i / 8
+      // Short of the eardrum.
+      const t = (i / 8) * 0.68
       const y = 0.672 - 0.03 * t
       // Round the corner from the face onto the flank.
       const x = side * (0.2 + 0.2 * Math.sin((t * Math.PI) / 2))
@@ -684,7 +655,7 @@ export function buildFrog(colors: PetColors): FrogRig {
       if (Math.abs(point.x) > 0.3) point.x = side * flankX(point.y, point.z, 0.004)
     }
     const mesh = new THREE.Mesh(
-      track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 16, 0.019, 6, false)),
+      track(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 16, 0.015, 6, false)),
       line,
     )
     mesh.visible = false
@@ -742,8 +713,10 @@ export function buildFrog(colors: PetColors): FrogRig {
     }
     return geometry
   }
-  const ball = (r: number) => {
-    const mesh = part(sphere, skin)
+  /** `joins`: big enough that what it meets runs into it. */
+  const ball = (r: number, joins = false) => {
+    const mesh = part(sphere, joins ? ballSkin : skin)
+    if (joins) blobs.push({ mesh, r: 1 })
     mesh.scale.setScalar(r)
     body.add(mesh)
     return mesh
@@ -787,7 +760,7 @@ export function buildFrog(colors: PetColors): FrogRig {
     group.position.set(at[0], at[1], at[2])
   }
 
-  /** A digit: a slender tube and a round tip, in skin with no ink of its own. */
+  /** A digit: a slender tube and a round tip, in skin with no halo of its own. */
   const digit = (length: number, r: number) => {
     const g = new THREE.Group()
     const shaft = new THREE.Mesh(tubeOf(0.8), skin)
@@ -804,9 +777,8 @@ export function buildFrog(colors: PetColors): FrogRig {
   // *is* the old front foot, size for size, so a hand laid flat on the ground
   // is the foot the frog always had; the fingers fold away under it.
   //
-  // Fingers and toes carry no outline (the drawings' rule: small things carry
-  // no ink). At 72px a finger is three pixels, and a ring of ink round the end
-  // of one pointing at you is a button, not a finger.
+  // Fingers and toes carry no halo. At 72px a finger is three pixels, and a
+  // dark ring round the end of one pointing at you is a button, not a finger.
   const FINGERS: [number, number][] = [
     [-52, 0.06],
     [-17, 0.08],
@@ -817,14 +789,14 @@ export function buildFrog(colors: PetColors): FrogRig {
     const end = new THREE.Group()
     body.add(end)
     const palm = part(sphere, skin)
-    palm.scale.set(0.122, 0.17, 0.068)
-    palm.position.set(0, 0.06, 0)
+    palm.scale.set(0.108, 0.14, 0.064)
+    palm.position.set(0, 0.05, 0)
     end.add(palm)
     const digits: THREE.Object3D[] = []
     for (const [angle, length] of FINGERS) {
       const a = (angle * Math.PI) / 180
-      const finger = digit(length, 0.02)
-      finger.position.set(Math.sin(a) * 0.07, 0.06 + Math.cos(a) * 0.13, 0)
+      const finger = digit(length * 1.35, 0.024)
+      finger.position.set(Math.sin(a) * 0.066, 0.05 + Math.cos(a) * 0.1, 0)
       finger.rotation.z = -a
       end.add(finger)
       digits.push(finger)
@@ -833,7 +805,7 @@ export function buildFrog(colors: PetColors): FrogRig {
   }
 
   // A foot: the long foot and five webbed toes, the fourth the longest, and the
-  // web between them a flat fill with no outline (small things carry no ink).
+  // web between them a flat fill with no halo.
   const TOES: [number, number][] = [
     [-34, 0.07],
     [-17, 0.1],
@@ -873,14 +845,14 @@ export function buildFrog(colors: PetColors): FrogRig {
   }
 
   const arms: Limb[] = [0, 1].map(() => {
-    const joints = [ball(0.066), ball(0.054), ball(0.042)]
+    const joints = [ball(0.066, true), ball(0.054), ball(0.042)]
     const tubes = [tube(0.82), tube(0.78)]
     const { end, digits } = makeHand()
     return { joints, tubes, end, digits }
   })
   const legs: Limb[] = [0, 1].map(() => {
     // Hip, knee, ankle, ball of the foot.
-    const joints = [ball(0.2), ball(0.12), ball(0.048), ball(0.036)]
+    const joints = [ball(0.2, true), ball(0.12, true), ball(0.048), ball(0.036)]
     const tubes = [tube(0.62), tube(0.65), tube(0.78)]
     const { end, digits, web } = makeFoot()
     return { joints, tubes, end, digits, web }
@@ -964,11 +936,15 @@ export function buildFrog(colors: PetColors): FrogRig {
   const BACK_FORWARD = 0.14
 
   const setView = (yaw: number) => {
+    const across = Math.abs(Math.sin(yaw))
+    u.uSnout.value = across * across * (3 - 2 * across)
     const side = Math.abs(Math.sin(yaw))
     const away = Math.cos(yaw) < -0.2
     profile = side > 0.85
-    for (const disc of eardrums) disc.visible = side > 0.35
-    for (const cheek of cheeks) cheek.visible = side > 0.35 && !away
+    // The near one only: half way round, the far one stood out past the snout.
+    const near = Math.sin(yaw) > 0 ? 0 : 1
+    eardrums.forEach((disc, i) => (disc.visible = side > 0.35 && i === near))
+    cheeks.forEach((cheek, i) => (cheek.visible = side > 0.35 && !away && i === near))
     const back = Math.max(0, -Math.cos(yaw)) ** 2
     fore.position.set(0, -SIDE_DROP * side + BACK_LIFT * back, SIDE_FORWARD * side + BACK_FORWARD * back)
     fore.scale.setScalar(1 - BACK_SMALL * back)
@@ -1002,18 +978,32 @@ export function buildFrog(colors: PetColors): FrogRig {
   shadow.renderOrder = -1
   root.add(shadow)
 
+  const mixer = new THREE.Color()
   const setColors = (next: PetColors) => {
-    skin.color.setStyle(next.skin)
+    for (const m of [skin, ballSkin, trunk]) m.color.setStyle(next.skin)
     belly.color.setStyle(next.belly)
+    u.uBelly.value.setStyle(next.belly)
     eyeWhite.color.setStyle(next.eye)
+    shine.setStyle(next.eye)
     spotSkin.color.setStyle(next.spot)
     puffSkin.color.setStyle(next.puff)
-    pupil.color.setStyle(next.pupil)
-    line.color.setStyle(next.line)
+    hollow.color.setStyle(next.pupil)
+    // The crease of a mouth, not a line drawn on.
+    line.color.setStyle(next.line).lerp(mixer.setStyle(next.spot), 0.2)
     lineColor.setStyle(next.line)
     shadow.material.color.setStyle(next.shadow)
   }
   setColors(colors)
+
+  // The skin has to know where the balls are in the frame being drawn, whoever
+  // moved them last: when three has worked out where everything is.
+  if (blobs.length > BLOBS) throw new Error(`${blobs.length} balls, and the skin knows of ${BLOBS}`)
+  const settle = root.updateMatrixWorld.bind(root)
+  const size = new THREE.Vector3()
+  root.updateMatrixWorld = (force) => {
+    settle(force)
+    followBlobs(u, blobs, size.setFromMatrixScale(root.matrixWorld).x)
+  }
 
   return {
     root,
@@ -1039,11 +1029,10 @@ export function buildFrog(colors: PetColors): FrogRig {
     setColors,
     dispose() {
       for (const geometry of geometries) geometry.dispose()
-      for (const material of [skin, belly, eyeWhite, spotSkin, puffSkin, pupil, line, outline, thinOutline])
+      for (const material of [skin, ballSkin, trunk, belly, eyeWhite, spotSkin, puffSkin, hollow, pupil, line, aura])
         material.dispose()
       shadow.material.dispose()
       shadowMap.dispose()
-      ramp.dispose()
     },
   }
 }

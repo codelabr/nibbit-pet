@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { bounds } from '../pet/ink.ts'
-import { drawFarYear, growClump } from './clumpArt.ts'
+import { boxOf } from '../pet/lotus.ts'
+import { growClump } from './clumpArt.ts'
 
 test('a clump is the same clump every time it is grown, and its seeds decide its size', () => {
   assert.deepEqual(
@@ -19,7 +19,7 @@ test('a clump is the same clump every time it is grown, and its seeds decide its
       for (let i = 1; i < parts.length; i += 1) assert.ok(parts[i].dy >= parts[i - 1].dy)
       for (const p of parts) {
         assert.ok(Math.abs(p.x) < 90, `x ${p.x}`)
-        const b = bounds(p.drawing.marks)
+        const b = boxOf(p.drawing)
         assert.ok(Number.isFinite(b.x0 + b.x1 + b.y0 + b.y1))
       }
     }
@@ -34,21 +34,9 @@ test('a lunar new year clump flowers with a double lotus', () => {
   const flowers = parts.filter((p) => p.kind === 'flower')
   assert.equal(flowers.length, 2)
   assert.equal(parts.filter((p) => p.kind === 'stand').length, 2)
-  // The double lotus has more petals than any single stage.
-  const most = Math.max(...flowers.map((f) => f.drawing.marks.length))
-  const single = Math.max(...growClump(5).filter((p) => p.kind === 'flower').map((f) => f.drawing.marks.length), 0)
-  assert.ok(most > single)
-})
-
-test('far off a clump has no outline and stays near where it was put', () => {
-  const year = drawFarYear([
-    { x: 100, y: 20, s: 1, shape: 3 },
-    { x: 300, y: 24, s: 0.5, shape: 4 },
-  ])
-  assert.ok(year.marks.length > 6)
-  assert.ok(year.marks.every((m) => !m.outline))
-  const b = bounds(year.marks)
-  assert.ok(b.x0 > 60 && b.x1 < 340 && b.y0 > 0 && b.y1 < 40, JSON.stringify(b))
+  const double = (all: typeof parts) => all.filter((p) => p.drawing.art.head?.[0].name === 'double').length
+  assert.equal(double(parts), 1)
+  assert.equal(double(growClump(5)), 0)
 })
 
 test('the season decides what flowers, and the leaves merge into one drawing', async () => {
@@ -64,7 +52,7 @@ test('the season decides what flowers, and the leaves merge into one drawing', a
   const parts = growClump(11, { seeds: 5 })
   const floats = parts.filter((p) => p.kind === 'float')
   const one = drawFloats(parts)
-  assert.equal(one.marks.length, floats.reduce((n, p) => n + p.drawing.marks.length, 0))
+  assert.equal(one.art.base!.length, floats.length)
 })
 
 test('their own flowers are the clump\'s flowers, clear of the leaves and of each other, and stay where they are', () => {
@@ -77,7 +65,7 @@ test('their own flowers are the clump\'s flowers, clear of the leaves and of eac
     assert.deepEqual(mine.map((p) => p.own).sort(), [0, 1, 2, 3, 4, 5])
     // Where each head is, not its foot: a dry pod hangs well to one side.
     const headAt = (p: (typeof mine)[number]) => {
-      const b = bounds(p.drawing.marks.filter((m) => m.part === 'head'))
+      const b = boxOf(p.drawing)
       return p.x + ((b.x0 + b.x1) / 2) * p.scale
     }
     const xs = mine.map(headAt).sort((a, b) => a - b)

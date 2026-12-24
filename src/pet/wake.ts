@@ -24,8 +24,8 @@ const RIM = 4.6
 const REACH = 9.5
 /** How flat a ring lies: the same as the drawing's. */
 const FLAT = 0.26
-/** Line width, px. */
-const LINE = 1
+/** How far a crest runs out to either side, px: water has no edge to draw. */
+const LINE = 1.15
 
 export interface Ring {
   /** Its middle, across from the plant's root, px. */
@@ -83,7 +83,7 @@ export class Wake {
 
 const SEGMENTS = 32
 
-/** The rings as one mesh, drawn over again each frame: three hundred points. */
+/** The rings as one mesh, drawn over again each frame: six hundred points. */
 export class WakeMesh {
   readonly root: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>
   private readonly xyz: THREE.BufferAttribute
@@ -91,15 +91,15 @@ export class WakeMesh {
 
   /** `color` is the pond's own, shared, so it follows the theme by itself. */
   constructor(color: THREE.Color) {
-    const n = (MOST + 1) * SEGMENTS * 2
+    const n = (MOST + 1) * SEGMENTS * 3
     this.xyz = new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage)
     this.rgba = new THREE.BufferAttribute(new Float32Array(n * 4).fill(1), 4).setUsage(THREE.DynamicDrawUsage)
     const index: number[] = []
     for (let k = 0; k <= MOST; k += 1)
       for (let i = 0; i < SEGMENTS; i += 1) {
-        const a = (k * SEGMENTS + i) * 2
-        const b = (k * SEGMENTS + ((i + 1) % SEGMENTS)) * 2
-        index.push(a, a + 1, b, b, a + 1, b + 1)
+        const a = (k * SEGMENTS + i) * 3
+        const b = (k * SEGMENTS + ((i + 1) % SEGMENTS)) * 3
+        for (const j of [0, 1]) index.push(a + j, a + j + 1, b + j, b + j, a + j + 1, b + j + 1)
       }
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', this.xyz)
@@ -121,16 +121,17 @@ export class WakeMesh {
     for (let k = 0; k <= MOST; k += 1) {
       const ring = rings[k]
       for (let i = 0; i < SEGMENTS; i += 1) {
-        const v = (k * SEGMENTS + i) * 2
-        const alpha = ring?.alpha ?? 0
-        this.rgba.setW(v, alpha)
-        this.rgba.setW(v + 1, alpha)
+        const v = (k * SEGMENTS + i) * 3
+        // Full along the crest, nothing at either side of it.
+        this.rgba.setW(v, 0)
+        this.rgba.setW(v + 1, ring?.alpha ?? 0)
+        this.rgba.setW(v + 2, 0)
         if (!ring) continue
         const a = (i / SEGMENTS) * Math.PI * 2
         // A little out of round, more as it spreads: drawn by water, not a compass.
         const loose = 0.012 * ring.r
         const r = ring.r * (1 + loose * (0.6 * Math.sin(2 * a + ring.spin) + 0.4 * Math.sin(3 * a - ring.spin)))
-        for (const [j, side] of [-0.5, 0.5].entries()) {
+        for (const [j, side] of [-1, 0, 1].entries()) {
           // The line is as thick at the sides as at the front and back.
           const x = Math.cos(a) * (r + side * LINE)
           const y = Math.sin(a) * (r * FLAT + side * LINE)

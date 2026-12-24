@@ -1,9 +1,10 @@
 import * as THREE from 'three'
-import { buildLotus, drawLotus, type LotusMesh, type LotusPaints } from '../pet/lotus'
+import { buildLotus, drawLotus, type LotusPaints } from '../pet/lotus'
 import { buildFrog, LID_PARKED, type FrogRig, type PetColors } from '../pet/model'
 import { buildPad, type LilyPad, PAD_R, PAD_Y } from '../pet/pad'
 import { type PoseName, PoseSpring } from '../pet/poses'
 import { drawBank } from './bankArt'
+import { type BankMesh, buildStanding } from './bankMesh'
 import { aim, airtime, distance, height, HOLD_MAX, landOn, streak, strength, type Verdict } from './hop'
 import { HopCam } from './hopcam'
 import { CARRIED, drawPole, POLE } from './poleArt'
@@ -85,25 +86,37 @@ export interface Game {
 type State = 'ready' | 'hold' | 'air' | 'ride' | 'sunk' | 'leaving'
 
 interface Prop {
-  mesh: LotusMesh
+  mesh: BankMesh
   kind: string
 }
 
 /** Puts the pole over the frog's shoulder: it hangs on the rig's body, in the frog's own units. */
-export function holdPole(pole: LotusMesh) {
+export function holdPole(pole: BankMesh) {
   // Drawn as seen from behind, and the frog is turned round: so is the pole.
   pole.root.position.set(-CARRIED.foot[0] / 100, -CARRIED.foot[1] / 100, 0.3)
   pole.root.rotation.set(0, Math.PI, CARRIED.lean, 'YXZ')
+}
+
+/** A round of shade, dark in the middle and nothing at its edge. */
+function softDisc(rings = 5, around = 28): THREE.BufferGeometry {
+  const g = new THREE.RingGeometry(0, 1, around, rings)
+  const at = g.getAttribute('position')
+  const shade = new Float32Array(at.count * 4).fill(1)
+  for (let i = 0; i < at.count; i += 1) {
+    const r = Math.min(1, Math.hypot(at.getX(i), at.getY(i)))
+    shade[i * 4 + 3] = (1 - r * r) ** 1.5
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(shade, 4))
+  return g
 }
 
 export function createGame(d: GameDeps): Game {
   const root = new THREE.Group()
   root.visible = false
 
-  const padColors = (c: PetColors) => ({ pad: c.pad, vein: c.padVein, water: c.water, line: c.line })
   const pads: LilyPad[] = []
   for (let i = 0; i < POOL; i++) {
-    const p = buildPad(padColors(d.colors), d.calm)
+    const p = buildPad({ water: d.colors.water }, d.paints.album, d.calm)
     p.setShown(true)
     p.root.visible = false
     root.add(p.root)
@@ -116,14 +129,14 @@ export function createGame(d: GameDeps): Game {
     props.set(kind, list)
     if (!list[i]) {
       const drawing = drawBank(kind === 'bounce' ? 'waterLily' : kind === 'log' ? 'driftwood' : 'stone', 1)
-      const mesh = buildLotus(drawing, d.paints, 1.25)
+      const mesh = buildStanding(drawing, d.paints, 1.25, 1.25)
       root.add(mesh.root)
       list[i] = { mesh, kind }
     }
     return list[i]
   }
   // The banks: reeds, or whatever tall things the pond's bank has.
-  const sides: LotusMesh[] = []
+  const sides: BankMesh[] = []
   let sideKinds: string[] = []
   function buildSides() {
     for (const m of sides) {
@@ -135,7 +148,7 @@ export function createGame(d: GameDeps): Game {
     sideKinds = tall.length ? tall : ['reeds']
     for (let i = 0; i < BANK_POOL * 2; i++) {
       const kind = sideKinds[i % sideKinds.length] as Parameters<typeof drawBank>[0]
-      const m = buildLotus(drawBank(kind, 2), d.paints, 1.25)
+      const m = buildStanding(drawBank(kind, 2), d.paints, 1.25, 1.25 * 1.1)
       root.add(m.root)
       sides.push(m)
     }
@@ -152,24 +165,32 @@ export function createGame(d: GameDeps): Game {
   const limbs = new PoseSpring('backSit')
   const pose = (p: PoseName) => limbs.set(p)
   // Its shadow on the water: the cue to depth.
-  const shadowMat = new THREE.MeshBasicMaterial({ color: d.colors.line, transparent: true, opacity: 0.22, depthWrite: false })
-  const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24), shadowMat)
+  const shadowMat = new THREE.MeshBasicMaterial({ color: d.colors.line, transparent: true, vertexColors: true, depthWrite: false })
+  const shadow = new THREE.Mesh(softDisc(), shadowMat)
   root.add(shadow)
   // The record: a bamboo pole, standing on its leaf or over the frog's shoulder.
-  const pole = buildLotus(drawPole(), d.paints, 1)
+  const pole = buildStanding(drawPole(), d.paints, 1, 1)
   root.add(pole.root)
-  const carried = buildLotus(drawPole(), d.paints, 0.01)
+  const carried = buildStanding(drawPole(), d.paints, 0.01, 1)
   holdPole(carried)
   rig.body.add(carried.root)
   // The water over a frog that is in it: drawn into the depth buffer only,
   // after the pond and before the frog, so what is under the line is not drawn
   // and what is there instead is the water that was there already.
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ colorWrite: false }))
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }))
   under.renderOrder = 1
   under.visible = false
   root.add(under)
+  // Painted things have soft edges and go after everything solid, so all of
+  // this has to go after them in turn, among what is transparent.
   rig.root.traverse((o) => {
-    o.renderOrder = 2
+    const m = (o as THREE.Mesh).material as THREE.Material | undefined
+    // What was see-through already (its spots) lies on the skin.
+    o.renderOrder = m?.transparent ? 3 : 2
+  })
+  rig.root.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | undefined
+    if (m) m.transparent = true
   })
 
   // The words on screen: the score, and the result after a miss.
@@ -417,8 +438,7 @@ export function createGame(d: GameDeps): Game {
     const shake = state === 'sunk' && !d.calm ? Math.sin(sunkAt * 17) * 0.4 * Math.exp(-((sunkAt - 0.75) ** 2) / 0.07) : 0
     rig.turn.rotation.y += (face + shake - rig.turn.rotation.y) * Math.min(1, dt * (shake ? 18 : 10))
     const laugh = state === 'sunk' ? 0.8 * Math.min(1, Math.max(0, (sunkAt - 0.35) * 5)) : 0
-    rig.maw.visible = laugh > 0.02
-    rig.maw.scale.y = laugh
+    rig.setGape(laugh)
     // From behind it is the backs of its eyes that show.
     rig.setView(rig.turn.rotation.y)
     under.visible = state === 'sunk'
@@ -433,8 +453,9 @@ export function createGame(d: GameDeps): Game {
     shadow.visible = state !== 'sunk'
     shadow.position.set(p.x, p.y + 2 * p.scale, -1)
     const spread = 1 / (1 + frog.h * 0.8)
-    shadow.scale.set(size * 0.42 * spread, size * 0.12 * spread, 1)
-    shadowMat.opacity = 0.22 * spread
+    // Wider and darker than one with an edge would be: most of it is the fading.
+    shadow.scale.set(size * 0.54 * spread, size * 0.16 * spread, 1)
+    shadowMat.opacity = 0.5 * spread
     // The pole: carried over the shoulder, or standing where the record is.
     carried.root.visible = carrying
     pole.root.visible = false
@@ -557,7 +578,7 @@ export function createGame(d: GameDeps): Game {
     }),
     setColors(c) {
       rig.setColors(c)
-      for (const p of pads) p.setColors(padColors(c))
+      for (const p of pads) p.setColors({ water: c.water })
       shadowMat.color.set(c.line)
     },
     dispose() {

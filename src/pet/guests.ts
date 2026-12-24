@@ -1,6 +1,6 @@
-import * as THREE from 'three'
-import { drawGuest, FACING, FLAT, GUEST_PX, type GuestKind, type Pose, posesOf } from './guestArt.ts'
-import { buildLotus, type LotusMesh, type LotusPaints } from './lotus.ts'
+import { Beast, guestPx, type Mood } from './beast.ts'
+import { FACING, type GuestKind } from './guestArt.ts'
+import type { LotusPaints } from './lotus.ts'
 import { stream } from './wind.ts'
 
 /**
@@ -111,13 +111,13 @@ export interface VisitOptions {
 }
 
 /**
- * One visit. Owns its meshes; `step` it every frame and drop it when `step`
- * returns 'gone'. Every pose is built once and shown or hidden — a flip-book.
+ * One visit. Owns its creature; `step` it every frame and drop it when `step`
+ * returns 'gone'.
  */
 export class Visit {
-  readonly root = new THREE.Group()
+  readonly root
   readonly kind: GuestKind
-  private meshes = new Map<Pose, LotusMesh>()
+  private beast: Beast
   private t = 0
   private left?: number
   private hidden = 0
@@ -125,24 +125,18 @@ export class Visit {
   private from: Spot
   private to: Spot
   private rand: () => number
-  private px: number
   private last: Spot
+  /** Which way it is going, + to the right, and how far round it has come; 0 before it has gone anywhere. */
+  private face = 0
+  private turn = 0
   private readonly o: VisitOptions
 
   constructor(paints: LotusPaints, o: VisitOptions) {
     this.o = o
     this.kind = o.kind
     this.rand = stream(o.seed ?? 1)
-    this.px = GUEST_PX[o.kind] * (o.petPx / 72)
-    for (const pose of posesOf(o.kind)) {
-      const m = buildLotus(drawGuest(o.kind, pose, FLAT.has(o.kind)), paints, this.px)
-      // The drawing's anchor goes on the spot: buildLotus hangs the head there,
-      // so the root is moved by minus the anchor.
-      m.root.position.set(-m.head.position.x, -m.head.position.y, 0)
-      m.root.visible = false
-      this.root.add(m.root)
-      this.meshes.set(pose, m)
-    }
+    this.beast = new Beast(o.kind, paints.album, guestPx(o.kind, o.petPx), { seat: o.kind === 'turtle' }, 20 * this.rand())
+    this.root = this.beast.root
     const side = this.rand() < 0.5 ? -1 : 1
     const way = WAY[o.kind]
     this.to = { ...o.at }
@@ -153,7 +147,7 @@ export class Visit {
           ? { x: o.at.x + side * 30, y: o.at.y - 60 }
           : { ...o.at }
     this.last = { ...this.from }
-    this.place(this.from, 'gone')
+    this.place(this.from, 'gone', 0)
   }
 
   /** Clicked. Returns whether it is leaving because of it. */
@@ -181,7 +175,7 @@ export class Visit {
     const now = this.o.follow?.()
     if (now) this.to = now
     const phase = this.phase
-    this.place(this.where(phase), phase)
+    this.place(this.where(phase), phase, dt)
     return phase
   }
 
@@ -227,57 +221,61 @@ export class Visit {
     return this.to
   }
 
-  private poseNow(phase: Phase): Pose {
-    const k = this.kind
+  /** What it is about just now. */
+  private mood(phase: Phase): Mood {
     const moving = phase === 'in' || phase === 'out'
     const s = this.t
-    switch (k) {
+    switch (this.kind) {
       case 'dragonfly':
-        return moving ? (Math.floor(s * 25) % 2 ? 'flutter' : 'fly') : 'perch'
+        return { up: moving ? 1 : 0 }
       case 'butterfly':
-        if (moving) return Math.floor(s * 7) % 2 ? 'flutter' : 'fly'
         // Opens its wings slowly now and then, and folds them again.
-        return (s % 4.5) > 3.8 ? 'open' : 'perch'
+        return { up: moving ? 1 : 0, open: !moving && s % 4.5 > 2.9 ? 1 : 0 }
       case 'firefly':
-        return this.o.night && Math.sin(s * 2.2) > -0.2 ? 'lit' : 'perch'
+        return { up: moving ? 1 : 0, lit: this.o.night && Math.sin(s * 2.2) > -0.2 ? 1 : 0 }
       case 'kingfisher':
-        return moving ? 'dive' : 'sit'
+        return { up: moving ? 1 : 0 }
       case 'fish':
         // Up for a gulp twice in its stay.
-        if (phase === 'stay' && (s - COME) % 9 > 7.6) return 'gulp'
-        return (['swim', 'sweep', 'swept', 'sweep'] as Pose[])[Math.floor(s * (moving ? 11 : 5)) % 4]
+        return { go: moving ? 1 : 0.3, gulp: phase === 'stay' && (s - COME) % 9 > 7.2 ? 1 : 0 }
       case 'tadpole':
-        return (['tail0', 'tail1', 'tail2'] as Pose[])[Math.floor(s * (moving ? 14 : 7)) % 3]
+        return { go: moving ? 1 : 0 }
       case 'turtle':
-        return this.hidden > 0 || moving ? 'hide' : 'stand'
+        return { hide: this.hidden > 0 || moving ? 1 : 0 }
       case 'heron':
-        return phase === 'stay' && (s - COME) > STAY / 2 ? 'swap' : 'stand'
+        return { swap: phase === 'stay' && s - COME > STAY / 2 ? 1 : 0 }
       case 'snail':
-        return 'crawl'
+        return { go: 1 }
     }
   }
 
-  private place(at: Spot, phase: Phase) {
-    const pose = this.poseNow(phase)
-    for (const [p, m] of this.meshes) m.root.visible = phase !== 'gone' && p === pose
+  private place(at: Spot, phase: Phase, dt: number) {
+    this.root.visible = phase !== 'gone'
     this.root.position.set(at.x, at.y, 0)
     const vx = at.x - this.last.x
     // Face the way it is going; when settled, keep facing the way it came,
     // whichever way its seat is being carried.
-    if (Math.abs(vx) > 0.05 && !(this.o.follow && phase === 'stay')) this.root.scale.x = Math.sign(vx) * FACING[this.kind]
+    if (Math.abs(vx) > 0.05 && !(this.o.follow && phase === 'stay')) this.face = Math.sign(vx)
+    // It comes round, narrow for a moment, and does not flip.
+    this.turn = this.turn === 0 ? this.face : this.turn + (this.face - this.turn) * Math.min(1, dt * 12)
+    const side = this.turn < 0 ? -1 : 1
+    this.root.scale.x = side * Math.max(0.2, Math.abs(this.turn)) * (this.face === 0 ? 1 : FACING[this.kind])
+    this.beast.step(dt, this.mood(phase))
     this.last = { ...at }
   }
 
   /** The box it covers on screen, for the click region (y up, world pixels). */
   bounds(): { left: number; right: number; bottom: number; top: number } | null {
     if (this.phase === 'gone') return null
-    const box = new THREE.Box3().setFromObject(this.root, true)
-    if (box.isEmpty()) return null
-    return { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y }
+    const b = this.beast.bounds
+    if (!b) return null
+    const { x, y } = this.root.position
+    const k = this.root.scale.x
+    const [left, right] = [x + b.left * k, x + b.right * k]
+    return { left: Math.min(left, right), right: Math.max(left, right), bottom: y + b.bottom, top: y + b.top }
   }
 
   dispose() {
-    for (const m of this.meshes.values()) m.dispose()
-    this.root.removeFromParent()
+    this.beast.dispose()
   }
 }

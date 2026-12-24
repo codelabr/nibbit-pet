@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { Flex } from './flex'
-import { OUTLINE_PX, toonRamp } from './model'
+import type { Album } from './paint/sprites'
 import { PERCH_INSET } from './physics'
 import { FLAT, floatOn, STILL, type Water, waterFlow } from './swell'
 
@@ -19,8 +19,8 @@ import { FLAT, floatOn, STILL, type Water, waterFlow } from './swell'
  * **The whole thing sits well behind the frog in z**, and that is a fix rather
  * than a detail. The leaf is tilted, so its near rim is genuinely closer to the
  * camera than the frog's feet — depth-tested honestly, it draws *over* the
- * frog's lower outline, and a cartoon whose outline is interrupted stops
- * reading as a drawing. Pushing the leaf back costs nothing under an
+ * frog's lower edge, and a frog cut off at the feet stops reading as one
+ * animal. Pushing the leaf back costs nothing under an
  * orthographic camera (z does not change where anything lands on screen, only
  * what covers what) and gives the frog its silhouette back.
  *
@@ -100,8 +100,8 @@ const PERCH_SPAN = PAD_R + PERCH_INSET
  * A bud on a stem; then a bud with reeds; then a bud, reeds and an open lily;
  * then the lily alone. Two things kept beating them. The corner is only as wide
  * as the sidebar and the leaf already fills it, so everything else had to be
- * small — and at that size a piece is mostly its own outline, 2.1px of ink on
- * every side of a 7px petal. And the leaf plus the frog is already a picture:
+ * small — and at that size, drawn in ink, a piece was mostly its own outline,
+ * 2.1px on every side of a 7px petal. And the leaf plus the frog is already a picture:
  * each thing added to it was one more object competing for the same glance.
  *
  * Two things to know if a flower ever comes back. It has to **face the
@@ -116,11 +116,9 @@ const PERCH_SPAN = PAD_R + PERCH_INSET
  */
 const rand = (low: number, high: number) => low + Math.random() * (high - low)
 
+/** The water's rings. The leaf itself is painted, and takes its colours from its album. */
 export interface PadColors {
-  pad: string
-  vein: string
   water: string
-  line: string
 }
 
 export interface LilyPad {
@@ -168,65 +166,6 @@ export interface LilyPad {
   dispose: () => void
 }
 
-/** A disc with a wedge taken out of it, which is the whole shape of a lily pad. */
-function leafShape(): THREE.Shape {
-  const shape = new THREE.Shape()
-  // Narrow. At 0.42 the two cut edges are long enough to read as the straight
-  // sides of a pie slice, and a leaf with a slice out of it is a pie chart with
-  // a frog on it.
-  const notch = 0.24
-  // Off to one side rather than straight down the middle: the frog sits at the
-  // centre, and a symmetric wedge under it splits the leaf in half.
-  const open = -Math.PI / 2 + 0.38
-  shape.moveTo(0, 0)
-  shape.absarc(0, 0, 1, open + notch / 2, open - notch / 2 + Math.PI * 2, false)
-  shape.lineTo(0, 0)
-  return shape
-}
-
-/**
- * The leaf's outline, point for point: the leaf grown by `OUTLINE_PX` *on screen*.
- *
- * The leaf is flat and tilted away by `TILT`, so a band of ink that is even on
- * screen is not even on the leaf: it has to be 1/cos(TILT) times as wide
- * front-to-back as it is side-to-side. So the outline is grown in screen space
- * — squash the shape to how it is seen, offset every edge outward, unsquash —
- * which gives the same 2.1px all the way round, including into the notch, where
- * two edges meet at a sharp inside corner and the ink fills it the way a pen
- * would.
- *
- * It used to be a slab, extruded and ringed with the inverted hull everything
- * else wears. Seen at 62 degrees the slab's near edge was a band of its own,
- * and the hull drew round both faces of it: a thick lip along the front of a
- * leaf that is supposed to be a sheet.
- */
-function grownLeaf(points: THREE.Vector2[], by: number): THREE.Vector2[] {
-  const squash = Math.cos(TILT)
-  const seen = points.map((p) => new THREE.Vector2(p.x, p.y * squash))
-  // Drop a closing point that repeats the first.
-  if (seen.length > 2 && seen[0].distanceTo(seen[seen.length - 1]) < 1e-6) seen.pop()
-  // The shape winds counter-clockwise, so outward is to the right of each edge.
-  const n = seen.length
-  const out: THREE.Vector2[] = []
-  for (let i = 0; i < n; i += 1) {
-    const a = seen[(i - 1 + n) % n]
-    const b = seen[i]
-    const c = seen[(i + 1) % n]
-    const e1 = b.clone().sub(a).normalize()
-    const e2 = c.clone().sub(b).normalize()
-    const n1 = new THREE.Vector2(e1.y, -e1.x)
-    const n2 = new THREE.Vector2(e2.y, -e2.x)
-    // The two offset edges meet at b + m * (n1 + n2) / |n1 + n2|, with the
-    // miter length set so each edge is exactly `by` away from its offset.
-    const sum = n1.clone().add(n2)
-    const len = sum.length()
-    const cos = len / 2
-    const miter = len < 1e-6 ? by : by / Math.max(cos, 0.08)
-    out.push(b.clone().add(len < 1e-6 ? n1.multiplyScalar(by) : sum.multiplyScalar(miter / len)))
-  }
-  return out.map((p) => new THREE.Vector2(p.x, p.y / squash))
-}
-
 const RIPPLES = 6
 
 interface Ripple {
@@ -238,7 +177,7 @@ interface Ripple {
   peak: number
 }
 
-export function buildPad(colors: PadColors, calm: boolean): LilyPad {
+export function buildPad(colors: PadColors, album: Album, calm: boolean): LilyPad {
   const root = new THREE.Group()
   let padX = Math.max(PAD_INSET, window.innerWidth - PAD_INSET)
   let baseY = 0
@@ -254,127 +193,84 @@ export function buildPad(colors: PadColors, calm: boolean): LilyPad {
   leaf.rotation.x = -TILT
   float.add(leaf)
 
-  const ramp = toonRamp()
-  const skin = new THREE.MeshToonMaterial({ gradientMap: ramp })
-  const veinPaint = new THREE.MeshBasicMaterial()
-  const waterPaint = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false })
-  const ink = new THREE.MeshBasicMaterial()
-
+  const waterPaint = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, vertexColors: true })
   const geometries: THREE.BufferGeometry[] = []
   const track = <T extends THREE.BufferGeometry>(geometry: T): T => {
     geometries.push(geometry)
     return geometry
   }
-  // Everything on the leaf is points on one soft sheet. `soft` keeps, for each
-  // vertex, the place on the leaf it moves with; `bend` moves them all.
+  // The leaf is one soft sheet with its picture on it (`paint/plants.ts`,
+  // `home`): a disc a little wider than the leaf, for the halo, and round all
+  // the way, the notch being in the picture. `bend` moves every point of it.
   const flex = new Flex(PAD_R, calm)
   const seen = Math.sin(TILT)
-  const sheets: { attr: THREE.BufferAttribute; at: [number, number][]; lift: number }[] = []
-  function soft(points: [number, number][], at: [number, number][], index: number[], lift: number, material: THREE.Material) {
-    const geometry = track(new THREE.BufferGeometry())
-    const attr = new THREE.BufferAttribute(new Float32Array(points.length * 3), 3).setUsage(THREE.DynamicDrawUsage)
-    points.forEach(([x, y], i) => attr.setXYZ(i, x, y, lift))
-    geometry.setAttribute('position', attr)
-    // One shade all over, however it bends: this is a drawing of a leaf.
-    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(points.flatMap(() => [0, 0, 1]), 3))
-    geometry.setIndex(index)
-    const mesh = new THREE.Mesh(geometry, material)
-    // Its bounds were taken lying flat.
-    mesh.frustumCulled = false
-    leaf.add(mesh)
-    sheets.push({ attr, at, lift })
-    return geometry
-  }
-  /** Quads between rows of equal length, one after another in `points`. */
-  function grid(rows: number, cols: number, round = false): number[] {
-    const index: number[] = []
-    for (let j = 0; j + 1 < rows; j += 1)
-      for (let i = 0; i < (round ? cols : cols - 1); i += 1) {
-        const a = j * cols + i
-        const b = j * cols + ((i + 1) % cols)
-        index.push(a, a + cols, b, b, a + cols, b + cols)
-      }
-    return index
-  }
+  const picture = album.sprite('home', 0, 1)
+  const sheetPaint = album.sheet(picture.page)
+  const RINGS = 10
+  const AROUND = 48
+  const WIDE = PAD_R * 1.09
+  const cells: [number, number][] = [[0, 0]]
+  for (let j = 1; j <= RINGS; j += 1)
+    for (let i = 0; i < AROUND; i += 1) {
+      const a = (i / AROUND) * Math.PI * 2
+      cells.push([(Math.cos(a) * WIDE * j) / RINGS, (Math.sin(a) * WIDE * j) / RINGS])
+    }
+  const index: number[] = []
+  /** The point at ring `j` (0 the middle), `i` round. */
+  const cell = (j: number, i: number) => (j === 0 ? 0 : 1 + (j - 1) * AROUND + ((i + AROUND) % AROUND))
+  for (let j = 0; j < RINGS; j += 1)
+    for (let i = 0; i < AROUND; i += 1) {
+      index.push(cell(j, i), cell(j + 1, i), cell(j + 1, i + 1))
+      if (j) index.push(cell(j, i), cell(j + 1, i + 1), cell(j, i + 1))
+    }
+  const [x0, y0, x1, y1] = picture.frame
+  const [u0, v0, u1, v1] = picture.uv
+  const geometry = track(new THREE.BufferGeometry())
+  const sheet = new THREE.BufferAttribute(new Float32Array(cells.flatMap(([x, y]) => [x, y, 0])), 3).setUsage(THREE.DynamicDrawUsage)
+  const lit = new THREE.BufferAttribute(new Float32Array(cells.length), 1).setUsage(THREE.DynamicDrawUsage)
+  geometry.setAttribute('position', sheet)
+  geometry.setAttribute('aLit', lit)
+  geometry.setAttribute(
+    'uv',
+    new THREE.Float32BufferAttribute(
+      // The picture is y down, and the leaf's far edge is its top.
+      cells.flatMap(([x, y]) => [u0 + ((u1 - u0) * (x - x0)) / (x1 - x0), v1 + ((v0 - v1) * (-y - y0)) / (y1 - y0)]),
+      2,
+    ),
+  )
+  geometry.setIndex(index)
+  const blade = new THREE.Mesh(geometry, sheetPaint)
+  // Its bounds were taken lying flat.
+  blade.frustumCulled = false
+  leaf.add(blade)
+
   function bend() {
-    for (const s of sheets) {
-      for (let i = 0; i < s.at.length; i += 1) s.attr.setZ(i, s.lift + flex.at(s.at[i][0], s.at[i][1]) / seen)
-      s.attr.needsUpdate = true
-    }
-    shade()
-  }
-
-  const edge = leafShape()
-    .getPoints(48)
-    .map((p) => p.multiplyScalar(PAD_R))
-  if (edge[0].distanceTo(edge[edge.length - 1]) < 1e-6) edge.pop()
-  // The two cut edges get points of their own: a straight one would stay
-  // straight while the leaf bends beside it.
-  for (let i = edge.length - 1; i >= 0; i -= 1) {
-    const next = edge[(i + 1) % edge.length]
-    if (edge[i].distanceTo(next) > PAD_R / 2)
-      edge.splice(i + 1, 0, ...Array.from({ length: 8 }, (_, k) => edge[i].clone().lerp(next, (k + 1) / 9)))
-  }
-  // The leaf itself, out from the middle along the arc and not across the notch.
-  const arc = edge.filter((p) => p.length() > PAD_R * 0.999)
-  const RINGS = 9
-  const cells: [number, number][] = []
-  for (let j = 0; j <= RINGS; j += 1) for (const p of arc) cells.push([(p.x * j) / RINGS, (p.y * j) / RINGS])
-  skin.side = THREE.DoubleSide
-  const tone = new THREE.BufferAttribute(new Float32Array(cells.length * 3).fill(1), 3).setUsage(THREE.DynamicDrawUsage)
-  skin.vertexColors = true
-  soft(cells, cells, grid(RINGS + 1, arc.length), 0, skin).setAttribute('color', tone)
-  const sheet = sheets[0].attr
-  const turn = arc.map((p) => Math.atan2(p.y, p.x))
-  /** A shade lighter where it turns to the light, up and to the left, and darker where it turns away. */
-  function shade() {
-    const n = arc.length
-    for (let j = 0; j <= RINGS; j += 1) {
-      const r = (Math.max(j, 1) * PAD_R) / RINGS
-      const near = Math.max(0, j - 1)
-      const far = Math.min(RINGS, j + 1)
-      for (let i = 0; i < n; i += 1) {
-        const out = (sheet.getZ(far * n + i) - sheet.getZ(near * n + i)) / (((far - near) * PAD_R) / RINGS)
-        const a = Math.max(0, i - 1)
-        const b = Math.min(n - 1, i + 1)
-        const round = (sheet.getZ(j * n + b) - sheet.getZ(j * n + a)) / (r * Math.abs(turn[b] - turn[a] || 1))
-        const c = Math.cos(turn[i])
-        const s = Math.sin(turn[i])
-        const up = (out * c - round * s) * -0.7 + (out * s + round * c) * 0.7
-        const k = Math.max(0.88, Math.min(1.08, 1 - 1.1 * up))
-        tone.setXYZ(j * n + i, k, k, k)
+    for (let i = 0; i < cells.length; i += 1) sheet.setZ(i, flex.at(cells[i][0], cells[i][1]) / seen)
+    sheet.needsUpdate = true
+    // A shade lighter where it turns to the light, up and to the left, and
+    // darker where it turns away.
+    const step = WIDE / RINGS
+    for (let j = 1; j <= RINGS; j += 1)
+      for (let i = 0; i < AROUND; i += 1) {
+        const far = Math.min(RINGS, j + 1)
+        const out = (sheet.getZ(cell(far, i)) - sheet.getZ(cell(j - 1, i))) / ((far - j + 1) * step)
+        const round = (sheet.getZ(cell(j, i + 1)) - sheet.getZ(cell(j, i - 1))) / ((j * step * 4 * Math.PI) / AROUND)
+        const a = (i / AROUND) * Math.PI * 2
+        const up = (out * Math.cos(a) - round * Math.sin(a)) * -0.7 + (out * Math.sin(a) + round * Math.cos(a)) * 0.7
+        lit.setX(cell(j, i), Math.max(-0.14, Math.min(0.12, -0.9 * up)))
       }
-    }
-    tone.needsUpdate = true
-  }
-  // Its outline: a band from just outside the edge to as far inside it, behind
-  // the leaf, moving with the piece of edge it runs along.
-  const outer = grownLeaf(edge, OUTLINE_PX)
-  const inner = outer.map((p, i) => edge[i].clone().add(edge[i].clone().sub(p).clampLength(0, 3)))
-  const pair = (p: THREE.Vector2): [number, number] => [p.x, p.y]
-  ink.side = THREE.DoubleSide
-  soft([...outer, ...inner].map(pair), [...edge, ...inner].map(pair), grid(2, edge.length, true), -1.2, ink)
-
-  // Veins. Flat fills with no outline of their own, the way the frog's spots
-  // are: an outlined hairline at this size reads as a crack in the leaf. They
-  // stop well short of the centre, so the frog is not standing on a starburst.
-  veinPaint.side = THREE.DoubleSide
-  for (let i = 0; i < 7; i += 1) {
-    const angle = -Math.PI / 2 + 0.38 + 0.24 + (i + 0.5) * ((Math.PI * 2 - 0.48) / 7)
-    const from = PAD_R * 0.26
-    const to = PAD_R * 0.9
-    const line: [number, number][] = []
-    for (const side of [-0.85, 0.85])
-      for (let k = 0; k <= 8; k += 1) {
-        const r = from + ((to - from) * k) / 8
-        line.push([Math.cos(angle) * r - Math.sin(angle) * side, Math.sin(angle) * r + Math.cos(angle) * side])
-      }
-    soft(line, line, grid(2, 9), PAD_R * 0.019, veinPaint)
+    lit.setX(0, lit.getX(1))
+    lit.needsUpdate = true
   }
 
   // Water. Rings at the leaf's own tilt, so they lie on the surface it floats
   // on rather than standing up behind it.
-  const ringGeom = track(new THREE.RingGeometry(0.94, 1, 40))
+  const ringGeom = track(new THREE.RingGeometry(0.92, 1.02, 56, 2))
+  // Full along the crest, nothing at either side of it: water has no edge.
+  ringGeom.setAttribute(
+    'color',
+    new THREE.Float32BufferAttribute(Array.from({ length: 3 * 57 }, (_, i) => [1, 1, 1, Math.floor(i / 57) === 1 ? 1 : 0]).flat(), 4),
+  )
   const water = new THREE.Group()
   water.position.y = PAD_Y
   // Under the leaf, also when the frog's weight has it a little lower.
@@ -412,9 +308,6 @@ export function buildPad(colors: PadColors, calm: boolean): LilyPad {
   let clock = 0
 
   function setColors(next: PadColors) {
-    skin.color.set(next.pad)
-    veinPaint.color.set(next.vein)
-    ink.color.set(next.line)
     for (const r of ripples) r.mesh.material.color.set(next.water)
   }
   setColors(colors)
@@ -558,11 +451,7 @@ export function buildPad(colors: PadColors, calm: boolean): LilyPad {
 
     dispose() {
       for (const geometry of geometries) geometry.dispose()
-      skin.dispose()
-      veinPaint.dispose()
       waterPaint.dispose()
-      ink.dispose()
-      ramp.dispose()
       for (const r of ripples) r.mesh.material.dispose()
     },
   }

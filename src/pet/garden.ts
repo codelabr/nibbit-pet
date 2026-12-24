@@ -113,14 +113,14 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
   const podKey = (p: CornerPod) => `pod:${p.id}`
 
   function make(key: string, stage: 1 | 2 | 3 | 4 | 5 | 6, u: number, v: number, body: Body, id: number, item: Caption): Grown {
-    const mesh = buildLotus(drawLotus(stage), paints, LOTUS_PX)
+    const mesh = buildLotus(drawLotus(stage, { variant: id }), paints, LOTUS_PX)
     const holder = new THREE.Group()
     holder.add(mesh.root)
     waterAt(u, v, holder.position)
     root.add(holder)
     const own = jitterOf(id)
     // Not in the holder: the plant tips and the water does not.
-    const rings = new WakeMesh(paints.get('water').color)
+    const rings = new WakeMesh(paints.water)
     root.add(rings.root)
     return {
       key,
@@ -298,18 +298,17 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
         // It grows up out of the water, so it scales from its root.
         g.holder.scale.set(1 + (g.pop - 1) * 0.35, Math.max(0.001, g.pop), 1)
         waterAt(g.spot.u, g.spot.v, g.holder.position)
-        // Still water keeps the drawn ring; moving water makes its own.
-        g.mesh.base.visible = calm
-        g.rings.root.visible = !calm
-        if (calm) {
-          g.mesh.pose(0, 0)
-          g.mesh.wet(0)
-          continue
-        }
         g.rings.root.position.copy(g.holder.position)
         // Under the leaf, whose rim tips as far as this behind the water's plane.
         g.rings.root.position.z -= 24
         g.rings.root.scale.setScalar(Math.max(0.001, Math.min(1, g.pop)))
+        if (calm) {
+          // Still water: the rim round the stem, and nothing shed from it.
+          g.mesh.pose(0, 0)
+          g.mesh.wet(DIP)
+          g.rings.draw(g.wake.rings())
+          continue
+        }
         // The water stands where it stands now; the stem gives way a moment after.
         const level = pad.flow(g.spot.u, g.spot.v, 0).rise
         g.rings.root.position.y += level
@@ -333,7 +332,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
       const box = new THREE.Box3()
       for (const g of grown.values()) {
         if (g.leaving) continue
-        box.setFromObject(g.mesh.head, true)
+        g.mesh.extent(box)
         g.holder.getWorldPosition(at)
         const pad4 = 4
         const left = Math.min(box.min.x, at.x - 6) - pad4

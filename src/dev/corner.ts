@@ -4,34 +4,16 @@
  * /src/dev/corner.html.
  */
 import '../shared/tokens.css'
+import { readColors } from './colors'
 import '../overlay.css'
 import type { Corner, PondStep } from '../pet/corner'
 import { GUESTS } from '../pet/guestArt'
-import type { PetColors } from '../pet/model'
 import { createPet, type PetHandle } from '../pet/pet'
 import { createWorld } from '../pet/platforms'
 
 const log = document.getElementById('log')!
 const say = (line: string) => {
   log.textContent = `${line}\n${log.textContent}`.split('\n').slice(0, 14).join('\n')
-}
-
-function readColors(): PetColors {
-  const style = getComputedStyle(document.documentElement)
-  const token = (name: string) => style.getPropertyValue(name).trim() || '#808080'
-  return {
-    skin: token('--pet-skin'),
-    belly: token('--pet-belly'),
-    line: token('--pet-line'),
-    eye: token('--pet-eye'),
-    pupil: token('--pet-pupil'),
-    spot: token('--pet-spot'),
-    puff: token('--pet-puff'),
-    shadow: token('--pet-shadow'),
-    pad: token('--pet-pad'),
-    padVein: token('--pet-pad-vein'),
-    water: token('--pet-water'),
-  }
 }
 
 const CORNERS: Record<string, Corner> = {
@@ -69,7 +51,7 @@ const pet: PetHandle = createPet({
   size: 72,
   pond: true,
   world: createWorld(),
-  calm: false,
+  calm: new URLSearchParams(location.search).has('calm'), // corner.html?calm
   host: {
     onHit: () => {},
     onDrag: () => {},

@@ -144,7 +144,7 @@ export function tongueRings(
     // Rounded off at the back too: a cut end, sitting in an open mouth, is a hose.
     const held = Math.min(strap, pad) * Math.sqrt(clamp01(s / 0.07))
     ring.r = i < straps ? held : behind ? Math.max(round, Math.min(strap, pad)) : round
-    // Only the front half leans. Leaning back as well put a ring of ink round
+    // Only the front half leans. Leaning back as well put a dark ring round
     // the neck of the pad, and a ball on a stick is what this stopped being.
     ring.lean = behind ? 0 : -Math.cos(angle)
   }

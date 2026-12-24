@@ -152,6 +152,64 @@ void main() {
   float t = clamp((vWorld.y - uHorizon) / max(1.0, uHeight - uHorizon), 0.0, 1.0);
   gl_FragColor = vec4(mix(uLow, uTop, sqrt(t)), 1.0);
   #include <colorspace_fragment>
+  // So little changes over so much of the screen that its steps would show as bands.
+  gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+}
+`
+
+/** How far out the light about the sun is drawn, in its own radii. */
+const GLOW = 6
+/** How long clouds take to come over, seconds. */
+const CLOUD_S = 25
+
+/** The sun, or the light round the moon: a disc, soft at the edge, in a glow that fades out. */
+const GLOW_FRAG = /* glsl */ `
+uniform vec3 uColor;
+/** How much of the disc there is, and of the light round it. */
+uniform vec2 uShine;
+uniform float uFrom;
+varying vec2 vAt;
+varying float vY;
+void main() {
+  float r = length(vAt);
+  float disc = uShine.x * (1.0 - smoothstep(0.96, 1.04, r));
+  float glow = uShine.y * exp(-1.1 * max(r - 0.9, 0.0)) * (1.0 - smoothstep(3.0, ${GLOW.toFixed(1)}, r));
+  // The far bank is where the sky ends.
+  if (vY < uFrom) discard;
+  gl_FragColor = vec4(uColor, max(disc, glow));
+  #include <colorspace_fragment>
+}
+`
+const GLOW_VERT = /* glsl */ `
+varying vec2 vAt;
+varying float vY;
+void main() {
+  vAt = position.xy;
+  vY = (modelMatrix * vec4(position, 1.0)).y;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`
+
+/** Rain: a streak is thin, brightest at its lower end, and gone at both. */
+const RAIN_VERT = /* glsl */ `
+attribute vec3 aStreak;
+varying vec3 vStreak;
+void main() {
+  vStreak = aStreak;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`
+const RAIN_FRAG = /* glsl */ `
+uniform vec3 uDark;
+uniform vec3 uLit;
+uniform float uWet;
+varying vec3 vStreak;
+void main() {
+  float across = 1.0 - abs(vStreak.x);
+  float along = smoothstep(0.0, 0.75, vStreak.y) * (1.0 - smoothstep(0.88, 1.0, vStreak.y));
+  // One side of it holds the dark of the ground, the other the sky's light.
+  gl_FragColor = vec4(mix(uDark, uLit, smoothstep(-0.2, 0.5, vStreak.x)), across * along * vStreak.z * uWet);
+  #include <colorspace_fragment>
 }
 `
 
@@ -167,6 +225,8 @@ export interface Backdrop {
   /** A hand went through the water from a to b in `seconds`. */
   push: (a: { x: number; y: number }, b: { x: number; y: number }, seconds: number) => void
   setRain: (on: boolean) => void
+  /** 0..1, how rainy it is now: it comes over and it clears. */
+  readonly wet: number
   step: (dt: number, now: number) => void
   dispose: () => void
 }
@@ -177,6 +237,10 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
   let height = 1
   let horizon = 1
   let raining = false
+  let wet = 0
+  let known = false
+  /** What the sky was last told, for when the clouds move. */
+  let told: { sky: Sky; night: number } | null = null
   let nextDrop = 0
   const rand = dice(seed ^ 0x2545f491)
 
@@ -209,7 +273,15 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
   // star shows through the dark of it, and the lit part on top ──
   const MOON_R = 15
   const SUN_R = 19
-  const sun = new THREE.Mesh(new THREE.CircleGeometry(SUN_R, 48), new THREE.MeshBasicMaterial({ fog: false }))
+  const shining = () => {
+    const uniforms = { uColor: { value: new THREE.Color() }, uShine: { value: new THREE.Vector2() }, uFrom: { value: 0 } }
+    const material = new THREE.ShaderMaterial({ uniforms, vertexShader: GLOW_VERT, fragmentShader: GLOW_FRAG, transparent: true, depthWrite: false })
+    return { uniforms, mesh: new THREE.Mesh(new THREE.PlaneGeometry(2 * GLOW, 2 * GLOW), material) }
+  }
+  const { uniforms: sunUniforms, mesh: sun } = shining()
+  const { uniforms: haloUniforms, mesh: halo } = shining()
+  sun.scale.setScalar(SUN_R)
+  halo.scale.setScalar(MOON_R)
   const dark = new THREE.Mesh(new THREE.CircleGeometry(MOON_R + 0.6, 48), new THREE.MeshBasicMaterial({ fog: false }))
   const EDGE = 32
   const litPos = new THREE.BufferAttribute(new Float32Array((EDGE + 1) * 6), 3)
@@ -219,10 +291,13 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
   const lit = new THREE.Mesh(litGeo, new THREE.MeshBasicMaterial({ fog: false, side: THREE.DoubleSide }))
   lit.frustumCulled = false
   sun.position.z = -982
+  halo.position.z = -981
   dark.position.z = -980
   lit.position.z = -979
-  root.add(sun, dark, lit)
+  root.add(sun, halo, dark, lit)
   const moonlight = new THREE.Color()
+  const skyTop = new THREE.Color()
+  const skyLow = new THREE.Color()
   /** The lit part, facing right: half its rim, and the shadow's edge, which is that rim seen turned. */
   function shapeMoon(share: number) {
     const c = 1 - 2 * share
@@ -266,14 +341,22 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
   shore.position.z = -959
   root.add(shore)
 
-  // ── Rain: short strokes falling at a slant ──
-  const DROPS = 220
-  const rainPos = new Float32Array(DROPS * 6)
-  const drops = Array.from({ length: DROPS }, () => ({ x: rand(), y: rand(), v: 0.8 + 0.4 * rand() }))
+  // ── Rain: thin streaks falling at a slant. Most of it is a way off, short
+  // and faint and slow across the eye; a few drops are close. ──
+  const DROPS = 720
+  const rainPos = new Float32Array(DROPS * 12)
+  const drops = Array.from({ length: DROPS }, (_, i) => ({ x: rand(), y: rand(), near: (i / DROPS) ** 2.2, v: 0.92 + 0.16 * rand() }))
   const rainGeo = new THREE.BufferGeometry()
-  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3))
-  const rainMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.35, depthWrite: false, fog: false })
-  const rain = new THREE.LineSegments(rainGeo, rainMat)
+  const rainAt = new THREE.BufferAttribute(rainPos, 3).setUsage(THREE.DynamicDrawUsage)
+  rainGeo.setAttribute('position', rainAt)
+  rainGeo.setAttribute(
+    'aStreak',
+    new THREE.Float32BufferAttribute(drops.flatMap(({ near }) => [[-1, 0], [1, 0], [1, 1], [-1, 1]].flatMap(([u, v]) => [u, v, 0.26 + 0.4 * near])), 3),
+  )
+  rainGeo.setIndex(drops.flatMap((_, i) => [0, 1, 2, 0, 2, 3].map((k) => i * 4 + k)))
+  const rainUniforms = { uDark: { value: new THREE.Color() }, uLit: { value: new THREE.Color() }, uWet: { value: 0 } }
+  const rainMat = new THREE.ShaderMaterial({ uniforms: rainUniforms, vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+  const rain = new THREE.Mesh(rainGeo, rainMat)
   rain.position.z = 400
   rain.visible = false
   rain.frustumCulled = false
@@ -295,6 +378,43 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
 
   function ripple(x: number, y: number, strength = 1) {
     sheet.drop(x, y, strength)
+  }
+
+  function light({ sky, night }: { sky: Sky; night: number }) {
+    const room = height - 70 - horizon
+    const at = (b: { alt: number; across: number }, r: number) => ({ x: width * (0.12 + 0.76 * b.across), y: heightAt(b.alt, r, room) })
+    const s = at(sky.sun, SUN_R)
+    const m = at(sky.moon, MOON_R)
+    // Rain comes out of a grey sky: the same all over, and no sun in it but a lighter place.
+    const clear = 1 - wet
+    sunUniforms.uFrom.value = haloUniforms.uFrom.value = horizon
+    skyUniforms.uTop.value.copy(skyTop).lerp(skyLow, 0.55 * wet).multiplyScalar(1 - 0.09 * wet)
+    skyUniforms.uLow.value.copy(skyLow).multiplyScalar(1 - 0.025 * wet)
+    sun.visible = s.y > -SUN_R
+    sun.position.set(s.x, horizon + s.y, -982)
+    // The lower it stands the more air it shines through, and the wider the light about it.
+    const low = 1 - Math.min(1, Math.max(0, sky.sun.alt / 25))
+    sunUniforms.uShine.value.set(clear ** 2, (0.3 + 0.3 * low) * (1 - 0.65 * wet))
+    // Within a day of new there is no moon to see.
+    dark.visible = lit.visible = halo.visible = m.y > -MOON_R && sky.moon.lit > 0.01 && wet < 0.6
+    if (lit.visible) {
+      halo.position.set(m.x, horizon + m.y, -981)
+      haloUniforms.uShine.value.set(0, 0.26 * night * sky.moon.lit * clear)
+      dark.position.set(m.x, horizon + m.y, -980)
+      lit.position.set(m.x, horizon + m.y, -979)
+      lit.rotation.z = sky.moon.towards
+      shapeMoon(sky.moon.lit)
+      const st = Math.sqrt(Math.min(1, Math.max(0, m.y / Math.max(1, height - horizon))))
+      dark.material.color.copy(skyUniforms.uLow.value).lerp(skyUniforms.uTop.value, st)
+      // By day it is a pale thing, hardly more than the sky behind it.
+      lit.material.color.copy(dark.material.color).lerp(moonlight, (0.45 + 0.55 * Math.min(1, Math.max(0, 2 * night - 0.6))) * clear)
+    }
+    starMat.opacity = Math.max(0, (night - 0.45) / 0.55) * 0.9 * clear
+    // Whichever lights the pond lies on it too, as far below the horizon as it stands above.
+    const day = Math.min(1, Math.max(0, (sky.sun.alt + 1) / 4))
+    const glow = Math.min(1, Math.max(0, (sky.moon.alt + 1) / 4)) * sky.moon.lit * night
+    const by = day > 0 ? s : m
+    waterUniforms.uGlint.value.set(by.x, Math.min(by.y, horizon * 0.8), (day > 0 ? 0.75 * day : 0.9 * glow) * clear)
   }
 
   return {
@@ -326,8 +446,8 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
       shore.geometry.setFromPoints([new THREE.Vector3(0, hz, 0), new THREE.Vector3(w, hz, 0)])
     },
     setColors(c, night) {
-      skyUniforms.uTop.value.set(c.sky)
-      skyUniforms.uLow.value.set(c.skyLow)
+      skyTop.set(c.sky)
+      skyLow.set(c.skyLow)
       waterUniforms.uFar.value.set(c.far)
       waterUniforms.uNear.value.set(c.near)
       waterUniforms.uLight.value.set(c.skyLow).lerp(new THREE.Color(c.moon), 0.35)
@@ -335,78 +455,76 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
       waterUniforms.uGleam.value = 0.66 - 0.28 * night
       waterUniforms.uSwell.value = 0.026 + 0.04 * night
       starMat.color.set(c.moon)
-      starMat.opacity = Math.max(0, (night - 0.45) / 0.55) * 0.9
       stars.visible = night > 0.45
-      sun.material.color.set(c.moon)
+      sunUniforms.uColor.value.set(c.moon)
+      haloUniforms.uColor.value.set(c.moon)
       moonlight.set(c.moon)
       shoreMat.color.set(c.line)
-      rainMat.color.set(c.line)
+      rainUniforms.uDark.value.set(c.line).lerp(skyLow, 0.35)
+      rainUniforms.uLit.value.set(c.moon)
     },
     setSky(sky, night) {
-      const room = height - 70 - horizon
-      const at = (b: { alt: number; across: number }, r: number) => ({ x: width * (0.12 + 0.76 * b.across), y: heightAt(b.alt, r, room) })
-      const s = at(sky.sun, SUN_R)
-      const m = at(sky.moon, MOON_R)
-      sun.visible = s.y > -SUN_R
-      sun.position.set(s.x, horizon + s.y, -982)
-      // Within a day of new there is no moon to see.
-      dark.visible = lit.visible = m.y > -MOON_R && sky.moon.lit > 0.01
-      if (lit.visible) {
-        dark.position.set(m.x, horizon + m.y, -980)
-        lit.position.set(m.x, horizon + m.y, -979)
-        lit.rotation.z = sky.moon.towards
-        shapeMoon(sky.moon.lit)
-        const st = Math.sqrt(Math.min(1, Math.max(0, m.y / Math.max(1, height - horizon))))
-        dark.material.color.copy(skyUniforms.uLow.value).lerp(skyUniforms.uTop.value, st)
-        // By day it is a pale thing, hardly more than the sky behind it.
-        lit.material.color.copy(dark.material.color).lerp(moonlight, 0.45 + 0.55 * Math.min(1, Math.max(0, 2 * night - 0.6)))
-      }
-      // Whichever lights the pond lies on it too, as far below the horizon as it stands above.
-      const day = Math.min(1, Math.max(0, (sky.sun.alt + 1) / 4))
-      const glow = Math.min(1, Math.max(0, (sky.moon.alt + 1) / 4)) * sky.moon.lit * night
-      const by = day > 0 ? s : m
-      waterUniforms.uGlint.value.set(by.x, Math.min(by.y, horizon * 0.8), day > 0 ? 0.75 * day : 0.9 * glow)
+      told = { sky, night }
+      light(told)
     },
     ripple,
     push(a, b, seconds) {
       sheet.push(a.x, a.y, b.x, b.y, seconds)
     },
     setRain(on) {
-      raining = on && !calm
-      rain.visible = raining
+      raining = on
+      // As it is when the pond is opened; from then on it comes and goes.
+      if (!known) wet = on ? 1 : 0
+      known = true
+      if (told) light(told)
+    },
+    get wet() {
+      return wet
     },
     step(dt, now) {
+      const over = raining ? 1 : 0
+      if (wet !== over) {
+        wet = over > wet ? Math.min(1, wet + dt / CLOUD_S) : Math.max(0, wet - dt / CLOUD_S)
+        if (told) light(told)
+      }
       if (!calm) waterUniforms.uTime.value = now % 7200
       if (sheet.step(dt)) {
         sheet.bytes(sheetBytes)
         sheetMap.needsUpdate = true
       }
       waterUniforms.uMoving.value = sheet.moving ? 1 : 0
-      if (!raining) return
-      const slant = 0.18
-      for (let i = 0; i < DROPS; i += 1) {
-        const d = drops[i]
-        d.y -= dt * d.v * 1.1
-        if (d.y < 0) {
-          d.y += 1
+      rain.visible = wet > 0.05 && !calm
+      if (!rain.visible) return
+      rainUniforms.uWet.value = wet
+      const slant = 0.16
+      drops.forEach((d, i) => {
+        const len = (7 + 30 * d.near) * d.v
+        const thick = 0.45 + 0.75 * d.near
+        // As far as it falls between two frames of the eye: a near drop crosses the screen in half a second.
+        d.y -= (dt * (0.75 + 1.1 * d.near) * d.v * 900) / height
+        if (d.y < -0.05) {
+          d.y += 1.08
           d.x = rand()
         }
-        const x = d.x * (width + 200) - 100
+        const x = d.x * (width + 200) - 60
         const y = d.y * height
-        const len = 14 * d.v
-        rainPos.set([x, y, 0, x - len * slant, y - len, 0], i * 6)
-      }
-      rainGeo.attributes.position.needsUpdate = true
-      nextDrop -= dt
+        const o = i * 12
+        for (const [k, u, v] of [[0, -1, 1], [3, 1, 1], [6, 1, 0], [9, -1, 0]]) {
+          rainPos[o + k] = x + u * thick + v * len * slant
+          rainPos[o + k + 1] = y + v * len
+        }
+      })
+      rainAt.needsUpdate = true
+      nextDrop -= dt * wet
       while (nextDrop < 0) {
-        nextDrop += 0.07
+        nextDrop += 0.045
         // It falls evenly on the pond, and most of the pond is far away.
         const d = rand() ** 1.5
-        ripple(rand() * width, horizon * (1 - d), 0.35)
+        ripple(rand() * width, horizon * (1 - d), 0.24 + 0.16 * rand())
       }
     },
     dispose() {
-      for (const m of [sky, water, sun, dark, lit]) {
+      for (const m of [sky, water, sun, halo, dark, lit]) {
         m.geometry.dispose()
         ;(m.material as THREE.Material).dispose()
       }

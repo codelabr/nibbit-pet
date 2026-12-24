@@ -1,21 +1,22 @@
 import * as THREE from 'three'
 import { GROUND_PX } from '../pet/geometry'
-import { bounds } from '../pet/ink'
-import { buildLotus, type LotusMesh, lotusPaints, type LotusPaints, type Pieces, piecesOf } from '../pet/lotus'
-import type { PetColors } from '../pet/model'
+import { boxOf, buildLotus, type LotusMesh, type LotusPaints, type Pieces, piecesIn } from '../pet/lotus'
 import { step as swayStep, type Sway, swayOf } from '../pet/sway'
 import { drift, push as pushLeaf, settled, type Tether, tether, toSegment } from '../pet/touch'
+import { meshRuns, type Run } from '../pet/paint/sprites'
 import type { Wind } from '../pet/wind'
-import { drawFarYear, drawFloats, FLOAT_MARKS, FORE, growClump } from './clumpArt'
+import { drawFloats, FORE, growClump } from './clumpArt'
 import { type Clump, clumpKey, clumpYear, type Own, ownKey } from './data'
+import { buildFarYear, type FarYear, flattenClump } from './farYear'
 import { SLANT, type Stroke } from './hand'
 import { type Band, clearOfLeaf, placeIn, tiers } from './tiers'
-import { mix, type Season } from './weather'
+import type { Season } from './weather'
 
 /**
  * The months' clumps, laid out by year (`tiers.ts`): this year and last as
- * plants that sway, every year before that as one flat strip each, hazed
- * towards the water's colour by how far off it is.
+ * plants that sway, every year before that as one still picture each
+ * (`farYear.ts`). All of it stands at its own depth, and the scene's haze does
+ * the rest.
  *
  * A clump keeps its key for ever (`clumpKey`), so a new pond — a sowing, a
  * frame of the rewind — only builds what is new and drops what has gone. The
@@ -39,6 +40,8 @@ interface Live {
   year: number
   group: THREE.Group
   floats: LotusMesh
+  /** What the water shows of it. */
+  mirror: THREE.Group
   /** The floating leaves, each on its own stalk: where it grows and how wide, px at full size. */
   leaves: { x: number; y: number; r: number; at: Tether }[]
   pieces: Pieces
@@ -53,7 +56,7 @@ interface Live {
   move: number
   grow: number
   phase: number
-  /** It is leaving for the far bank: shrink it out, the strip takes over. */
+  /** It is leaving for the far bank: once there, it is part of its year's picture. */
   leaving: boolean
 }
 
@@ -90,13 +93,14 @@ export interface Clumps {
    * aimed. A year with no band yet is sown in the near water's.
    */
   sowAt: (x: number, y: number, year: number) => { x: number; y: number } | null
-  setColors: (colors: PetColors, water: string) => void
   setSeason: (season: Season) => void
+  /** Whether the water shows them upside down. */
+  setMirror: (on: boolean) => void
   busy: () => boolean
   dispose: () => void
 }
 
-export function createClumps(paints: LotusPaints, startColors: PetColors, water: string, calm: boolean): Clumps {
+export function createClumps(paints: LotusPaints, calm: boolean): Clumps {
   const root = new THREE.Group()
   const live = new Map<string, Live>()
   let width = 1
@@ -106,23 +110,17 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
   let all: Clump[] = []
   let bands: Band[] = []
   let season: Season | undefined
-  let colors: PetColors = startColors
-  let waterColor = water
-  /** The far years, one strip each, with paints of their own for the haze. */
-  let far: { year: number; mesh: LotusMesh; paints: LotusPaints; alpha: number }[] = []
-  let farDirty = false
+  let mirrors = true
+  const far = new Map<number, FarYear>()
+  /** 0..1 of the far years' way to where they are going. */
+  let farMove = 1
   const head = new THREE.Box3()
 
+  const bandsKey = () => bands.map((b) => `${b.year}:${b.top}`).join()
   const ease = (u: number) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2)
   const back = (u: number) => {
     const c = 1.5
     return 1 + (c + 1) * (u - 1) ** 3 + c * (u - 1) ** 2
-  }
-
-  function hazed(alpha: number): PetColors {
-    const out = { ...colors }
-    for (const k of Object.keys(out) as (keyof PetColors)[]) out[k] = mix(colors[k], waterColor, 1 - alpha)
-    return out
   }
 
   function place(c: Clump, band: Band) {
@@ -132,8 +130,10 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
     return { x, y: horizon - p.y, s: p.scale }
   }
 
+  const partsOf = (c: Clump) => growClump(c.shape, { seeds: c.seeds, tet: c.tet !== undefined, season, grown: c.grown, own: c.own })
+
   function build(c: Clump, year: number): Live {
-    const parts = growClump(c.shape, { seeds: c.seeds, tet: c.tet !== undefined, season, grown: c.grown, own: c.own })
+    const parts = partsOf(c)
     const group = new THREE.Group()
     const floats = buildLotus(drawFloats(parts), paints, CLUMP_PX)
     floats.root.position.set(-floats.head.position.x, -floats.head.position.y, 0)
@@ -143,7 +143,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
     standing.forEach((p, i) => {
       const mesh = buildLotus(p.drawing, paints, CLUMP_PX * p.scale)
       const holder = new THREE.Group()
-      holder.position.set(p.x * CLUMP_PX, -p.dy * FORE * CLUMP_PX, -3 - i * 0.8)
+      holder.position.set(p.x * CLUMP_PX, -p.dy * FORE * CLUMP_PX, -3 - (standing.length - 1 - i) * 0.8)
       holder.rotation.z = (-p.tilt * Math.PI) / 180
       holder.add(mesh.root)
       group.add(holder)
@@ -152,11 +152,22 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
     // The floating leaves over the stems' feet: a stalk comes up from among
     // the leaves, not from on top of them.
     floats.root.position.z = 1
+    // In the water, under all of it: one still picture, that leans with the plants.
+    const runs: Run[] = []
+    flattenClump(parts, paints.album, CLUMP_PX, runs, true)
+    const mirror = new THREE.Group()
+    for (const m of meshRuns(runs, paints.album, 'mirror')) {
+      m.scale.set(CLUMP_PX, CLUMP_PX, 1)
+      mirror.add(m)
+    }
+    mirror.position.z = -14
+    mirror.visible = mirrors
+    group.add(mirror)
     root.add(group)
     const leaves = parts.flatMap((p) => (p.leaf ? [{ x: p.x * CLUMP_PX, y: -p.dy * FORE * CLUMP_PX, r: p.leaf.rx * CLUMP_PX, at: tether() }] : []))
     const box = { x0: Infinity, x1: -Infinity, top: 16 }
     for (const p of parts) {
-      const b = bounds(p.drawing.marks)
+      const b = boxOf(p.drawing)
       box.x0 = Math.min(box.x0, (p.x + b.x0 * p.scale) * CLUMP_PX)
       box.x1 = Math.max(box.x1, (p.x + b.x1 * p.scale) * CLUMP_PX)
       box.top = Math.max(box.top, (-b.y0 * p.scale - p.dy * FORE) * CLUMP_PX)
@@ -167,8 +178,9 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
       year,
       group,
       floats,
+      mirror,
       leaves,
-      pieces: piecesOf(floats, FLOAT_MARKS),
+      pieces: piecesIn(floats.base.children),
       adrift: false,
       plants,
       box,
@@ -184,59 +196,69 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
   function drop(l: Live) {
     l.floats.dispose()
     for (const p of l.plants) p.mesh.dispose()
+    for (const m of l.mirror.children) (m as THREE.Mesh).geometry.dispose()
     root.remove(l.group)
     live.delete(l.key)
   }
 
-  function rebuildFar() {
-    for (const f of far) {
-      f.mesh.dispose()
-      root.remove(f.mesh.root)
-      f.paints.dispose()
-    }
-    far = []
+  const depthAt = (y: number) => -800 + (horizon - y) * 0.8
+
+  /**
+   * The far years as the bands have them now; `glide` to have them go there.
+   * A year still on its way out as plants is not built until they are there.
+   */
+  function layFar(glide: boolean) {
+    const wanted = new Set<number>()
+    let gliding = false
     for (const band of bands) {
       if (band.tier !== 'far') continue
       const mine = all.filter((c) => clumpYear(c) === band.year)
-      if (!mine.length) continue
-      const at = mine.map((c) => {
-        const p = placeIn(band, c.x, c.y, width, horizon)
-        return { x: p.x, y: p.y - band.top, s: p.scale * 3, shape: c.shape }
-      })
-      const own = lotusPaints(hazed(band.alpha), { fog: false })
-      const mesh = buildLotus(drawFarYear(at), own, 1)
-      // Drawn y down from the band's top; the world is y up from the ground.
-      mesh.root.position.set(-mesh.head.position.x, horizon - band.top - mesh.head.position.y, -900 + band.bottom * 0.5)
-      root.add(mesh.root)
-      far.push({ year: band.year, mesh, paints: own, alpha: band.alpha })
+      if (!mine.length || [...live.values()].some((l) => l.year === band.year && l.leaving)) continue
+      wanted.add(band.year)
+      const at = mine.map((c) => ({ c, at: place(c, band) })).sort((a, b) => b.at.y - a.at.y)
+      const made = `${season} ${at.map(({ c }) => `${clumpKey(c)}/${c.seeds}/${c.grown ?? ''}/${ownKey(c)}`).join(' ')}`
+      let f = far.get(band.year)
+      const was = f
+      if (f?.made !== made) {
+        if (f) dropFar(f)
+        f = buildFarYear(band.year, made, at.map(({ c }) => partsOf(c)), paints.album, CLUMP_PX, band.scale)
+        far.set(band.year, f)
+        root.add(f.root)
+      }
+      f!.aim(at.map((a) => ({ ...a.at, z: depthAt(a.at.y) })), glide && f === was)
+      if (glide && f === was) gliding = true
     }
-    farDirty = false
+    for (const f of [...far.values()]) if (!wanted.has(f.year)) dropFar(f)
+    farMove = gliding ? 0 : 1
+  }
+
+  function dropFar(f: FarYear) {
+    f.dispose()
+    root.remove(f.root)
+    far.delete(f.year)
   }
 
   function arrange(move: boolean) {
-    for (const l of live.values()) {
+    for (const l of [...live.values()]) {
       const band = bands.find((b) => b.year === l.year)
-      if (!band || band.tier === 'far') {
-        if (move && band) {
-          // Off to the far bank: it shrinks into its strip as it goes.
-          const p = place(l.clump, band)
-          l.from = currentOf(l)
-          l.to = { ...p, s: p.s * 0.4 }
-          l.move = 0
-          l.leaving = true
-        } else drop(l)
+      if (!band) {
+        drop(l)
         continue
       }
+      // The month after a new year began, and the pond is still moving over.
+      const going = l.move < 1
       const p = place(l.clump, band)
-      if (move) {
-        l.from = currentOf(l)
-        l.to = p
-        l.move = 0
-      } else {
-        l.from = p
-        l.to = p
-        l.move = 1
+      if (going && !move && p.x === l.to.x && p.y === l.to.y) continue
+      if (band.tier === 'far') {
+        if (!move) {
+          drop(l)
+          continue
+        }
+        l.leaving = true
       }
+      l.from = move ? currentOf(l) : p
+      l.to = p
+      l.move = move ? 0 : 1
     }
   }
 
@@ -252,7 +274,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
   function apply(l: Live) {
     const p = currentOf(l)
     const g = l.grow >= 1 ? 1 : Math.max(0.001, back(Math.min(1, l.grow)))
-    l.group.position.set(p.x, p.y, -800 + (horizon - p.y) * 0.8)
+    l.group.position.set(p.x, p.y, depthAt(p.y))
     l.group.scale.setScalar(p.s * g)
   }
 
@@ -262,6 +284,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
     set(clumps, year, opts = {}) {
       all = clumps
       now = year
+      const was = bandsKey()
       const years = clumps.map(clumpYear).filter((y): y is number => y !== null)
       bands = tiers(years, now, horizon)
       const wanted = new Set<string>()
@@ -272,31 +295,32 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
         if (!band || band.tier === 'far') continue
         const key = clumpKey(c)
         wanted.add(key)
-        const was = live.get(key)
-        if (was && was.clump.seeds === c.seeds && was.clump.grown === c.grown && ownKey(was.clump) === ownKey(c)) {
+        const old = live.get(key)
+        if (old && old.clump.seeds === c.seeds && old.clump.grown === c.grown && ownKey(old.clump) === ownKey(c)) {
           // The same flowers, with the newest facts about them.
-          was.clump = c
-          for (const p of was.plants) p.own = c.own?.find((o) => p.own && idOf(o) === idOf(p.own))
+          old.clump = c
+          for (const p of old.plants) p.own = c.own?.find((o) => p.own && idOf(o) === idOf(p.own))
           continue
         }
         const l = build(c, y)
         const p = place(c, band)
         l.from = p
         l.to = p
-        if (was) {
-          Object.assign(l, { from: was.from, to: was.to, move: was.move, leaving: was.leaving })
-          drop(was)
+        if (old) {
+          Object.assign(l, { from: old.from, to: old.to, move: old.move, leaving: old.leaving })
+          drop(old)
         }
-        if (opts.grow) l.grow = was ? SWELL : 0
+        if (opts.grow) l.grow = old ? SWELL : 0
         live.set(key, l)
         apply(l)
       }
-      for (const l of [...live.values()]) {
-        if (!wanted.has(l.key) && !(opts.move && clumps.some((c) => clumpKey(c) === l.key))) drop(l)
-      }
-      arrange(!!opts.move && !calm)
-      if (opts.move && !calm) farDirty = true
-      else rebuildFar()
+      const going = (l: Live) => (opts.move || (l.leaving && l.move < 1)) && clumps.some((c) => clumpKey(c) === l.key)
+      for (const l of [...live.values()]) if (!wanted.has(l.key) && !going(l)) drop(l)
+      const move = !!opts.move && !calm
+      // Between two frames of the rewind nothing far off has changed, and what was on its way still is.
+      const underway = farMove < 1 && !move && was === bandsKey()
+      arrange(move)
+      if (!underway) layFar(move)
     },
     layout(w, hz, at) {
       leaf = at
@@ -304,17 +328,19 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
       horizon = hz
       const years = all.map(clumpYear).filter((y): y is number => y !== null)
       bands = tiers(years, now, horizon)
+      for (const l of live.values()) l.move = 1
       arrange(false)
       for (const l of live.values()) apply(l)
-      rebuildFar()
+      layFar(false)
     },
     step(dt, t, wind) {
+      let arrived = false
       for (const l of [...live.values()]) {
         if (l.grow < 1) l.grow = calm ? 1 : Math.min(1, l.grow + dt / GROW_S)
         if (l.move < 1) {
           l.move = Math.min(1, l.move + dt / MOVE_S)
           if (l.move >= 1 && l.leaving) {
-            drop(l)
+            arrived = true
             continue
           }
         }
@@ -340,8 +366,18 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
           swayStep(p.sway, w, dt)
           p.mesh.pose(p.sway.bend, p.sway.head, p.sway.flip)
         }
+        // Its far end goes the same way as theirs, and a little after.
+        const lean = l.plants.length ? (0.5 * l.plants.reduce((sum, p) => sum + p.sway.bend, 0)) / l.plants.length : 0
+        l.mirror.rotation.z += (lean - l.mirror.rotation.z) * Math.min(1, dt * 5)
       }
-      if (farDirty && ![...live.values()].some((l) => l.move < 1)) rebuildFar()
+      if (farMove < 1) {
+        farMove = Math.min(1, farMove + dt / MOVE_S)
+        for (const f of far.values()) f.step(ease(farMove))
+      }
+      if (arrived) {
+        for (const l of [...live.values()]) if (l.leaving && l.move >= 1) drop(l)
+        layFar(false)
+      }
     },
     brush(x, y, vx) {
       if (calm) return
@@ -415,7 +451,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
         let own: { is: Own; far: number; x: number; y: number } | null = null
         for (const p of l.plants) {
           if (!p.own) continue
-          head.setFromObject(p.mesh.head, true)
+          p.mesh.extent(head)
           if (x < head.min.x - HEAD_ROOM || x > head.max.x + HEAD_ROOM || y < head.min.y - 12 * s || y > head.max.y + HEAD_ROOM) continue
           const mx = (head.min.x + head.max.x) / 2
           const far = Math.hypot(x - mx, y - (head.min.y + head.max.y) / 2)
@@ -427,7 +463,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
       }
       const depth = horizon - y
       const band = bands.find((b) => b.tier === 'far' && depth >= b.top && depth < b.bottom)
-      if (band && far.some((f) => f.year === band.year)) return { kind: 'year', year: band.year, x, y: horizon - band.top }
+      if (band && far.has(band.year)) return { kind: 'year', year: band.year, x, y: horizon - band.top }
       return null
     },
     sowAt(x, y, year) {
@@ -444,10 +480,9 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
       const v = ((depth - near.top) / (near.bottom - near.top) - 0.15) / 0.75
       return { x: Math.min(1, Math.max(0, u)), y: Math.min(1, Math.max(0, v)) }
     },
-    setColors(c, water) {
-      colors = c
-      waterColor = water
-      for (const f of far) f.paints.setColors(hazed(f.alpha))
+    setMirror(on) {
+      mirrors = on
+      for (const l of live.values()) l.mirror.visible = on
     },
     setSeason(s) {
       season = s
@@ -455,11 +490,7 @@ export function createClumps(paints: LotusPaints, startColors: PetColors, water:
     busy: () => [...live.values()].some((l) => l.move < 1 || l.grow < 1),
     dispose() {
       for (const l of [...live.values()]) drop(l)
-      for (const f of far) {
-        f.mesh.dispose()
-        f.paints.dispose()
-      }
-      far = []
+      for (const f of [...far.values()]) dropFar(f)
     },
   }
 }
