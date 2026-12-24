@@ -15,11 +15,11 @@
     </script>
   </head>
   <body class="settings">
-    <!-- The title bar and the form are drawn separately: the form is redrawn on
-         every change, and the scroller between them must survive that or the
-         page jumps to the top whenever a box is ticked. -->
+    <!-- The bar, the tabs and the open tab, each drawn on its own. Only the last
+         can scroll, and only when a language needs more room than there is. -->
     <header id="bar" class="titlebar" data-tauri-drag-region></header>
-    <main id="scroller"><div id="app"></div></main>
+    <nav id="tabs" class="tabs" role="tablist"></nav>
+    <main id="scroller"><div id="app" role="tabpanel"></div></main>
     <script type="module" src="/src/settings.ts"></script>
   </body>
 </html>

@@ -7,7 +7,7 @@ export const th: Strings = {
   tray: { show: 'แสดงกบ', home: 'เรียกกลับบ้าน', settings: 'การตั้งค่า…', quit: 'ออก' },
   sectionPet: 'กบ',
   show: 'แสดงกบ',
-  showHint: 'เปิด/ปิดได้ด้วยปุ่มลัดด้านล่าง หรือจากไอคอนในถาดระบบ',
+  showHint: 'เปิด/ปิดได้ด้วยปุ่มลัด หรือจากไอคอนในถาดระบบ',
   size: 'ขนาด',
   sizes: { small: 'เล็ก', normal: 'กลาง', large: 'ใหญ่' },
   pond: 'สระบัว',

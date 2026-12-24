@@ -7,7 +7,7 @@ export const vi: Strings = {
   tray: { show: 'Hiện ếch', home: 'Gọi ếch về ao', settings: 'Thiết lập…', quit: 'Thoát' },
   sectionPet: 'Con ếch',
   show: 'Hiện ếch',
-  showHint: 'Cũng bật/tắt được bằng phím tắt bên dưới, hoặc từ icon dưới khay hệ thống.',
+  showHint: 'Cũng bật/tắt được bằng phím tắt, hoặc từ icon dưới khay hệ thống.',
   size: 'Kích thước',
   sizes: { small: 'Nhỏ', normal: 'Vừa', large: 'Lớn' },
   pond: 'Ao sen',

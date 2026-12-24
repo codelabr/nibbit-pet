@@ -7,7 +7,7 @@ export const de: Strings = {
   tray: { show: 'Frosch anzeigen', home: 'Nach Hause rufen', settings: 'Einstellungen…', quit: 'Beenden' },
   sectionPet: 'Der Frosch',
   show: 'Frosch anzeigen',
-  showHint: 'Auch mit dem Tastenkürzel unten oder über das Symbol im Infobereich.',
+  showHint: 'Auch mit dem Tastenkürzel oder über das Symbol im Infobereich.',
   size: 'Größe',
   sizes: { small: 'Klein', normal: 'Mittel', large: 'Groß' },
   pond: 'Seerosenteich',

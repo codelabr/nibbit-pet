@@ -7,7 +7,7 @@ export const ja: Strings = {
   tray: { show: 'カエルを表示', home: '家に呼ぶ', settings: '設定…', quit: '終了' },
   sectionPet: 'カエル',
   show: 'カエルを表示',
-  showHint: '下のショートカットや、通知領域のアイコンからも切り替えられます。',
+  showHint: 'ショートカットキーや、通知領域のアイコンからも切り替えられます。',
   size: '大きさ',
   sizes: { small: '小', normal: '中', large: '大' },
   pond: 'ハスの池',

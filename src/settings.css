@@ -21,7 +21,11 @@ html,
 body.settings {
   height: 100%;
   margin: 0;
-  overflow: hidden;
+  /* `clip` and not `hidden`: a hidden box can still be scrolled by the browser
+     itself, and it did — to bring a switch's hidden checkbox into view — which
+     pushed the title bar and the whole page out of the window and left it
+     blank. */
+  overflow: clip;
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
@@ -186,13 +190,76 @@ button {
   color: var(--on-rose);
 }
 
+/* ── Tabs ───────────────────────────────────────────────────────────────── */
+
+.tabs {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 8px 14px 0;
+  border-bottom: 1.5px solid var(--ink);
+}
+/* A tab is a leaf's edge: the open one has its outline and stands on the page
+   under it, with no line between. */
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  min-height: 62px;
+  margin-bottom: -1.5px;
+  padding: 8px 4px 6px;
+  border: 1.5px solid transparent;
+  border-bottom: none;
+  border-radius: 14px 14px 0 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color 150ms,
+    color 150ms;
+}
+.tab > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.tab .icon,
+.tab .tab-frog {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.tab:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.tab.on {
+  border-color: var(--ink);
+  background: var(--bg);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1.5px 0 var(--bg);
+}
+.tab:focus-visible {
+  outline-offset: -4px;
+}
+
 /* ── Page ───────────────────────────────────────────────────────────────── */
 
 #scroller {
+  /* What the hidden checkboxes are measured from, so they scroll with their rows. */
+  position: relative;
   flex: 1;
+  min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
 }
 #scroller::-webkit-scrollbar {
   width: 12px;
@@ -210,13 +277,13 @@ button {
   background-color: var(--text-3);
 }
 
-#app {
+.page {
   display: flex;
   flex-direction: column;
   gap: 18px;
   max-width: 600px;
   margin: 0 auto;
-  padding: 18px 20px 26px;
+  padding: 16px 20px 20px;
 }
 
 .icon {
@@ -320,6 +387,7 @@ button {
 /* ── Rows ───────────────────────────────────────────────────────────────── */
 
 .row {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 6px 16px;
@@ -327,7 +395,8 @@ button {
   padding: 13px 0;
   border-top: 1.5px dashed var(--border);
 }
-.card h2 + .row {
+.card h2 + .row,
+.card > .row:first-child {
   border-top: none;
 }
 label.row {

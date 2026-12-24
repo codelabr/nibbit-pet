@@ -7,7 +7,7 @@ export const ko: Strings = {
   tray: { show: '개구리 보이기', home: '집으로 부르기', settings: '설정…', quit: '종료' },
   sectionPet: '개구리',
   show: '개구리 보이기',
-  showHint: '아래 단축키나 시스템 트레이 아이콘으로도 켜고 끌 수 있어요.',
+  showHint: '단축키나 시스템 트레이 아이콘으로도 켜고 끌 수 있어요.',
   size: '크기',
   sizes: { small: '작게', normal: '보통', large: '크게' },
   pond: '연못',

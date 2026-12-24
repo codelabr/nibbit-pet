@@ -6,6 +6,7 @@ import { HABITS, type Habit } from './pet/settings'
 import { isRtl, LANGS, langOf, stringsFor, type Lang, type Strings } from './shared/i18n'
 import { getVersion } from '@tauri-apps/api/app'
 import { getPrefs, onPrefs, onSystemTheme, resolveTheme, setPrefs, type Prefs } from './shared/prefs'
+import { morph } from './shared/morph'
 import { linesFor } from './care/lines'
 import { format } from './care/text'
 
@@ -22,12 +23,16 @@ import { format } from './care/text'
  * no Windows title bar (see `open_settings` in lib.rs); the bar at the top is
  * this page's own, and it is the drag region.
  *
- * Redrawing the whole form is cheap and keeps it honest, and costs two things
- * that are put back by hand: where the keyboard was (`data-focus`), and — by
- * keeping the scroller outside what is redrawn — where the page was scrolled.
+ * The whole form is written out again on every change, which keeps it honest,
+ * and `morph` puts in only what is different, so a control somebody is pressing
+ * is still the same control when they let go.
+ *
+ * Five tabs, each short enough to be seen whole. It was one long page, and
+ * finding a switch meant scrolling past all the others.
  */
 
 const bar = document.getElementById('bar')!
+const tabs = document.getElementById('tabs')!
 const app = document.getElementById('app')!
 const scroller = document.getElementById('scroller')!
 const win = getCurrentWindow()
@@ -39,6 +44,18 @@ let hotkeyError = ''
 /** The language list is open, and which entry the keyboard is on. */
 let langOpen = false
 let langActive = 0
+
+const TABS = ['care', 'frog', 'sound', 'look', 'app'] as const
+type Tab = (typeof TABS)[number]
+/** The tab last looked at, in this page's own storage: a place, not a setting. */
+const TAB_KEY = 'nib-set-tab'
+let tab: Tab = 'care'
+try {
+  const was = localStorage.getItem(TAB_KEY) as Tab | null
+  if (was && TABS.includes(was)) tab = was
+} catch {
+  // Private storage: it opens on the first one.
+}
 
 /** This week's breaks, unprompted breaks and reminders, from `care_week`. */
 interface Week {
@@ -99,7 +116,7 @@ function tetRow(prefs: Prefs): string {
   const label = lines['settings.tet']?.[0] ?? 'Lunar New Year'
   const modes = lines['settings.tet.modes']?.[0]?.split(' · ') ?? []
   const [auto, on, off] = modes.length === 3 ? modes : ['Auto', 'On', 'Off']
-  return `<div class="row stacked">
+  return `<div class="row stacked" data-k="lunarNewYear">
       <span class="text"><span class="label">${esc(label)}</span><span class="hint">${esc(tetHint(prefs))}</span></span>
       ${steps(
         'lunarNewYear',
@@ -194,7 +211,7 @@ const esc = (text: string) =>
  */
 function toggle(name: keyof Prefs, label: string, hint: string, on: boolean) {
   return `
-    <label class="row">
+    <label class="row" data-k="${name}">
       <span class="text">
         <span class="label">${esc(label)}</span>
         <span class="hint">${esc(hint)}</span>
@@ -311,10 +328,11 @@ function langPicker(t: Strings, current: Lang) {
     </div>`
 }
 
-function section(art: string, title: string, body: string) {
+/** A card. Without a title when it is the only one: the tab has said it. */
+function card(body: string, art = '', title = '') {
   return `
-    <section class="card">
-      <h2><span class="badge">${art}</span>${esc(title)}</h2>
+    <section class="card" ${title ? `data-k="${esc(title)}"` : ''}>
+      ${title ? `<h2><span class="badge">${art}</span>${esc(title)}</h2>` : ''}
       ${body}
     </section>`
 }
@@ -322,7 +340,7 @@ function section(art: string, title: string, body: string) {
 // ── Page ────────────────────────────────────────────────────────────────────
 
 function renderBar(t: Strings) {
-  bar.innerHTML = `
+  morph(bar, `
     <div class="brand" data-tauri-drag-region>
       ${frog('filled mark')}
       <span class="brand-name">Nibbit Pet</span>
@@ -333,7 +351,40 @@ function renderBar(t: Strings) {
         title="${esc(t.window.minimize)}">${icon('minimize')}</button>
       <button type="button" class="cap close" data-action="close" aria-label="${esc(t.window.close)}"
         title="${esc(t.window.close)}">${icon('close')}</button>
-    </div>`
+    </div>`)
+}
+
+function renderTabs(t: Strings) {
+  const about: Record<Tab, [string, string]> = {
+    care: [icon('stretch'), t.care.section],
+    frog: [frog('filled tab-frog'), t.sectionPet],
+    sound: [icon('speaker'), t.sectionSound],
+    look: [icon('palette'), t.sectionLook],
+    app: [icon('info'), t.app.section],
+  }
+  tabs.setAttribute('aria-label', t.title)
+  morph(tabs, TABS.map((k) => {
+    const [art, name] = about[k]
+    const on = k === tab
+    return `<button type="button" role="tab" id="tab-${k}" class="tab ${on ? 'on' : ''}" data-k="${k}" data-tab="${k}"
+      aria-selected="${on}" aria-controls="app" tabindex="${on ? 0 : -1}">${art}<span>${esc(name)}</span></button>`
+  }).join(''))
+  app.setAttribute('aria-labelledby', `tab-${tab}`)
+}
+
+function openTab(next: Tab) {
+  if (next === tab) return
+  tab = next
+  langOpen = false
+  listening = false
+  hotkeyError = ''
+  try {
+    localStorage.setItem(TAB_KEY, tab)
+  } catch {
+    // Only remembered while the window is open, then.
+  }
+  render()
+  scroller.scrollTop = 0
 }
 
 function render() {
@@ -345,6 +396,7 @@ function render() {
   root.dataset.theme = resolveTheme(prefs.theme)
   void win.setTitle(`Nibbit Pet — ${t.title}`).catch(() => {})
   renderBar(t)
+  renderTabs(t)
 
   const focused = (document.activeElement as HTMLElement | null)?.dataset?.focus
   const habits = HABITS.map((h) => [h, t.habits[h]] as [Habit, string])
@@ -356,27 +408,17 @@ function render() {
     ] as [PetSize, string][]
   ).map(([s, cls]) => [s, t.sizes[s], frog(`filled step-frog ${cls}`)] as [PetSize, string, string])
 
-  app.innerHTML = `
-    <div class="hero">
-      ${POND}
-      <div class="hero-text">
-        <h1>${esc(t.title)}</h1>
-        <p class="lead">${esc(t.lead)}</p>
-      </div>
-    </div>
-
-    ${section(
-      icon('stretch'),
-      t.care.section,
-      `
-      ${toggle('careMove', t.care.move, t.care.moveHint, prefs.careMove)}
+  const pages: Record<Tab, () => string> = {
+    care: () => `
+      ${card(`
+      ${toggle('careMove', t.care.move, t.care.moveHint, prefs!.careMove)}
       ${
-        prefs.careMove
-          ? `<div class="row stacked">
+        prefs!.careMove
+          ? `<div class="row stacked" data-k="careLevel">
               <span class="text"><span class="label">${esc(t.care.level)}</span><span class="hint">${esc(t.care.levelHint)}</span></span>
               ${steps(
                 'careLevel',
-                prefs.careLevel,
+                prefs!.careLevel,
                 [
                   ['light', t.care.levels.light],
                   ['medium', t.care.levels.medium],
@@ -387,82 +429,50 @@ function render() {
             </div>`
           : ''
       }
-      ${toggle('hopInvite', t.care.hop, t.care.hopHint, prefs.hopInvite)}
+      ${toggle('hopInvite', t.care.hop, t.care.hopHint, prefs!.hopInvite)}
       ${soon(t.care.eyes, t.care.soon)}
-      ${soon(t.care.mischief, t.care.mischiefHint)}
-      ${weekRow(t, prefs.lang)}`,
-    )}
+      ${soon(t.care.mischief, t.care.mischiefHint)}`)}
+      ${card(weekRow(t, prefs!.lang))}`,
 
-    ${section(
-      frog('filled badge-frog'),
-      t.sectionPet,
-      `
-      ${toggle('shown', t.show, t.showHint, prefs.shown)}
+    frog: () => card(`
+      ${toggle('shown', t.show, t.showHint, prefs!.shown)}
       <div class="row">
         <span class="text"><span class="label">${esc(t.size)}</span></span>
-        ${steps('size', prefs.size, sizes, t.size)}
+        ${steps('size', prefs!.size, sizes, t.size)}
       </div>
-      ${toggle('pond', t.pond, t.pondHint, prefs.pond)}
-      ${prefs.pond ? tetRow(prefs) : ''}
-      ${toggle('blocks', t.blocks, t.blocksHint, prefs.blocks)}
-      <div class="row actions">${button('home', t.home, icon('home'))}</div>`,
-    )}
+      ${toggle('pond', t.pond, t.pondHint, prefs!.pond)}
+      ${prefs!.pond ? tetRow(prefs!) : ''}
+      ${toggle('blocks', t.blocks, t.blocksHint, prefs!.blocks)}
+      <div class="row actions">${button('home', t.home, icon('home'))}</div>`),
 
-    ${section(
-      icon('speaker'),
-      t.sectionSound,
-      `
-      ${toggle('sound', t.sound, t.soundHint, prefs.sound)}
+    sound: () => `
+      ${card(`
+      ${toggle('sound', t.sound, t.soundHint, prefs!.sound)}
       ${
-        prefs.sound
+        prefs!.sound
           ? `<div class="row actions">
               ${button('croak', t.tryCroak, icon('speaker'))}
               ${button('laugh', t.tryLaugh, icon('laugh'))}
             </div>`
           : ''
-      }`,
-    )}
-
-    ${section(
-      icon('fly'),
-      t.sectionHabits,
-      `
-      <div class="row stacked">
+      }`, icon('speaker'), t.sectionSound)}
+      ${card(`
+      <div class="row stacked" data-k="fart">
         <span class="text"><span class="label">${esc(t.fart)}</span><span class="hint">${esc(t.fartHint)}</span></span>
-        ${steps('fart', prefs.fart, habits, t.fart)}
+        ${steps('fart', prefs!.fart, habits, t.fart)}
       </div>
-      <div class="row stacked">
+      <div class="row stacked" data-k="fly">
         <span class="text"><span class="label">${esc(t.fly)}</span><span class="hint">${esc(t.flyHint)}</span></span>
-        ${steps('fly', prefs.fly, habits, t.fly)}
-      </div>`,
-    )}
+        ${steps('fly', prefs!.fly, habits, t.fly)}
+      </div>`, icon('fly'), t.sectionHabits)}`,
 
-    ${section(
-      icon('monitor'),
-      t.sectionDesktop,
-      `
-      ${toggle('hideFullscreen', t.hideFullscreen, t.hideFullscreenHint, prefs.hideFullscreen)}
-      <div class="row stacked">
-        <span class="text"><span class="label">${esc(t.hotkey)}</span></span>
-        <div class="hotkey">
-          ${keycaps(t, prefs)}
-          ${button('hotkey', t.hotkeyChange, '', 'small')}
-          ${prefs.hotkey && !listening ? button('hotkey-clear', t.hotkeyClear, '', 'small ghost') : ''}
-        </div>
-        ${hotkeyError ? `<span class="error" role="alert">${esc(hotkeyError)}</span>` : ''}
-      </div>
-      ${toggle('autostart', t.autostart, t.autostartHint, prefs.autostart)}`,
-    )}
-
-    ${section(
-      icon('palette'),
-      t.sectionLook,
-      `
+    look: () => `
+      ${card(`
       <div class="row stacked">
         <span class="text"><span class="label">${esc(t.theme)}</span></span>
         ${steps(
           'theme',
-          prefs.theme,
+          prefs!.theme,
           [
             ['system', t.themes.system],
             ['paper', t.themes.paper],
@@ -473,57 +483,68 @@ function render() {
       </div>
       <div class="row">
         <span class="text"><span class="label">${esc(t.lang)}</span></span>
-        ${langPicker(t, prefs.lang)}
-      </div>`,
-    )}
+        ${langPicker(t, prefs!.lang)}
+      </div>`, icon('palette'), t.sectionLook)}
+      ${card(`
+      ${toggle('hideFullscreen', t.hideFullscreen, t.hideFullscreenHint, prefs!.hideFullscreen)}
+      <div class="row stacked">
+        <span class="text"><span class="label">${esc(t.hotkey)}</span></span>
+        <div class="hotkey">
+          ${keycaps(t, prefs!)}
+          ${button('hotkey', t.hotkeyChange, '', 'small')}
+          ${prefs!.hotkey && !listening ? button('hotkey-clear', t.hotkeyClear, '', 'small ghost') : ''}
+        </div>
+        ${hotkeyError ? `<span class="error" role="alert">${esc(hotkeyError)}</span>` : ''}
+      </div>`, icon('monitor'), t.sectionDesktop)}`,
 
-    ${section(
-      icon('info'),
-      t.app.section,
-      `
+    app: () => `
+      <div class="hero">
+        ${POND}
+        <div class="hero-text">
+          <h1>Nibbit Pet</h1>
+          <p class="lead">${esc(t.lead)}</p>
+          ${
+            version
+              ? `<p class="hint version" dir="auto">${esc(
+                  format(lines['settings.version']?.[0] ?? 'Version {version}', { version }, prefs!.lang),
+                )}</p>`
+              : ''
+          }
+        </div>
+      </div>
+      ${card(`
+      ${toggle('autostart', t.autostart, t.autostartHint, prefs!.autostart)}
       ${
         packaged
           ? ''
-          : `<label class="row">
+          : `<label class="row" data-k="autoUpdate">
               <span class="text"><span class="label">${esc(lines['settings.update']?.[0] ?? 'Update by itself')}</span>${
                 moveTo
                   ? `<span class="hint" dir="auto">${esc(
                       format(
                         lines['settings.update.move']?.[0] ?? 'Move the app to {folder} to get updates.',
                         { folder: moveTo },
-                        prefs.lang,
+                        prefs!.lang,
                       ),
                     )}</span>`
                   : ''
               }</span>
               <input class="sr" type="checkbox" role="switch" data-pref="autoUpdate" data-focus="autoUpdate"
-                ${prefs.autoUpdate ? 'checked' : ''} />
+                ${prefs!.autoUpdate ? 'checked' : ''} />
               <span class="switch" aria-hidden="true"><span class="eye"><span class="pupil"></span><span class="lid"></span></span></span>
             </label>`
-      }
-      ${
-        version
-          ? `<div class="row"><span class="hint version" dir="auto">${esc(
-              format(
-                lines['settings.version']?.[0] ?? 'Version {version}',
-                { version },
-                prefs.lang,
-              ),
-            )}</span></div>`
-          : ''
-      }`,
-    )}
+      }`)}
+      <footer class="foot">
+        <div class="tip">
+          ${frog('filled tip-frog')}
+          <p class="bubble">${esc(t.footer)}</p>
+        </div>
+        ${button('quit', t.quit, icon('power'), 'danger')}
+      </footer>`,
+  }
+  morph(app, `<div class="page" data-k="${tab}">${pages[tab]()}</div>`)
 
-    <footer class="foot">
-      <div class="tip">
-        ${frog('filled tip-frog')}
-        <p class="bubble">${esc(t.footer)}</p>
-      </div>
-      ${button('quit', t.quit, icon('power'), 'danger')}
-    </footer>
-  `
-
-  if (focused) {
+  if (focused && (document.activeElement as HTMLElement | null)?.dataset?.focus !== focused) {
     const again = app.querySelector<HTMLElement>(`[data-focus="${CSS.escape(focused)}"]`)
     again?.focus({ preventScroll: true })
   }
@@ -638,6 +659,11 @@ app.addEventListener('click', (event) => {
   }
 })
 
+tabs.addEventListener('click', (event) => {
+  const to = (event.target as HTMLElement).closest<HTMLElement>('[data-tab]')
+  if (to) openTab(to.dataset.tab as Tab)
+})
+
 bar.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest('button')
   if (button?.dataset.action === 'minimize') void win.minimize()
@@ -673,6 +699,24 @@ function onStepsKey(event: KeyboardEvent): boolean {
   event.preventDefault()
   void setPrefs({ [next.dataset.pref!]: next.dataset.value })
   next.focus()
+  return true
+}
+
+/** Arrows go from tab to tab, Home and End to the ends. */
+function onTabKey(event: KeyboardEvent): boolean {
+  if (!(event.target as HTMLElement).closest('[data-tab]')) return false
+  const rtl = document.documentElement.dir === 'rtl'
+  const i = TABS.indexOf(tab)
+  const to: Record<string, number> = {
+    ArrowRight: i + (rtl ? -1 : 1),
+    ArrowLeft: i + (rtl ? 1 : -1),
+    Home: 0,
+    End: TABS.length - 1,
+  }
+  if (!(event.key in to)) return false
+  event.preventDefault()
+  openTab(TABS[(to[event.key] + TABS.length) % TABS.length])
+  document.getElementById(`tab-${tab}`)?.focus()
   return true
 }
 
@@ -782,7 +826,7 @@ document.addEventListener('keydown', (event) => {
     onHotkeyKey(event)
     return
   }
-  if (onLangKey(event)) return
+  if (onLangKey(event) || onTabKey(event)) return
   onStepsKey(event)
 })
 

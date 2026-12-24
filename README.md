@@ -49,7 +49,7 @@ click-through window over the primary monitor.
 - **Tray icon**: show/hide, call it home, quiet for an hour (the item counts
   down), settings, quit. Left-click opens the settings.
 - **Settings**: show, size (three steps), the pond, sitting on blocks, sound (off by default) with
-  listen buttons, how often it farts and how often a fly comes by, a global
+  listen buttons, how often it passes gas and how often a fly comes by, a global
   show/hide shortcut (default `Ctrl+Alt+F`), start with Windows, Paper/Night
   colours or follow Windows, and the language: twenty of them, English by
   default. The window has its own title bar and controls, drawn the way the
