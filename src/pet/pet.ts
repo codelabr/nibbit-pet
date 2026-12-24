@@ -87,6 +87,8 @@ const FLICK = 900
 const SEAT_HEAD = 1.0
 /** How many hops it gives a seat before deciding it cannot get there. */
 const SEAT_TRIES = 6
+/** Sent home, it does not stop to count; but nothing hops for ever at a leaf it cannot get to. */
+const HOME_HOPS = 40
 
 const smoothstep = (x: number) => {
   const c = Math.min(1, Math.max(0, x))
@@ -1297,9 +1299,11 @@ export function createPet(options: {
    * is the interesting half: from the far side of a wide window the leaf is out
    * of range, so the frog covers the distance over two or three idle actions
    * and arrives a minute later. Nothing tracks that journey — each hop only
-   * knows which way home is — and that is exactly what it looks like.
+   * knows which way home is — and that is exactly what it looks like. Going of
+   * its own accord, that is: sent home, it keeps at it (`headHome`), in longer
+   * hops.
    */
-  function goHome(): boolean {
+  function goHome(sent = false): boolean {
     if (onPad || !pad.shown) return false
     const shot = aimAt(pad.x + rand(-26, 26), pad.surfaceY())
     if (shot) {
@@ -1312,8 +1316,23 @@ export function createPet(options: {
       return true
     }
     const way = pad.x < body.x ? -1 : 1
-    hop(way * rand(340, 480), rand(520, 660))
+    if (sent) {
+      const rise = rand(660, 780)
+      hop(way * Math.min(rand(520, 640), (Math.abs(pad.x - body.x) * GRAVITY) / (2 * rise)), rise)
+    } else hop(way * rand(340, 480), rand(520, 660))
     return true
+  }
+
+  /**
+   * Sent home — called, or its leaf has been put down somewhere else — it hops
+   * until it is on its leaf, however far that is and whatever it lands on in
+   * between. In the air when it is called, it starts when it is down.
+   */
+  function headHome(): boolean {
+    bound = !onPad && pad.shown
+    boundIn = 0
+    boundHops = 0
+    return bound
   }
 
   /**
@@ -1449,6 +1468,7 @@ export function createPet(options: {
     pointerId = event.pointerId
     mode = 'held'
     homeward = false
+    bound = false
     perch = null
     leavePad()
     homeIn = 0
@@ -1614,6 +1634,10 @@ export function createPet(options: {
   let homeIn = 0
   /** In the air on an aimed shot at the leaf: nothing else is landable. */
   let homeward = false
+  /** Sent home and not there yet (`headHome`); seconds to its next hop, and how many it has made. */
+  let bound = false
+  let boundIn = 0
+  let boundHops = 0
   let padPointer = -1
   let padGrabDx = 0
   let padGrabDy = 0
@@ -1757,11 +1781,12 @@ export function createPet(options: {
     if (next === null) {
       // Sit up and go home, if that is what was asked for. The pose unwinds on
       // its spring either way, so the getting up is a movement and not a cut.
-      if (leaving?.homeAfter) goHome()
+      if (leaving?.homeAfter) headHome()
       return
     }
     // Whatever it was doing stops: perched on a card, sitting on its leaf, or
     // halfway through a pose it took for some other reason.
+    bound = false
     perch = null
     leavePad(240)
     poseLeft = 0
@@ -2012,10 +2037,24 @@ export function createPet(options: {
       if (homeIn <= 0) {
         homeIn = 0
         if (mode === 'idle' && body.grounded && spot === null && !onPad) {
-          perch = null
-          goHome()
+          headHome()
         } else if (mode !== 'idle' || !body.grounded) {
           homeIn = 0.3
+        }
+      }
+    }
+    // Sent home: hop after hop, a breath between them, until it is on the leaf.
+    if (bound) {
+      if (onPad || !pad.shown || boundHops >= HOME_HOPS) bound = false
+      else if (
+        mode === 'idle' && body.grounded && spot === null && seat === null &&
+        !padHeld && homeIn <= 0 && tonguePhase === null
+      ) {
+        boundIn -= dt
+        if (boundIn <= 0) {
+          boundIn = rand(0.1, 0.24)
+          boundHops += 1
+          goHome(true)
         }
       }
     }
@@ -2026,7 +2065,7 @@ export function createPet(options: {
         // Asleep, it does nothing — but the timer is not left to run down
         // either, or it would hop the instant it woke, at four in the morning
         // as it were. It gets a few seconds of being awake first.
-        if (asleep) actionIn = 4
+        if (asleep || bound) actionIn = 4
         else if (seat !== null || cheer !== null || chore !== null) {
           // Sitting where it was sent: it looks about, and stays.
           look(rand(0.18, 0.4) * (Math.random() < 0.5 ? -1 : 1))
@@ -2322,7 +2361,7 @@ export function createPet(options: {
       // first, and the frog has to sit there following it with its head, which
       // is the part worth watching.
       const side = dx < 0 ? -1 : 1
-      if (hunt <= 0 && fly.settled && fly.hovering && strikable(fly.x, fly.y, side)) strike(side)
+      if (hunt <= 0 && !bound && fly.settled && fly.hovering && strikable(fly.x, fly.y, side)) strike(side)
     } else if (
       (padHeld || homeIn > 0) && !onPad && !calm &&
       mode === 'idle' && body.grounded && tonguePhase === null
@@ -2909,6 +2948,7 @@ export function createPet(options: {
       if (next) {
         // Off whatever it was doing: a card it was sat on, a pose, a trip home.
         homeIn = 0
+        bound = false
         cheer = null
         actionIn = Math.max(actionIn, 8)
       }
@@ -2920,13 +2960,14 @@ export function createPet(options: {
     release: (home) => {
       seat = null
       drowsy = 0
-      if (home && spot === null && !dragging) goHome()
+      if (home && spot === null && !dragging) headHome()
     },
     celebrate: (kind) => {
       seat = null
       drowsy = 0
-      if (!onPad && pad.shown && spot === null && !dragging && goHome()) {
-        cheer = { kind, left: 5 }
+      if (!onPad && pad.shown && spot === null && !dragging && headHome()) {
+        // Long enough to get there from the far side of a wide screen.
+        cheer = { kind, left: 10 }
       } else {
         cheerNow(kind)
       }
@@ -2956,9 +2997,8 @@ export function createPet(options: {
 
     goHome: () => {
       if (mode === 'held') return
-      if (!body.grounded) return
-      perch = null
-      goHome()
+      stirAt()
+      headHome()
     },
 
     reseat: () => {
