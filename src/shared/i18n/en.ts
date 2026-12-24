@@ -59,6 +59,7 @@ export const en = {
     levels: { light: 'Gentle', medium: 'Regular', diligent: 'Frequent' },
     hop: 'Leaf Hop invites',
     hopHint: 'After each break, the frog asks you to play for 2 minutes on the river.',
+    // These four are not on the page for now (24/12/2026): kept for when the two are built.
     eyes: 'Rest your eyes · Drink water',
     soon: 'Coming soon.',
     mischief: 'Mischievous frog',

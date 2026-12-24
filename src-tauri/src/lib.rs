@@ -13,6 +13,7 @@ mod care;
 mod desktop;
 mod migrate;
 mod platform;
+mod reopen;
 mod settings;
 mod store;
 mod update;
@@ -48,6 +49,10 @@ struct Prefs {
 /// An update is taking over (see `step_aside`): the frog stays hidden whatever
 /// else asks for it, or two frogs would share the screen for up to 20 seconds.
 static STEPPED_ASIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn stepped_aside() -> bool {
+    STEPPED_ASIDE.load(Ordering::SeqCst)
+}
 
 /// Let go of everything a second copy of the app needs, so the updated build
 /// can start while this one waits to hear it is up; or, when it did not come
@@ -310,12 +315,58 @@ fn open_settings(app: &AppHandle) {
                 .decorations(false)
                 .shadow(true)
                 .maximizable(false)
-                .inner_size(560.0, 760.0)
-                .min_inner_size(460.0, 520.0)
+                // As tall as the open tab, which only the page can measure: it
+                // stays hidden until the page has said so (`settings_fit`).
+                .inner_size(SETTINGS_WIDE, SETTINGS_TALL)
+                .resizable(false)
+                .visible(false)
                 .center()
                 .additional_browser_args(BROWSER_ARGS)
                 .build();
+        // A page that never got that far is still a window somebody asked for.
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        if let Some(w) = app.get_webview_window("settings") {
+            if !w.is_visible().unwrap_or(true) {
+                let _ = w.show();
+            }
+        }
     });
+}
+
+/// The settings window's width, and about the height of its tallest tab, CSS
+/// px. It opens centred for that height, so going from tab to tab hardly ever
+/// has to move it.
+const SETTINGS_WIDE: f64 = 560.0;
+const SETTINGS_TALL: f64 = 660.0;
+
+/// The settings page has measured its open tab. The top edge stays where it
+/// is, so the tabs stay under the pointer; the window goes up only if it would
+/// not fit on the screen, and past the screen's own height the page scrolls.
+/// `paper` is what shows for a moment where the page is not painted yet.
+#[tauri::command]
+fn settings_fit(window: tauri::WebviewWindow, height: f64, paper: [u8; 3]) {
+    if window.label() != "settings" || !height.is_finite() {
+        return;
+    }
+    let _ = window.set_background_color(Some(tauri::window::Color(
+        paper[0], paper[1], paper[2], 255,
+    )));
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let wide = (SETTINGS_WIDE * scale).round() as u32;
+    let mut tall = (height.clamp(200.0, 4000.0) * scale).ceil() as u32;
+    if let (Ok(Some(monitor)), Ok(at)) = (window.current_monitor(), window.outer_position()) {
+        let area = monitor.work_area();
+        tall = tall.min(area.size.height);
+        let lowest = area.position.y + (area.size.height - tall) as i32;
+        if at.y > lowest {
+            let _ = window.set_position(tauri::PhysicalPosition::new(at.x, lowest));
+        }
+    }
+    let _ = window.set_size(tauri::PhysicalSize::new(wide, tall));
+    if !window.is_visible().unwrap_or(true) {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 // ── Settings ────────────────────────────────────────────────────────────────
@@ -799,6 +850,8 @@ pub fn run() {
             .expect("error while running the show");
         return;
     }
+    let context = tauri::generate_context!();
+    reopen::before_start(&context.config().identifier);
     let shared = Shared::new();
 
     tauri::Builder::default()
@@ -824,6 +877,7 @@ pub fn run() {
             set_perch,
             grab_strip,
             open_settings_window,
+            settings_fit,
             preview,
             quit,
             care_ready,
@@ -848,7 +902,8 @@ pub fn run() {
             hop_played,
             hop_round,
             skip_best,
-            app_info
+            app_info,
+            reopen::frog_failed
         ])
         .setup(move |app| {
             // A pet, not an app you switch to: no Dock icon, no menu of its
@@ -972,10 +1027,12 @@ pub fn run() {
             if first_run {
                 settings::save(&app.state::<Prefs>().file, &current);
                 open_settings(&handle);
+            } else if reopen::Again::parse(std::env::args()).settings {
+                open_settings(&handle);
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running Nibbit Pet");
 }
 

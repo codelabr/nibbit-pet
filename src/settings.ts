@@ -245,14 +245,6 @@ function steps<T extends string>(
     </div>`
 }
 
-/** A row for what is coming, drawn faint: the layout's final shape, not a control. */
-function soon(label: string, hint: string) {
-  return `
-    <div class="row soon" aria-disabled="true">
-      <span class="text"><span class="label">${esc(label)}</span><span class="hint">${esc(hint)}</span></span>
-    </div>`
-}
-
 /** "This week": three plain counts, never compared with last week (UX 12). */
 function weekRow(t: Strings, lang: Lang) {
   const w = week ?? { breaks: 0, unprompted: 0, nudges: 0 }
@@ -429,9 +421,7 @@ function render() {
             </div>`
           : ''
       }
-      ${toggle('hopInvite', t.care.hop, t.care.hopHint, prefs!.hopInvite)}
-      ${soon(t.care.eyes, t.care.soon)}
-      ${soon(t.care.mischief, t.care.mischiefHint)}`)}
+      ${toggle('hopInvite', t.care.hop, t.care.hopHint, prefs!.hopInvite)}`)}
       ${card(weekRow(t, prefs!.lang))}`,
 
     frog: () => card(`
@@ -549,7 +539,28 @@ function render() {
     again?.focus({ preventScroll: true })
   }
   if (langOpen) placeList()
+  fit()
 }
+
+/**
+ * The window is as tall as the open tab and no taller. Measured here and set
+ * by the app (`settings_fit`), which also shows the window the first time: a
+ * hidden page is not painted and gets no resize events, so the first measure
+ * is taken by the first `render`, not by the observer.
+ */
+let fitted = ''
+function fit() {
+  const page = app.querySelector('.page')
+  if (!page) return
+  const height = Math.ceil([bar, tabs, page].reduce((sum, el) => sum + el.getBoundingClientRect().height, 0))
+  const paper = (getComputedStyle(document.body).backgroundColor.match(/\d+/g) ?? []).slice(0, 3).map(Number)
+  const now = `${height} ${paper}`
+  if (now === fitted || paper.length < 3) return
+  fitted = now
+  void invoke('settings_fit', { height, paper }).catch(() => {})
+}
+const grown = new ResizeObserver(fit)
+for (const el of [bar, tabs, app]) grown.observe(el)
 
 /**
  * The list is `fixed`, placed against its button, so neither the card nor the

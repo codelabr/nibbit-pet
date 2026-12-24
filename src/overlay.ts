@@ -178,9 +178,11 @@ function build() {
     })
   } catch (cause) {
     // No WebGL. A frog that cannot be drawn should at least not leave an
-    // invisible patch of desktop taking clicks.
+    // invisible patch of desktop taking clicks. Rust may open the app again:
+    // it is mostly an antivirus, the first time it sees the exe (`reopen.rs`).
     console.warn('[pet] could not start:', cause)
     host.onHit(0, 0, 0, 0)
+    void invoke('frog_failed')
   }
   care.reapply()
   void refreshCorner()

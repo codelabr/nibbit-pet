@@ -193,6 +193,7 @@ button {
 /* ── Tabs ───────────────────────────────────────────────────────────────── */
 
 .tabs {
+  isolation: isolate;
   flex: none;
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -203,6 +204,7 @@ button {
 /* A tab is a leaf's edge: the open one has its outline and stands on the page
    under it, with no line between. */
 .tab {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -235,9 +237,30 @@ button {
   width: 20px;
   height: 20px;
 }
-.tab:hover {
+/* Pointed at, a tab lights up round its picture only: a whole tab filled in
+   looked like a second open one, and sat unevenly round one line or two. */
+.tab::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 4px;
+  left: calc(50% - 24px);
+  width: 48px;
+  height: 28px;
+  border-radius: 99px;
   background: var(--hover);
+  opacity: 0;
+  transform: scaleX(0.7);
+  transition:
+    opacity 150ms,
+    transform 150ms;
+}
+.tab:hover {
   color: var(--text);
+}
+.tab:not(.on):hover::before {
+  opacity: 1;
+  transform: none;
 }
 .tab.on {
   border-color: var(--ink);
@@ -429,10 +452,6 @@ label.row {
 }
 
 /* What is coming, drawn faint so the layout shows its final shape (UX 12). */
-.row.soon {
-  opacity: 0.5;
-}
-
 /* This week: three counts, the number large and the words beside it small.
    Plain counts, never against last week — a comparison turns into a score. */
 .figures {
@@ -717,8 +736,11 @@ kbd {
   position: fixed;
   z-index: 50;
   margin: 0;
+  /* The scrollbar's own width is the space on its side. */
   padding: 6px;
+  padding-inline-end: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   border: 1.5px solid var(--ink);
   border-radius: 16px;
   background: var(--card);
@@ -734,13 +756,21 @@ kbd {
   outline: none;
 }
 .picker-list::-webkit-scrollbar {
-  width: 10px;
+  width: 14px;
+}
+/* It stops short of the rounded corners, which would cut its ends off. */
+.picker-list::-webkit-scrollbar-track {
+  margin-block: 10px;
+  background: transparent;
 }
 .picker-list::-webkit-scrollbar-thumb {
-  border: 3px solid transparent;
+  border: 5px solid transparent;
   border-radius: 99px;
   background: var(--fill);
   background-clip: padding-box;
+}
+.picker-list::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-3);
 }
 .picker-list li {
   display: flex;
@@ -801,8 +831,8 @@ kbd {
 }
 .tip {
   display: flex;
-  gap: 12px;
-  align-items: flex-end;
+  gap: 16px;
+  align-items: center;
   align-self: stretch;
 }
 .tip-frog {
@@ -812,31 +842,35 @@ kbd {
 .bubble {
   position: relative;
   flex: 1;
-  margin: 0 0 14px;
-  padding: 9px 13px;
+  margin: 0;
+  padding: 10px 16px;
   border: 1.5px solid var(--ink);
-  border-radius: 14px;
+  border-radius: 11px;
   background: var(--card);
   color: var(--text-2);
   font-size: 12px;
 }
 /* The tail: a square turned 45°, two of its borders drawn, pointing at the
-   frog's head. */
+   frog. Half way up, where the side is straight: by a corner, the bubble's own
+   curve leaves a gap beside it. */
 .bubble::before {
   content: '';
   position: absolute;
-  bottom: 10px;
-  inset-inline-start: -6.5px;
-  width: 10px;
-  height: 10px;
+  top: calc(50% - 6px);
+  inset-inline-start: -6.4px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
   border-bottom: 1.5px solid var(--ink);
   border-left: 1.5px solid var(--ink);
+  border-bottom-left-radius: 3px;
   background: var(--card);
   transform: rotate(45deg);
 }
 [dir='rtl'] .bubble::before {
   border-left: none;
   border-right: 1.5px solid var(--ink);
+  border-radius: 0 0 3px;
   transform: rotate(-45deg);
 }
 
