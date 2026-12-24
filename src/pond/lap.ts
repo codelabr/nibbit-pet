@@ -10,7 +10,9 @@ import { LIFT, type Sea } from './rock'
  * where it was wet, the light runs broken along the line, and each time the
  * water goes down it sends a small ring out.
  *
- * A square over each of them, and all the drawing of it here.
+ * Two squares to each of them, and all the drawing of it here: one in front of
+ * it, and one behind with the far half of the rings, for the thing itself to
+ * hide what is behind it.
  */
 
 export interface Shore {
@@ -26,6 +28,8 @@ export interface Shore {
   deep: number
   /** How much of its side the water can cover, units; 0: it goes up and down with it. */
   climb: number
+  /** How square it stands in the water: 2, or nothing, is an oval. */
+  square?: number
 }
 
 const VERT = /* glsl */ `
@@ -36,8 +40,11 @@ varying vec2 vAt;
 varying vec4 vBody;
 varying vec4 vLap;
 varying float vY;
+attribute float aSquare;
+varying float vSquare;
 void main() {
   vAt = aAt;
+  vSquare = aSquare;
   vBody = aBody;
   vLap = aLap;
   vec4 w = modelMatrix * vec4(position, 1.0);
@@ -61,16 +68,18 @@ varying vec4 vBody;
 /** How high the water stands on it, how high it was wet, px to a unit, and how hard it is going down. */
 varying vec4 vLap;
 varying float vY;
+varying float vSquare;
 vec4 over(vec4 top, vec4 on) {
   float a = top.a + on.a * (1.0 - top.a);
   return vec4((top.rgb * top.a + on.rgb * on.a * (1.0 - top.a)) / max(a, 1e-4), a);
 }
 /** How far outside that edge, px: the rim of it "high" over its foot. */
 float past(vec2 p, float high, float wobble) {
-  vec2 q = vec2(p.x / vBody.x, (p.y + vBody.z - high) / vBody.y);
-  float r = length(q);
+  vec2 q = max(abs(vec2(p.x / vBody.x, (p.y + vBody.z - high) / vBody.y)), 1e-4);
+  float r = pow(pow(q.x, vSquare) + pow(q.y, vSquare), 1.0 / vSquare);
   // Its slope, for a distance on the screen out of a share of the way.
-  float g = length(vec2(q.x / vBody.x, q.y / vBody.y)) / max(r, 1e-3);
+  vec2 s = pow(q / max(r, 1e-3), vec2(vSquare - 1.0));
+  float g = length(s / vBody.xy);
   return (r - 1.0 - wobble) / max(g, 1e-4) * vLap.z;
 }
 void main() {
@@ -89,6 +98,7 @@ void main() {
   float depth = clamp((uHorizon - vY) / uHorizon, 0.0, 1.0);
   vec3 water = mix(uFar, uNear, smoothstep(0.0, 1.0, depth));
   vec4 c = vec4(uDark, 0.0);
+#ifndef BEHIND
   if (vLap.y > 0.0) {
     // Where it was wet just now, and a little under water what is still to be seen of it.
     c = vec4(uDark, 0.42 * inside * (1.0 - dry) * smoothstep(-0.6, 0.6, wet) * (1.0 - smoothstep(-0.6, 0.6, line)));
@@ -97,18 +107,27 @@ void main() {
     c = over(vec4(water * 0.97, 0.9 * drowned), c);
     c = over(vec4(uDark, 0.3 * smoothstep(-0.2, 0.6, line) * front * (1.0 - smoothstep(0.6, 4.5, line)) * (1.0 - dry)), c);
   }
+#endif
   // Small rings going out from it, that the water sends each time it sinks back.
   float out_ = max(line, 0.0) / vLap.z;
   float along = 0.5 + 0.5 * sin(a * 2.0 + seed + 0.35 * uTime) * sin(a * 5.0 - 0.6 * uTime + seed * 3.0);
   float ring = sin((out_ / 5.2 - uTime * 0.42) * 6.28318 + seed + 0.5 * sin(3.0 * a + seed));
   float room = exp(-out_ / 6.5) * smoothstep(0.4, 2.2, out_) * smoothstep(-0.5, 0.5, line) * (1.0 - inside);
   float much = (0.35 + 0.65 * along) * vLap.w * room;
+  // Its far half is the other square's.
+#ifdef BEHIND
+  much *= step(0.0, vAt.y + vBody.z);
+#else
+  much *= 1.0 - step(0.0, vAt.y + vBody.z);
+#endif
   c = over(vec4(uDark, 0.17 * smoothstep(0.1, 0.9, -ring) * much), c);
   c = over(vec4(uLight, 0.62 * uGleam * smoothstep(0.35, 0.95, ring) * much), c);
+#ifndef BEHIND
   // The line itself: light on the lip of the water, broken, and brightest as it climbs.
   float lip = (1.0 - smoothstep(0.45, 1.35, abs(line - 0.5))) * front * (1.0 - dry);
   float broken = smoothstep(0.05, 0.75, 0.5 + 0.3 * sin(a * 9.0 + seed + uTime * 0.9) + 0.3 * sin(a * 4.0 - uTime * 0.53 + seed));
   c = over(vec4(uLight, lip * uGleam * (0.08 + 0.42 * broken)), c);
+#endif
   // Nothing at the edge of the square.
   vec2 rim = abs(vAt + vec2(0.0, vBody.z)) / (vBody.xy + vec2(18.0, 9.0));
   c.a *= 1.0 - smoothstep(0.8, 1.0, max(rim.x, rim.y));
@@ -141,15 +160,20 @@ export function createLap(): Lap {
     uGleam: { value: 1 },
   }
   const material = new THREE.ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false })
+  const behind = material.clone()
+  behind.uniforms = uniforms
+  behind.defines = { BEHIND: '' }
   const root = new THREE.Group()
-  let all: { at: Shore; mesh: THREE.Mesh; level: number; wet: number; stir: number }[] = []
+  let all: { at: Shore; mesh: THREE.Mesh; back: THREE.Mesh; level: number; wet: number; stir: number }[] = []
   const CORNERS = [[-1, 1], [1, 1], [1, -1], [-1, -1]]
   /** Room round it for the rings, units. */
   const ROOM = [18, 9]
 
-  function put({ at: { x, y, z, px }, mesh }: (typeof all)[number]) {
+  function put({ at: { x, y, z, px }, mesh, back }: (typeof all)[number]) {
     mesh.position.set(x, y, z)
-    mesh.scale.set(px, px, 1)
+    // It lies half a step in front of what it is on, and this one half a step behind that.
+    back.position.set(x, y, z - 1)
+    for (const m of [mesh, back]) m.scale.set(px, px, 1)
   }
   function show({ at, mesh, level, wet, stir }: (typeof all)[number]) {
     const lap = mesh.geometry.getAttribute('aLap') as THREE.BufferAttribute
@@ -157,9 +181,9 @@ export function createLap(): Lap {
     lap.needsUpdate = true
   }
   function clear() {
-    for (const { mesh } of all) {
+    for (const { mesh, back } of all) {
       mesh.geometry.dispose()
-      root.remove(mesh)
+      root.remove(mesh, back)
     }
   }
 
@@ -174,11 +198,13 @@ export function createLap(): Lap {
         g.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap(([x, y]) => [x, y, 0]), 3))
         g.setAttribute('aAt', new THREE.Float32BufferAttribute(corners.flat(), 2))
         g.setAttribute('aBody', new THREE.Float32BufferAttribute(CORNERS.flatMap(() => [at.rx, at.ry, at.deep, i]), 4))
+        g.setAttribute('aSquare', new THREE.Float32BufferAttribute(CORNERS.map(() => at.square ?? 2), 1))
         g.setAttribute('aLap', new THREE.BufferAttribute(new Float32Array(16), 4).setUsage(THREE.DynamicDrawUsage))
         g.setIndex([0, 3, 1, 1, 3, 2])
         const mesh = new THREE.Mesh(g, material)
-        root.add(mesh)
-        const one = { at, mesh, level: at.climb * 0.45, wet: at.climb * 0.6, stir: 0.5 }
+        const back = new THREE.Mesh(g, behind)
+        root.add(mesh, back)
+        const one = { at, mesh, back, level: at.climb * 0.45, wet: at.climb * 0.6, stir: 0.5 }
         put(one)
         show(one)
         return one
@@ -219,6 +245,7 @@ export function createLap(): Lap {
     dispose() {
       clear()
       material.dispose()
+      behind.dispose()
     },
   }
 }

@@ -46,6 +46,8 @@ const WAY: Record<GuestKind, Way> = {
 
 /** Its own size in the pond, a little bigger than the corner's: the pond is a bigger stage. */
 const SCALE = 1.25
+/** Where each snail is on the rock, units from its middle and up: its top, and two places on its face. */
+const SNAILS: [number, number][] = [[-1, 30], [9, 15], [-5, 5]]
 /** How long a kingfisher is off its perch for a dive, seconds. */
 const DIVE_S = 1.2
 /** What swims lies under what floats: this much further back than where it is, px of the scene near by, which is more than half a leaf. */
@@ -54,8 +56,10 @@ const UNDER = 62
 interface Spot {
   x: number
   y: number
-  /** For a flyer, the water it is over. */
+  /** For a flyer, the water it is over; for a snail, how far off the rock is that it is on. */
   d?: number
+  /** How far it goes about from there, px. */
+  roam?: number
 }
 
 interface Live {
@@ -153,8 +157,14 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         return { x: width * (0.2 + 0.2 * r()), y: depth(0.55 + 0.15 * r()) }
       }
       case 'snail': {
-        const stone = bank.spot('stone') ?? bank.spot('pebbles')
-        if (stone) return { x: stone.x - 8 + 16 * r(), y: stone.y + 30 * stone.s }
+        // On the rock, each at its own height up its face; as far off as the rock, or it would be behind it.
+        const stone = bank.spot('stone')
+        const on = stone ?? bank.spot('pebbles')
+        if (on) {
+          const [x, y] = stone ? SNAILS[sameKindIndex(l) % SNAILS.length] : [6 + 34 * (sameKindIndex(l) % 3 - 1), 5]
+          const k = BANK_PX * on.s
+          return { x: on.x + x * k, y: on.y + y * k, d: downAt(on.y), roam: 7 * k }
+        }
         return { x: width * (0.05 + 0.1 * r()), y: depth(0.95) }
       }
       case 'kingfisher': {
@@ -220,7 +230,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
       }
       l.wait = 1 + 3 * r()
     } else if (l.guest.kind === 'snail') {
-      l.goal = { x: l.home.x + (r() - 0.5) * 40, y: l.home.y }
+      l.goal = { x: l.home.x + (r() - 0.5) * 2 * (l.home.roam ?? 20), y: l.home.y }
       l.wait = 4 + 6 * r()
     } else {
       l.goal = { ...l.home }
@@ -585,7 +595,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         const a = l.arrive < 1 ? l.arrive * l.arrive * (3 - 2 * l.arrive) : 1
         // On the log it is as far off as the water that is on.
         if (turtle && seat) l.d = downAt(turtle.on === 'swim' ? l.y : seat.water)
-        else if (way === 'water' || way === 'ground') l.d = downAt(l.y)
+        else if (way === 'water' || way === 'ground') l.d = l.home.d ?? downAt(l.y)
         const s = livesAt(l.d)
         l.root.visible = a > 0
         // The way in and out of the pond is the sky for whatever flies.

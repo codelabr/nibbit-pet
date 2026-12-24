@@ -781,7 +781,7 @@ async function main() {
     // The time played in an unfinished round still counts.
     if (game.active) game.escape()
     closing = true
-    const c = home.centre()
+    const c = home.opensFrom()
     pondEl.classList.remove('is-revealing')
     pondEl.classList.add('is-closing')
     pondEl.style.setProperty('--reveal-x', `${c.x}px`)
@@ -949,10 +949,10 @@ async function main() {
   // The first frame is drawn before the window is shown, and the reveal
   // starts from the leaf the overlay is still showing.
   renderer.render(scene, camera)
-  const c = home.centre()
+  const c = home.opensFrom()
   pondEl.style.setProperty('--reveal-x', `${c.x}px`)
   pondEl.style.setProperty('--reveal-y', `${c.y}px`)
-  pondEl.style.setProperty('--reveal', `${size * 0.9}px`)
+  pondEl.style.setProperty('--reveal', `${c.moved ? 0 : size * 0.9}px`)
   await b.shown()
   requestAnimationFrame(() => {
     pondEl.classList.add('is-revealing')

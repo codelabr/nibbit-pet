@@ -76,9 +76,10 @@ const BULK: Partial<Record<BankKind, Bulk[]>> = {
 }
 /** The edge of the water on what stands in it (`lap.ts`): how wide and how deep each is there, how far its foot is painted down, and how much of that the water climbs. Units. */
 const EDGE = {
-  willow: { rx: 63, ry: 5, y: 4, deep: 1, climb: 1.7 },
-  stone: { rx: 34, ry: 8.4, y: 2, deep: 2, climb: 2.6 },
-  driftwood: { rx: 55, ry: 4, y: 0, deep: 0, climb: 0 },
+  willow: { rx: 63, ry: 5, y: 4, deep: 1, climb: 1.7, square: 2 },
+  // Broken rock: it stands in the water with corners.
+  stone: { rx: 27, ry: 8.2, y: 2, deep: 2, climb: 2.6, square: 3 },
+  driftwood: { rx: 55, ry: 4, y: 0, deep: 0, climb: 0, square: 2 },
 } as const
 const EDGED = Object.keys(EDGE) as (keyof typeof EDGE)[]
 const SLAB: Bulk = { x: 0, y: 1, rx: 17, ry: 7, top: 6, kind: 'hard', sound: 'stone', keep: 0.45 }
@@ -204,7 +205,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
   }
   function edgeOf(kind: keyof typeof EDGE): Shore {
     const l = live.get(kind)
-    const { rx, ry, y, deep, climb } = EDGE[kind]
+    const { rx, ry, y, deep, climb, square } = EDGE[kind]
     if (!l) return { x: -999, y: -999, z: -900, px: 1, rx, ry, deep, climb }
     const p = where(kind)
     const k = p.s * BANK_PX
@@ -213,7 +214,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
       const at = log.at(width, horizon)
       return { x: p.x, y: p.y + l.rock.lift - 1.5 * p.s, z: l.mesh.root.position.z - 1, px: k, rx: rx * at.long, ry: ry + 10 * Math.abs(Math.sin(at.lean)), deep, climb }
     }
-    return { x: p.x, y: p.y - y * k, z: l.mesh.root.position.z + 0.5, px: k, rx, ry, deep, climb }
+    return { x: p.x, y: p.y - y * k, z: l.mesh.root.position.z + 0.5, px: k, rx, ry, deep, climb, square }
   }
 
   function layPath() {

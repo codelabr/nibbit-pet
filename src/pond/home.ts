@@ -11,9 +11,10 @@ import { Rock, type Sea } from './rock'
 import type { Solid } from './skip'
 
 /**
- * The frog at home, in the big pond: the same leaf in the same place as on
- * the desktop, so opening the pond looks like the pond growing out from under
- * it rather than the frog being taken somewhere else. It sits, breathes,
+ * The frog at home, in the big pond: always at the bottom right, wherever its
+ * leaf was dragged to on the desktop (24/12/2026). The pond is laid out round
+ * that corner; the desktop's leaf is only where it opens from and closes to,
+ * so it still looks like that leaf growing into a pond. It sits, breathes,
  * blinks, and watches — the pointer, or whatever the pond is showing — and
  * holds the lunar new year's envelope out while there is one to give.
  *
@@ -39,8 +40,8 @@ function padSpot(): { x: number; y: number } | null {
 export interface Home {
   root: THREE.Group
   pad: LilyPad
-  /** Where the leaf's middle is on screen, CSS px from the top-left: the reveal grows from here. */
-  centre: () => { x: number; y: number }
+  /** Where the desktop's leaf is, CSS px from the top-left: the reveal grows from here. `moved` if that is not this one. */
+  opensFrom: () => { x: number; y: number; moved: boolean }
   /** The frog's head, for the speech bubble (the bubble's own `Anchor`). */
   anchor: () => { x: number; y: number; feet: number; flying: boolean }
   /** Look at a world point, or null to look ahead. */
@@ -257,15 +258,22 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   function layout(width: number, h: number) {
     height = h
     wide = width
-    const want = padSpot() ?? { x: width - PAD_INSET, y: 0 }
-    const top = Math.max(0, h - GROUND_PX - size * 1.12 - PAD_Y - 100)
-    pad.setAt(Math.min(Math.max(want.x, PAD_R + 4), Math.max(PAD_R + 4, width - PAD_R - 4)), Math.min(Math.max(want.y, 0), top))
+    pad.setAt(Math.max(PAD_R + 4, width - PAD_INSET), 0)
+  }
+
+  function opensFrom() {
+    const want = padSpot() ?? { x: pad.x, y: pad.y }
+    const top = Math.max(0, height - GROUND_PX - size * 1.12 - PAD_Y - 100)
+    // Held on the screen as the desktop holds it.
+    const x = Math.min(Math.max(want.x, PAD_R + 4), Math.max(PAD_R + 4, wide - PAD_R - 4))
+    const up = Math.min(Math.max(want.y, 0), top) - pad.y
+    return { x, y: height - GROUND_PX - pad.surfaceY() - up, moved: Math.hypot(x - pad.x, up) > size / 2 }
   }
 
   return {
     root,
     pad,
-    centre: () => ({ x: pad.x, y: height - GROUND_PX - pad.surfaceY() }),
+    opensFrom,
     anchor: () => {
       const feet = height - GROUND_PX - pad.surfaceY()
       return { x: pad.x, y: feet - size * 1.05, feet, flying: false }
