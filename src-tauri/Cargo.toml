@@ -1,6 +1,6 @@
 [package]
 name = "nibbit-pet"
-version = "0.1.0"
+version = "1.0.0"
 description = "Nibbit's frog, loose on the Windows desktop"
 edition = "2021"
 

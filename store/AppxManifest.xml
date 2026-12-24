@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  The Microsoft Store package (plan M3-14). scripts/msix.ps1 fills in the four
+  The Microsoft Store package (plan M3-14). scripts/msix.ps1 fills in the five
   $...$ fields and packs it with the same exe as the portable build; the app
   sees it is inside a package (GetCurrentPackageFullName) and then leaves
   updating to the Store and starting with Windows to the startup task below.
@@ -33,8 +33,10 @@
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
 
+  <!-- English first: the first is the default. The rest are the app's own
+       (LANGS in src/shared/i18n), and the Store lists them on the page. -->
   <Resources>
-    <Resource Language="en-us" />
+$LANGUAGES$
   </Resources>
 
   <Applications>

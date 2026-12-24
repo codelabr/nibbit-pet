@@ -101,7 +101,13 @@ Data lives in `~/Library/Application Support/net.nibbit.pet`.
 `NibbitPet-<version>-x64.msix` in each release is the same exe packaged for
 the Store (`store/AppxManifest.xml`, `scripts/msix.ps1`). Inside the package
 the app does not update itself (the Store does) and starts with Windows
-through the package's startup task instead of the Run key.
+through the package's startup task instead of the Run key. The Store refuses
+a version that begins with 0, so releases start at 1.0.0.
+
+## Privacy
+
+What the frog knows stays on your computer: see [PRIVACY.md](PRIVACY.md). The
+Store listing links to that page, so it has to stay true, and stay there.
 
 ## Requirements
 
@@ -131,7 +137,8 @@ cd src-tauri; cargo test
 
 ## Releasing
 
-1. Bump `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
+1. Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
+   `package.json`.
 2. Tag and push: `git tag v0.2.0`, `git push origin v0.2.0`.
    `.github/workflows/release.yml` builds, signs and makes a **draft** release
    with the exe, the dmg, the msix, the two update files with their `.sig`s,
