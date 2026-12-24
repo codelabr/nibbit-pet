@@ -155,7 +155,7 @@ void main() {
 const FRAGMENT = `
 uniform sampler2D uMap;
 uniform float uHalo;
-uniform float uHaloBias;
+uniform float uHaloPx;
 uniform float uThrough;
 uniform float uTime;
 varying vec2 vUv;
@@ -177,6 +177,20 @@ varying float vOver;
 #endif
 #include <fog_pars_fragment>
 ${INK_GLSL}
+// How much of the picture lies round about a point, a half on its edge and all of it further in;
+// and how sharp an edge that is: a wing you see through has one, a glow has none.
+vec2 about() {
+  vec2 u = dFdx(vUv) * uHaloPx;
+  vec2 v = dFdy(vUv) * uHaloPx;
+  vec2 p = 0.7071 * (u + v);
+  vec2 q = 0.7071 * (u - v);
+  vec4 s = vec4(texture2D(uMap, vUv + u).a, texture2D(uMap, vUv - u).a, texture2D(uMap, vUv + v).a, texture2D(uMap, vUv - v).a);
+  vec4 t = vec4(texture2D(uMap, vUv + p).a, texture2D(uMap, vUv - p).a, texture2D(uMap, vUv + q).a, texture2D(uMap, vUv - q).a);
+  vec4 hi = max(s, t);
+  vec4 lo = min(s, t);
+  float range = max(max(hi.x, hi.y), max(hi.z, hi.w)) - min(min(lo.x, lo.y), min(lo.z, lo.w));
+  return vec2(dot(s + t, vec4(0.125)), smoothstep(0.12, 0.4, range));
+}
 void main() {
 #ifdef MIRROR
   // The water shows it in slices, each slid a little to its own side, further
@@ -192,7 +206,13 @@ void main() {
   float l = t.r / max(a, 0.004);
   // With the sun low behind it, what is thin lights up from inside.
   l += uThrough * 0.3 * t.g / max(a, 0.004) * (1.0 - 0.6 * l);
-  float h = uHalo * smoothstep(0.02, 0.55, texture2D(uMap, vUv, uHaloBias).a);
+  float h = 0.0;
+  if (uHalo > 0.0) {
+    vec2 n = about();
+    h = uHalo * 0.5 * n.y * smoothstep(0.0, 0.6, n.x);
+    // The lighter it is, the more it needs: a white petal on a white page has nothing else.
+    l *= 1.0 - 1.3 * uHalo * clamp(l, 0.0, 1.0) * n.y * (1.0 - smoothstep(0.45, 1.0, n.x));
+  }
 #ifdef STEM
   // Wet and in the shade of everything above it, down where it goes in.
   l *= 0.62 + 0.38 * smoothstep(0.0, 9.0, vUp);

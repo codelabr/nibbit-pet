@@ -9,17 +9,22 @@ import type { PetColors } from '../model.ts'
  */
 export const STOPS = [0, 0.42, 0.74, 1] as const
 
-/** The halo on the desktop: how dark at its darkest. In the big pond there is none. */
+/**
+ * What parts a thing from the desktop: how dark at its darkest. In the big pond
+ * there is none. It is mostly shade *inside* the edge, as on anything round, and
+ * only a breath of it outside: a wide soft one outside is unseen on a dark
+ * desktop, and on a white one it is a smudge round everything.
+ */
 export const HALO = 0.5
-/** How far out it reaches, px on screen. */
-export const HALO_PX = 2.4
+/** How far it reaches to either side of the edge, px on screen. */
+export const HALO_PX = 1.1
 
 export interface Inks {
   /** From dark to light, as they are seen. */
   uInk: { value: THREE.Vector3[] }
   uHalo: { value: number }
-  /** How much blurrier a copy of the picture the halo is cut from. */
-  uHaloBias: { value: number }
+  /** How far it reaches, screen px of the device's own. */
+  uHaloPx: { value: number }
   /** How much of a low sun comes through what is thin, 0..1. */
   uThrough: { value: number }
   /** Seconds, for a picture lying upside down in moving water. */
@@ -30,7 +35,7 @@ export function inks(colors: PetColors, halo: number, dpr: number): Inks {
   const out: Inks = {
     uInk: { value: [0, 1, 2, 3].map(() => new THREE.Vector3()) },
     uHalo: { value: halo },
-    uHaloBias: { value: Math.log2(HALO_PX * dpr) },
+    uHaloPx: { value: HALO_PX * dpr },
     uThrough: { value: 0 },
     uTime: { value: 0 },
   }
