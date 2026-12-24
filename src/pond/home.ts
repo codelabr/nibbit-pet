@@ -4,9 +4,9 @@ import { GROUND_PX } from '../pet/geometry'
 import type { LotusMesh, LotusPaints } from '../pet/lotus'
 import { buildFrog, LID_PARKED, type FrogRig, type PetColors } from '../pet/model'
 import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_RY, PAD_Y } from '../pet/pad'
-import { PoseSpring } from '../pet/poses'
+import { plant, PoseSpring } from '../pet/poses'
 import { type CroakPlan, planCroak } from '../pet/croak'
-import { type DipPhase, dipAt } from './dip'
+import { type DipPhase, dipAt, OUT } from './dip'
 import { Rock, type Sea } from './rock'
 import type { Solid } from './skip'
 
@@ -105,6 +105,40 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
     }
   }
 
+  // What it throws up going in and coming out: a handful of drops, one of
+  // which is always the first to land.
+  const spray = { geometry: new THREE.SphereGeometry(1, 10, 8), material: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }) }
+  const drops = Array.from({ length: 12 }, () => {
+    const mesh = new THREE.Mesh(spray.geometry, spray.material)
+    mesh.visible = false
+    mesh.renderOrder = 4
+    root.add(mesh)
+    return { mesh, vx: 0, vy: 0, floor: 0 }
+  })
+  const tint = (c: PetColors) => spray.material.color.set(c.eye).lerp(new THREE.Color(c.water), 0.35)
+  tint(colors)
+  function throwUp(x: number, y: number, hard: number, lean: number) {
+    if (calm) return
+    for (const d of drops) {
+      const out = Math.random() * 2 - 1
+      d.mesh.position.set(x + out * size * 0.24, y, size * 2.5)
+      d.mesh.scale.setScalar(size * (0.012 + 0.024 * Math.random()))
+      d.vx = size * hard * (out * 1.5 + lean)
+      d.vy = size * hard * (1.6 + 2.6 * Math.random()) * (1 - 0.45 * Math.abs(out))
+      d.floor = y
+      d.mesh.visible = true
+    }
+  }
+  function fall(dt: number) {
+    for (const d of drops) {
+      if (!d.mesh.visible) continue
+      d.vy -= size * 13 * dt
+      d.mesh.position.x += d.vx * dt
+      d.mesh.position.y += d.vy * dt
+      if (d.mesh.position.y < d.floor) d.mesh.visible = false
+    }
+  }
+
   let height = 1
   let wide = 1
   /** How long it has been diving, seconds; -1: it is not. */
@@ -125,7 +159,10 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
 
   /** The side of its leaf it dives off: where the pond is. */
   const side = () => (pad.x > wide / 2 ? -1 : 1)
-  const beside = () => ({ x: pad.x + side() * (PAD_R + size * 0.42), y: pad.surfaceY() - 10 })
+  /** Where it goes in: past the edge of the leaf by most of itself. */
+  const beside = () => ({ x: pad.x + side() * (PAD_R + size * 0.7), y: pad.surfaceY() - 14 })
+  /** The middle of it, which it turns about in the air, in frogs. */
+  const MIDDLE = 0.42
 
   function endDip() {
     if (dip < 0) return
@@ -144,6 +181,8 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   function turnTo(next: DipPhase) {
     phase = next
     const at = beside()
+    const way = side()
+    if (next === 'peep' || next === 'gather' || next === 'climb') at.x = pad.x + (at.x - pad.x) * OUT
     if (next === 'leap') {
       limbs.set('leap')
       pad.setLoad(false)
@@ -152,17 +191,19 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       wet(true)
       drive.ripple(at.x, at.y, 1.5)
       drive.plop(1.3)
-      pad.splash(0.5)
-      ringIn = 0.3
+      throwUp(at.x, at.y, 1, way * 0.5)
+      ringIn = 0.22
     } else if (next === 'peep') {
-      limbs.set('surface')
-      drive.ripple(at.x, at.y, 0.8)
-      drive.plop(0.45)
+      // Its arms are under the water, along its sides.
+      limbs.set('kick')
+      drive.ripple(at.x, at.y, 0.45)
+      drive.plop(0.35)
       ringIn = 0.7
     } else if (next === 'climb') {
       limbs.set('leap')
-      drive.ripple(at.x, at.y, 0.7)
-      drive.plop(0.5)
+      drive.ripple(at.x, at.y, 1)
+      drive.plop(0.6)
+      throwUp(at.x, at.y, 0.7, -way * 0.7)
     } else if (next === 'shake') {
       wet(false)
       limbs.set('sit')
@@ -179,32 +220,35 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       if (d.phase === 'done') return endDip()
       turnTo(d.phase)
     }
-    // Its feet come down before it does.
-    if (d.phase === 'climb' && d.u > 0.62) limbs.set('touchdown')
+    // Its legs come in under it before it is down.
+    if (d.phase === 'climb' && d.u > 0.5) limbs.set('touchdown')
     const at = beside()
     const way = side()
-    const base = pad.surfaceY() + (at.y - pad.surfaceY()) * d.over
+    const base = pad.surfaceY() + (at.y - pad.surfaceY()) * Math.min(1, d.over)
+    const x = pad.x + (at.x - pad.x) * d.over
     // Afloat, it goes with the water.
     const bob = d.phase === 'peep' ? Math.sin(s * 3.1) * 1.6 : 0
-    rig.root.position.set(pad.x + (at.x - pad.x) * d.over, base + d.up * size + bob, 0)
+    // Pitched about its middle, not about its feet.
+    const lean = -way * d.tip
+    rig.root.position.set(x + Math.sin(lean) * MIDDLE * size, base + (d.up + (1 - Math.cos(lean)) * MIDDLE) * size + bob, 0)
     // The water off its head.
-    const shake = d.phase === 'shake' ? Math.sin(d.u * 34) * 0.32 * (1 - d.u) ** 1.5 : 0
-    rig.turn.rotation.set(0, way * d.face * 0.95 + shake, -way * d.tip + (d.over ? 0 : pad.roll() * 1.3))
+    const shake = d.phase === 'shake' ? Math.sin((d.u - 0.45) * 44) * 0.3 * Math.max(0, Math.min(1, (d.u - 0.45) * 12)) * (1 - d.u) ** 0.8 : 0
+    rig.turn.rotation.set(0, way * d.face * 0.95 + shake, lean + (d.over ? 0 : pad.roll() * 1.3))
     rig.shadow.visible = d.over === 0
-    under.position.set(at.x, at.y - size * 1.5, size * 2)
+    under.position.set(x, at.y - size * 1.5, size * 2)
     under.scale.set(size * 3, size * 3, 1)
     const swell = croak && dip < croak.duration + 0.05 ? Math.sin((Math.PI * dip) / (croak.duration + 0.05)) * croak.swell : 0
     rig.throat.scale.setScalar(1 + 0.6 * swell)
     // A gasp when it is touched; and up again, it laughs.
     const gasp = d.phase === 'start' && !croak ? 0.7 * Math.sin(Math.PI * Math.min(1, d.u * 1.2)) : 0
-    const laugh = d.phase === 'peep' ? 0.75 * Math.min(1, 6 * d.u, 5 * (1 - d.u)) : 0
+    const laugh = d.phase === 'peep' ? 0.75 * Math.max(0, Math.min(1, 9 * (d.u - 0.5), 9 * (0.96 - d.u))) : 0
     rig.setGape(Math.max(gasp, laugh))
     if (d.phase === 'under' || d.phase === 'peep') {
       ringIn -= dt
       if (ringIn <= 0) {
         // Where it is, down there, and round it once it is up.
-        ringIn = d.phase === 'under' ? 0.34 : 0.75
-        drive.ripple(at.x + (d.phase === 'under' ? (Math.random() - 0.5) * size * 0.5 : 0), at.y, 0.35)
+        ringIn = d.phase === 'under' ? 0.3 : 0.75
+        drive.ripple(x, at.y, d.phase === 'under' ? 0.45 : 0.35)
       }
     }
     return d
@@ -291,7 +335,7 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       }
       pad.step(dt, now)
       limbs.step(dt)
-      rig.applyPose(limbs.now)
+      fall(dt)
       const s = now / 1000
       let up = 0
       if (air >= 0) {
@@ -314,9 +358,11 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
         if (u >= 1) endDip()
       } else if (dip >= 0) {
         const d = dive(dt, s)
-        if (d?.phase === 'start') crouch = Math.sin(Math.PI * Math.min(1, d.u * 1.1)) * 0.16
-        if (d?.phase === 'shake') crouch = 0.14 * Math.exp(-6 * d.u) * Math.cos(d.u * 16)
+        crouch = d?.squash ?? 0
+        // The feet that touch the leaf stay on it, and the rest comes down onto them.
+        if (d && (d.phase === 'shake' || (d.phase === 'climb' && d.over < 0.7))) plant(limbs.now, () => -d.up / (1 - crouch))
       }
+      rig.applyPose(limbs.now)
       if (dip < 0 || calm) {
         rig.root.position.set(pad.x, pad.surfaceY() + up, 0)
         rig.turn.rotation.z = pad.roll() * 1.3
@@ -340,13 +386,15 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       // The head turns to what it is watching, about as far as a neck lets it.
       let wantYaw = 0
       let wantPitch = 0
-      if (lookAt) {
+      // In a leap it looks where it is going, not over its shoulder.
+      const busy = dip >= 0 && !calm && phase !== 'peep' && phase !== 'done'
+      if (lookAt && !busy) {
         const dx = lookAt.x - pad.x
         const dy = lookAt.y - (pad.surfaceY() + size * 0.7)
         wantYaw = Math.max(-0.75, Math.min(0.75, dx / 500))
         wantPitch = Math.max(-0.3, Math.min(0.3, -dy / 900))
       }
-      const k = Math.min(1, dt * 6)
+      const k = Math.min(1, dt * (busy ? 14 : 6))
       yaw += (wantYaw - yaw) * k
       pitch += (wantPitch - pitch) * k
       rig.head.rotation.y = yaw
@@ -357,11 +405,14 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
     setColors(c) {
       rig.setColors(c)
       pad.setColors({ water: c.water })
+      tint(c)
     },
     dispose() {
       rig.dispose()
       pad.dispose()
       envelope.dispose()
+      spray.geometry.dispose()
+      spray.material.dispose()
       under.geometry.dispose()
       under.material.dispose()
     },
