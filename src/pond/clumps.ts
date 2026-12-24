@@ -75,6 +75,8 @@ export interface ClumpHit {
 export interface Clumps {
   root: THREE.Group
   bands: () => Band[]
+  /** Where each of them stands and how wide it is, px, for whoever wants to go round. */
+  spots: () => { x: number; y: number; r: number }[]
   /** The pond's clumps, laid out with `now` as this year. */
   set: (clumps: Clump[], now: number, opts?: { grow?: boolean; move?: boolean }) => void
   /** `leaf` is the home leaf's middle, from the left and from the horizon down: nothing grows over it. */
@@ -282,6 +284,13 @@ export function createClumps(paints: LotusPaints, calm: boolean): Clumps {
   return {
     root,
     bands: () => bands,
+    spots: () =>
+      all.flatMap((c) => {
+        const band = bands.find((b) => b.year === clumpYear(c))
+        if (!band) return []
+        const { x, y, s } = place(c, band)
+        return [{ x, y, r: 100 * s }]
+      }),
     set(clumps, year, opts = {}) {
       all = clumps
       now = year

@@ -10,6 +10,7 @@
  */
 
 import { BEYOND, sizeAt } from './depth.ts'
+import { SLANT } from './hand.ts'
 
 /** Pixels to a metre at the front of the pond. */
 export const METRE = 36
@@ -25,6 +26,14 @@ export function ashore(back: number, water: number): { up: number; metre: number
 
 /** Pixels to a metre out on the water, `d` down it. */
 export const metreAt = (d: number) => METRE * sizeAt(d)
+
+/**
+ * The water as a place, in metres: how far out from whoever is looking a thing
+ * lies that is drawn `d` down it, and back. A metre away from you there is as
+ * much of one across as the water is slanted there, as for everything on it.
+ */
+export const outAt = (d: number, water: number) => (((1 + BEYOND) * water) / (METRE * SLANT)) / sizeAt(d)
+export const downAt = (out: number, water: number) => (((1 + BEYOND) ** 2 * water) / (METRE * SLANT)) / out - BEYOND
 
 /** Where the cattle keep to, as shares of the width, and how deep the meadow is, metres. */
 export const PASTURE = { from: 0.29, to: 0.66, deep: 14 }

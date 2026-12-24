@@ -25,6 +25,20 @@ export const BEYOND = 0.25
 /** How big a thing `d` down the water is drawn: 1 at the front, a fifth at the far bank. */
 export const sizeAt = (d: number) => (Math.min(1.05, Math.max(0, d)) + BEYOND) / (1 + BEYOND)
 
+/**
+ * How big what lives in the pond is drawn there: the lotus, and whoever comes
+ * to it. Under your nose they are drawn as in a picture book, twice as big as
+ * they are, for a flower is there to be looked at and a fish to be touched.
+ * Far out they lie beside things whose size everybody knows, a boat with
+ * somebody in it and a bridge, and there a lotus is as tall as a lotus: up to
+ * the chest of whoever sits in that boat, and not a tree over them.
+ */
+export const livesAt = (d: number) => {
+  const u = Math.min(1, Math.max(0, (d - 0.15) / 0.75))
+  return sizeAt(d) * (TRUE + (1 - TRUE) * u * u * (3 - 2 * u))
+}
+const TRUE = 0.5
+
 /** How much of a step towards you shows as one down the screen there, against a step across. */
 export const slantAt = (d: number) => SLANT * sizeAt(d)
 

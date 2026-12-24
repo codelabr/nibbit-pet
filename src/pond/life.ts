@@ -6,7 +6,7 @@ import { toSegment } from '../pet/touch'
 import { type Bank, BANK_PX } from './bank'
 import { BANK_AT, perchOn } from './bankArt'
 import type { Guest } from './data'
-import { sizeAt } from './depth'
+import { livesAt, sizeAt } from './depth'
 import { Patience, type Stroke, whoComes } from './hand'
 import { dice } from './weather'
 
@@ -262,7 +262,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
     l.x = l.home.x
     l.y = l.home.y
     l.d = l.home.d ?? downAt(l.y)
-    l.depthScale = sizeAt(l.d)
+    l.depthScale = livesAt(l.d)
     newGoal(l)
     return l
   }
@@ -516,7 +516,7 @@ export function createLife(paints: LotusPaints, bank: Bank, calm: boolean): Life
         const bob = way === 'air' && !calm && !sitting ? Math.sin(l.t * (l.guest.kind === 'butterfly' ? 5 : 2)) * 3 * l.depthScale : 0
         const a = l.arrive < 1 ? l.arrive * l.arrive * (3 - 2 * l.arrive) : 1
         if (way === 'water' || way === 'ground') l.d = downAt(l.y)
-        const s = sizeAt(l.d)
+        const s = livesAt(l.d)
         // The turtle's log can be nudged from under it: it goes along.
         const ride = l.guest.kind === 'turtle' ? bank.offset('driftwood') : { x: 0, y: 0 }
         l.root.visible = a > 0

@@ -10,7 +10,7 @@
  * years and thirty can be checked without drawing either.
  */
 
-import { sizeAt } from './depth.ts'
+import { livesAt } from './depth.ts'
 
 export interface Band {
   year: number
@@ -45,9 +45,9 @@ export function tiers(years: Iterable<number>, now: number, water: number): Band
   const past = [...new Set(years)].filter((y) => y < now).sort((a, b) => b - a)
   const near = water * NEAR_SHARE
   const mid = water * MID_SHARE
-  const bands: Band[] = [{ year: now, top: water - near, bottom: water, scale: sizeAt(1), alpha: 1, tier: 'near' }]
+  const bands: Band[] = [{ year: now, top: water - near, bottom: water, scale: livesAt(1), alpha: 1, tier: 'near' }]
   if (!past.length) return bands
-  bands.push({ year: past[0], top: water - near - mid, bottom: water - near, scale: sizeAt(1 - NEAR_SHARE), alpha: 1, tier: 'mid' })
+  bands.push({ year: past[0], top: water - near - mid, bottom: water - near, scale: livesAt(1 - NEAR_SHARE), alpha: 1, tier: 'mid' })
   const far = past.slice(1)
   if (!far.length) return bands
   // Newest first, each taking half of what is left in front of the older ones,
@@ -62,7 +62,7 @@ export function tiers(years: Iterable<number>, now: number, water: number): Band
       year,
       top,
       bottom,
-      scale: sizeAt(bottom / water),
+      scale: livesAt(bottom / water),
       alpha: FAR_ALPHA[0] + (FAR_ALPHA[1] - FAR_ALPHA[0]) * t,
       tier: 'far',
     })
@@ -113,7 +113,7 @@ export function placeIn(b: Band, x: number, y: number, width: number, water: num
   return {
     x: margin + (width - 2 * margin) * x,
     y: depth,
-    scale: sizeAt(depth / water),
+    scale: livesAt(depth / water),
   }
 }
 

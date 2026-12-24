@@ -23,7 +23,13 @@ const wait = (w: Water, seconds: number) => {
   for (let i = 0; i < seconds * 60; i += 1) w.step(1 / 60)
 }
 const most = (w: Water) => w.h.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
-const at = (w: Water, x: number, y: number) => w.h[Math.round(y / w.row) * w.cols + Math.round(x / w.cell)]
+/** The height at (x, y), between the rows it lies between: they are not where a test's round numbers are. */
+const at = (w: Water, x: number, y: number) => {
+  const row = w.rowAt(y)
+  const r = Math.floor(row)
+  const h = (q: number) => w.h[q * w.cols + Math.round(x / w.cell)] ?? 0
+  return h(r) + (h(r + 1) - h(r)) * (row - r)
+}
 /** The steepest step from a cell to the one beside it, and to the one behind: a row is hardly more than a pixel. */
 function steepest(w: Water): [number, number] {
   const m: [number, number] = [0, 0]
@@ -132,7 +138,7 @@ function crest(w: Water, y = 160): { tall: number; out: number } {
 function back(w: Water, y: number): number {
   let tall = 0
   let out = 0
-  for (let d = 0; d < 90; d += w.row) if (at(w, 352, y + d) > tall) [tall, out] = [at(w, 352, y + d), d]
+  for (let d = 0; d < 90; d += 0.5) if (at(w, 352, y + d) > tall) [tall, out] = [at(w, 352, y + d), d]
   return out
 }
 

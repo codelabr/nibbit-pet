@@ -110,8 +110,13 @@ async function main() {
 
   const paints = lotusPaints(colors, { size: 2048, most: 3 })
   const backdrop = createBackdrop(snap.pond.seed, calm)
-  const shore = createShore(snap.pond.seed, calm, (x, y, s) => backdrop.ripple(x, y, s))
   const clumps = createClumps(paints, calm)
+  const shore = createShore(snap.pond.seed, calm, {
+    ripple: (x, y, s) => backdrop.ripple(x, y, s),
+    stir: (x, y, wide, hard) => backdrop.stir(x, y, wide, hard),
+    // A boat's length to either side; and what stands before it is tall enough to hide it from further off.
+    taken: (x, y) => clumps.spots().some((c) => Math.abs(c.x - x) < c.r + 26 && c.y - y < 12 && c.y - y > -26),
+  })
   const bank = createBank(paints, calm)
   const life = createLife(paints, bank, calm)
   const size = PET_SIZES[prefs.size] ?? PET_SIZES.normal
@@ -258,6 +263,10 @@ async function main() {
     pondEl.style.setProperty('--count-top', mix(ink, colors.near, day ? 0.3 : 0))
     pondEl.style.setProperty('--count-foot', mix(ink, colors.near, day ? 0 : 0.3))
     pondEl.style.setProperty('--count-edge', mix(edge, colors.near, 0.25))
+    // And the way back, read against the sky as it is now, half dark at dusk too.
+    const bright = luminance(colors.sky) > 0.18
+    pondEl.style.setProperty('--hint-ink', mix(bright ? colors.line : colors.eye, colors.sky, bright ? 0.12 : 0.25))
+    pondEl.style.setProperty('--hint-sky', colors.sky)
     backdrop.setColors(colors, night)
     shore.setColors(colors, night)
     haze.color.set(colors.far)
@@ -298,7 +307,16 @@ async function main() {
   let hintTimer = 0
   function flashHint(text: string | null, ms = 4500) {
     if (!text) return
-    hint.textContent = text
+    // The key is a pebble with its name cut into it; the words stand by it.
+    hint.dir = rtl ? 'rtl' : 'ltr'
+    hint.replaceChildren(
+      ...text.split(/(Esc|Échap)/).map((part, i) => {
+        const el = document.createElement(i % 2 ? 'kbd' : 'span')
+        // What joined the words to the key in a sentence has nothing to join here.
+        el.textContent = part.replace(/^[\s,—–-]+/, '').trim()
+        return el
+      }).filter((el) => el.textContent),
+    )
     hint.classList.add('is-shown')
     window.clearTimeout(hintTimer)
     hintTimer = window.setTimeout(() => hint.classList.remove('is-shown'), ms)
@@ -786,6 +804,13 @@ async function main() {
     poke: (id: number) => life.poke(id),
     game: () => game.debug(),
     shore: () => shore.debug(),
+    setOff: () => shore.setOff(),
+    callEgrets: () => shore.callEgrets(),
+    // The far bank some time later, with the sun where it would be by then.
+    later: (s: number, sun: number, hour: number) => {
+      shore.setTime(sun, hour, 0)
+      for (let i = 0; i < s * 30; i += 1) shore.step(1 / 30, 0, 0)
+    },
   }
   let frameError = false
   function frame(now: number) {

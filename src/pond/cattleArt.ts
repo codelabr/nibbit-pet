@@ -75,6 +75,15 @@ export function foot(b: Beast, leg: number): P {
   return [reach * (e - 0.5), 0.13 * Math.sin(Math.PI * v) * lift]
 }
 
+/** Down it goes until its belly is on the grass: how far, metres before its size. */
+const sunk = (b: Beast) => b.down * b.down * (3 - 2 * b.down) * (BUILD[b.kind].hip.high - 0.28)
+
+/** Its back, `along` it from -1 at the rump to 1 at the shoulders: where that is from its feet, metres. */
+export const perchOf = (b: Beast, along: number) => ({
+  x: along * 0.7 * Math.cos(b.way) * b.size,
+  up: (1.25 - sunk(b)) * b.size,
+})
+
 /** Draws one, its feet at the origin of `to`, which is given metres. */
 export function drawBeast(out: Tris, b: Beast, to: Put, metre: number) {
   const k = BUILD[b.kind]
@@ -83,8 +92,8 @@ export function drawBeast(out: Tris, b: Beast, to: Put, metre: number) {
   const c = Math.cos(b.way)
   const across = (c < 0 ? -1 : 1) * Math.max(0.36, Math.abs(c)) * b.size
   const e = b.down * b.down * (3 - 2 * b.down)
-  // Down it goes until its belly is on the grass; what would be under the grass is flat on it.
-  const drop = e * (k.hip.high - 0.28)
+  // What would be under the grass is flat on it.
+  const drop = sunk(b)
   const put: Put = (x, y) => to(x * across, Math.max(0, y) * b.size)
   const body: Put = (x, y) => put(x, y - drop)
   const wide = metre * b.size

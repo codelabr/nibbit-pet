@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { sizeAt } from './depth.ts'
+import { livesAt, sizeAt } from './depth.ts'
+import { metreAt } from './far.ts'
+import { growClump } from './clumpArt.ts'
+import { boxOf } from '../pet/lotus.ts'
 import { clearOfLeaf, bandAt, MIN_BAND, placeIn, tiers } from './tiers.ts'
 
 // 1366x768 with the horizon at 30%: the water is the rest.
@@ -38,7 +41,7 @@ test('adding a year leaves this year and last year where they were', () => {
   assert.equal(ten[0].tier, 'near')
   assert.equal(ten[1].tier, 'mid')
   assert.equal(ten[0].scale, 1)
-  assert.ok(ten.at(-1)!.scale >= sizeAt(0) && ten.at(-1)!.scale < 0.25)
+  assert.ok(ten.at(-1)!.scale >= livesAt(0) && ten.at(-1)!.scale < 0.25)
 })
 
 test('a year with no clump takes no band; this year always has the near water', () => {
@@ -74,7 +77,7 @@ test('clumps on either side of the line between two years are much the same size
   const [near, mid, far] = tiers(years(3), 2030, WATER)
   const front = (b: typeof near) => placeIn(b, 0.5, 1, 1366, WATER)
   const back = (b: typeof near) => placeIn(b, 0.5, 0, 1366, WATER)
-  assert.ok(back(near).scale - front(mid).scale < 0.12 && back(near).scale > front(mid).scale)
+  assert.ok(back(near).scale - front(mid).scale < 0.13 && back(near).scale > front(mid).scale)
   assert.ok(back(mid).scale - front(far).scale < 0.12 && back(mid).scale > front(far).scale)
 })
 
@@ -88,3 +91,23 @@ test('a clump the frog sowed keeps off the home leaf, wherever the leaf was left
   assert.equal(clearOfLeaf({ x: 700, y: 430 }, leaf, 1536), 700)
   assert.equal(clearOfLeaf({ x: 1060, y: 200 }, leaf, 1536), 1060)
 })
+
+test('a lotus by the boat is as tall as a lotus, against a boat and a bridge measured in metres', () => {
+  for (const d of [0.05, 0.12, 0.2]) {
+    const tall = Array.from({ length: 30 }, (_, i) => {
+      const parts = growClump(1000 + 37 * i, { seeds: 30 })
+      return (Math.max(...parts.map((p) => -boxOf(p.drawing).y0 * p.scale)) * CLUMP_PX * livesAt(d)) / metreAt(d)
+    })
+    const mean = tall.reduce((a, b) => a + b) / tall.length
+    assert.ok(mean > 0.9 && mean < 1.7, `${mean.toFixed(2)} m at ${d}`)
+    assert.ok(Math.max(...tall) < 2.2, `${Math.max(...tall).toFixed(2)} m`)
+  }
+  // And it never grows on its way out, nor all at once.
+  for (let d = 0.02; d <= 1; d += 0.02) {
+    const step = livesAt(d) / livesAt(d - 0.02)
+    assert.ok(step > 1 && step < 1.12, `${step} at ${d}`)
+    assert.ok(livesAt(d) <= sizeAt(d) + 1e-9)
+  }
+})
+/** `clumps.ts`, which wants a screen to be loaded. */
+const CLUMP_PX = 1.45

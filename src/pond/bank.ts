@@ -28,8 +28,8 @@ const STILL = new Set<BankKind>(['willow', 'stone', 'bridge', 'pebbles', 'duckwe
 export const BANK_PX = 1.25
 /** A stage more swells out of the one before it: how much of `grow` that one already was. */
 const SWELL = 0.5
-/** A tree is bigger than a reed bed. */
-const BIG: Partial<Record<BankKind, number>> = { willow: 1.5 }
+/** Drawn to about one size, and made as big as they are, against a boat of four and a half metres: a willow of seven, bamboo of six, a bridge to walk over, a fern to the waist. */
+const BIG: Partial<Record<BankKind, number>> = { willow: 1.5, bamboo: 1.55, bridge: 1.25, waterLily: 0.8, fern: 0.6 }
 
 /** The duckweed's plane is tipped less than the water's: at its true slant a lane drawn across it is four pixels wide, and nobody would see it part. */
 const WEED_SLANT = 0.6

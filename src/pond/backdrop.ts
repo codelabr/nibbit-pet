@@ -21,6 +21,11 @@ import { dice } from './weather.ts'
  * (`depth.ts`): the same swell lies in broad soft bands at your feet and in
  * hairlines under the far bank, and the light on it goes from a few long
  * strokes to a shimmer.
+ *
+ * That light is not laid on the water either. It is the backs of the small
+ * waves that happen to be tilted to the sky, so it goes where they go: a
+ * stroke bends, slides along, joins the next one and is gone, and a hand's
+ * wake running through it pushes it out of line.
  */
 
 const WATER_VERT = /* glsl */ `
@@ -32,22 +37,25 @@ void main() {
 }
 `
 
-/** The rows of light on the water, px apart: at the far bank and at the front. */
-const ROWS = [2.6, 30] as const
+/** The small waves that carry the light, px from one to the next: at the far bank and at the front. */
+const PITCH = [3, 21] as const
+/** How fast they go: px a second for a wave one px long, and as the root of its length for the rest. */
+const PACE = 3.2
 
 const WATER_FRAG = /* glsl */ `
 #define BEYOND ${BEYOND.toFixed(4)}
 #define SLANT ${slantAt(1).toFixed(4)}
-#define ROW0 ${ROWS[0].toFixed(2)}
-#define ROW1 ${ROWS[1].toFixed(2)}
+#define PITCH0 ${PITCH[0].toFixed(2)}
+#define PITCH1 ${PITCH[1].toFixed(2)}
 uniform vec3 uFar;
 uniform vec3 uNear;
 uniform vec3 uLight;
 uniform float uHorizon;
 uniform float uTime;
-/** The sheet of heights, 128 of 255 being flat; one over its cells across and up, and cells to a px. */
+/** The sheet of heights, 128 of 255 being flat; one over its cells across and up, and columns to a px; and its rows, which close up. */
 uniform sampler2D uSheet;
-uniform vec4 uSheetSize;
+uniform vec3 uSheetSize;
+uniform vec2 uSheetBend;
 uniform float uMoving;
 uniform float uGleam;
 /** How much lighter the swell's backs are than the water: the same step is hard to see on a dark pond. */
@@ -59,7 +67,7 @@ uniform vec3 uGlint;
 varying vec2 vWorld;
 /** Between the cells by a cubic: straight lines from cell to cell show as facets on a wave this wide. */
 float level(vec2 world) {
-  vec2 at = world * uSheetSize.zw;
+  vec2 at = vec2(world.x * uSheetSize.z, -log(1.0 - min(world.y * uSheetBend.y, 0.95)) / uSheetBend.x);
   vec2 i = floor(at);
   vec2 f = at - i;
   vec2 f2 = f * f;
@@ -75,62 +83,66 @@ float level(vec2 world) {
   float b = texture2D(uSheet, vec2(lo.x, hi.y)).r * g0.x + texture2D(uSheet, hi).r * g1.x;
   return (a * g0.y + b * g1.y - 128.0 / 255.0) * 2.0;
 }
-float hash(float n) {
-  return fract(sin(n * 12.9898) * 43758.5453);
-}
 /** One train of the swell on the water, its waves "len" apart: flattened out where they would be closer than the screen can show. */
 float train(vec2 at, vec2 way, float len, float pace, float lie) {
   float seen = smoothstep(2.5, 9.0, len * lie * max(abs(way.y), 0.35));
   return seen * sin((dot(at, way) - uTime * pace) * 6.28318 / len);
 }
+/** The small waves about "len" long, four trains of them that cross at a slant: -2 or so in the hollows, 2 or so on the crests. */
+float chop(vec2 at, float len) {
+  // Each its own length and its own speed, as waves have: the long ones overtake the short.
+  vec4 k = 6.28318 / (len * vec4(1.0, 0.77, 0.61, 1.31));
+  vec4 along = vec4(dot(at, vec2(0.17, 0.985)), dot(at, vec2(-0.24, 0.971)), dot(at, vec2(0.34, 0.94)), dot(at, vec2(-0.07, 0.998)));
+  return dot(sin(along * k - uTime * ${PACE.toFixed(2)} * 2.5066 * sqrt(k)), vec4(0.8, 0.72, 0.5, 0.62));
+}
 void main() {
   float down = max(uHorizon - vWorld.y, 0.0);
-  float depth = clamp(down / uHorizon, 0.0, 1.0);
+  // The water goes on a little below the edge of the pond: held at 1 there, everything on it would run straight down.
+  float depth = min(down / uHorizon, 1.2);
   // How big things are here, how flat the water lies, and where on the pond this is.
   float size = (depth + BEYOND) / (1.0 + BEYOND);
   vec2 at = vec2((vWorld.x - uMiddle) / size, uHorizon * (1.0 + BEYOND) / (SLANT * size));
   vec3 c = mix(uFar, uNear, smoothstep(0.0, 1.0, depth));
   float lie = SLANT * size * size;
-  float swell = train(at, vec2(0.2, 0.98), 150.0, 17.0, lie) + 0.7 * train(at, vec2(-0.34, 0.94), 83.0, 13.0, lie)
-    + 0.5 * train(at, vec2(0.52, 0.85), 47.0, 10.0, lie);
+  // What has been thrown or dragged through it. Far off it is seen edge on,
+  // through the haze: there is less of it.
+  float plain = mix(0.3, 1.0, smoothstep(0.2, 0.8, size));
+  float up = uMoving > 0.5 ? level(vWorld) : 0.0;
+  float swell = train(at, vec2(0.2, 0.98), 150.0, 25.0, lie) + 0.7 * train(at, vec2(-0.34, 0.94), 83.0, 18.0, lie)
+    + 0.5 * train(at, vec2(0.52, 0.85), 47.0, 13.0, lie);
   c *= 1.0 + uSwell * swell;
-  // Light lying along the water, in rows that close up towards the far bank:
-  // long strokes, thick in the middle, near you; a shimmer of short ones far
-  // off. Each row has its own, so the water is not ruled like a page.
-  float step1 = (ROW1 - ROW0) / uHorizon;
-  float rows = log(1.0 + step1 * down / ROW0) / step1;
-  float row = floor(rows);
-  float k = hash(row + 3.0);
-  float pitch = ROW0 + step1 * down;
-  float span = 300.0;
-  float along = at.x / span + k * 40.0 + uTime * (0.012 + 0.02 * k);
-  float cell = floor(along);
-  float luck = hash(cell * 7.0 + row * 31.0);
-  float half1 = 0.1 + 0.16 * hash(cell * 3.0 + row * 17.0);
-  float mid = half1 + (1.0 - 2.0 * half1) * hash(cell * 13.0 + row * 5.0);
-  float lens = 1.0 - pow(abs(fract(along) - mid) / half1, 2.0);
+  // The light on the small waves. They are as far apart as the eye can still
+  // tell them: a stride at the front, and further out only the longer ones,
+  // so one length gives way to the next.
+  float pitch = mix(PITCH0, PITCH1, (size - 0.2) / 0.8);
+  float octave = max(log2(pitch / lie / 60.0), 0.0);
+  float one = floor(octave);
+  float two = smoothstep(0.15, 0.85, octave - one);
+  // None of them is straight, and what runs through the water takes them along.
+  vec2 on = at + vec2(0.0, 13.0 * sin(at.x / 71.0 + 0.0021 * at.y + uTime * 0.31) + 7.0 * sin(at.x / 29.0 - uTime * 0.47) + 60.0 * up);
+  float len = 60.0 * exp2(one);
+  float waves = (chop(on, len) * (1.0 - two) + chop(on, 2.0 * len) * two) / sqrt(1.0 - 2.0 * two * (1.0 - two));
+  // A breath of wind roughens the water here and leaves it smooth there, and it moves on.
+  vec2 gust = at / vec2(520.0, 900.0) + uTime * vec2(0.017, 0.011);
+  float rough = sin(gust.x + 1.7 * sin(gust.y)) * sin(gust.y * 1.3 - 0.6 * gust.x + 2.0) + 0.5 * sin(gust.x * 2.7 + gust.y * 1.9);
   // Where the sun or the moon stands, more of it catches the light, in a path
   // that widens as it comes towards you.
   float aside = (vWorld.x - uGlint.x) / (12.0 + 90.0 * size);
   float path = uGlint.z * exp(-aside * aside) * exp(-pow((down - uGlint.y) / (0.45 * uHorizon), 2.0));
-  float glow = 0.0;
-  if (lens > 0.0 && luck < 0.32 + 0.66 * path) {
-    float off = (fract(rows) - 0.3 - 0.4 * hash(luck * 91.0)) * pitch;
-    float thick = (0.35 + 1.1 * size) * sqrt(lens);
-    glow = clamp(thick + 0.5 - abs(off), 0.0, 1.0) * min(1.0, thick) * mix(0.2, 0.32, size) * (1.0 + 2.2 * path);
-    // Close by, the stroke has a dark side as well.
-    c *= 1.0 - 0.07 * smoothstep(0.45, 0.9, size) * clamp(thick + 0.5 - abs(off + 1.6 * thick + 0.6), 0.0, 1.0);
-  }
+  float from = 1.62 - 0.32 * rough - 0.85 * path - 0.1 * swell;
+  float edge = max(fwidth(waves), 0.02);
+  float lit = waves - from;
+  // Bright along the crest and thinning out to either end of it.
+  float glow = clamp(lit / edge + 0.5, 0.0, 1.0) * (0.35 + 0.65 * smoothstep(0.0, 0.55, lit)) * mix(0.22, 0.36, size) * (1.0 + 1.7 * path);
+  // Close by, a wave has a dark side as well.
+  c *= 1.0 - 0.05 * smoothstep(0.4, 0.9, size) * smoothstep(from - 0.5, from + 0.5, -waves);
   float shade = 0.0;
   if (uMoving > 0.5) {
     // A wave's crest catches the sky and the trough behind it does not.
     // Both come in from nothing without a corner: lit in proportion, the line
     // where a crest turns into a trough is an edge, and at night a hard one.
-    float up = level(vWorld);
     float crest = max(up, 0.0);
     float trough = max(-up, 0.0);
-    // Far off it is seen edge on, through the haze: there is less of either.
-    float plain = mix(0.45, 1.0, smoothstep(0.2, 0.75, size));
     glow += plain * uGleam * (1.0 - exp(-crest * crest * 5.0 / (crest + 0.16)));
     shade = plain * 0.17 * (1.0 - exp(-trough * trough * 5.0 / (trough + 0.16)));
   }
@@ -224,6 +236,8 @@ export interface Backdrop {
   ripple: (x: number, y: number, strength?: number) => void
   /** A hand went through the water from a to b in `seconds`. */
   push: (a: { x: number; y: number }, b: { x: number; y: number }, seconds: number) => void
+  /** Something `width` px wide, were it at the front, leans on the water there (`water.ts`). */
+  stir: (x: number, y: number, width: number, hard: number) => void
   setRain: (on: boolean) => void
   /** 0..1, how rainy it is now: it comes over and it clears. */
   readonly wet: number
@@ -271,6 +285,8 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
 
   // ── The sun, and the moon: its whole disc in the sky's own colour, so that no
   // star shows through the dark of it, and the lit part on top ──
+  /** How high the far bank's trees and hills stand in front of them, px. */
+  const WOODS = 34
   const MOON_R = 15
   const SUN_R = 19
   const shining = () => {
@@ -322,7 +338,8 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
     uHorizon: { value: 1 },
     uTime: { value: 0 },
     uSheet: { value: sheetMap },
-    uSheetSize: { value: new THREE.Vector4(1, 1, 1, 1) },
+    uSheetSize: { value: new THREE.Vector3(1, 1, 1) },
+    uSheetBend: { value: new THREE.Vector2(1, 1) },
     uMoving: { value: 0 },
     uGleam: { value: 0.66 },
     uSwell: { value: 0.026 },
@@ -372,8 +389,8 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
     sheetMap.magFilter = THREE.LinearFilter
     sheetMap.needsUpdate = true
     waterUniforms.uSheet.value = sheetMap
-    const [w, h] = sheet.span
-    waterUniforms.uSheetSize.value.set(1 / sheet.cols, 1 / sheet.rows, (sheet.cols - 1) / w, (sheet.rows - 1) / h)
+    waterUniforms.uSheetSize.value.set(1 / sheet.cols, 1 / sheet.rows, 1 / sheet.cell)
+    waterUniforms.uSheetBend.value.set(...sheet.bend)
   }
 
   function ripple(x: number, y: number, strength = 1) {
@@ -414,7 +431,10 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
     const day = Math.min(1, Math.max(0, (sky.sun.alt + 1) / 4))
     const glow = Math.min(1, Math.max(0, (sky.moon.alt + 1) / 4)) * sky.moon.lit * night
     const by = day > 0 ? s : m
-    waterUniforms.uGlint.value.set(by.x, Math.min(by.y, horizon * 0.8), (day > 0 ? 0.75 * day : 0.9 * glow) * clear)
+    // Behind the hills and the trees over there it lights the sky, and not yet the water.
+    const r = day > 0 ? SUN_R : MOON_R
+    const over = Math.min(1, Math.max(0, (by.y + r - WOODS) / (2 * r)))
+    waterUniforms.uGlint.value.set(by.x, Math.min(by.y, horizon * 0.8), (day > 0 ? 0.75 * day : 0.9 * glow) * clear * over)
   }
 
   return {
@@ -470,6 +490,9 @@ export function createBackdrop(seed: number, calm: boolean): Backdrop {
     ripple,
     push(a, b, seconds) {
       sheet.push(a.x, a.y, b.x, b.y, seconds)
+    },
+    stir(x, y, wide, hard) {
+      sheet.stir(x, y, wide, hard)
     },
     setRain(on) {
       raining = on
