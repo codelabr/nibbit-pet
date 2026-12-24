@@ -66,6 +66,7 @@ export const nl: Strings = {
   },
   app: {
     section: 'App',
+    licences: 'Opensourcelicenties',
   },
   footer: 'Sleep de kikker om hem te gooien. Klik erop om hem te porren. Al het andere zit in het kikkerpictogram in het systeemvak.',
   quit: 'Nibbit Pet afsluiten',

@@ -66,6 +66,7 @@ export const fr: Strings = {
   },
   app: {
     section: 'Application',
+    licences: 'Licences open source',
   },
   footer: 'Faites glisser la grenouille pour la lancer. Cliquez pour la taquiner. Tout le reste est dans l’icône de la grenouille, dans la zone de notification.',
   quit: 'Quitter Nibbit Pet',

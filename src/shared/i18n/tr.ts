@@ -66,6 +66,7 @@ export const tr: Strings = {
   },
   app: {
     section: 'Uygulama',
+    licences: 'Açık kaynak lisansları',
   },
   footer: 'Fırlatmak için kurbağayı sürükleyin. Dürtmek için tıklayın. Geri kalan her şey sistem tepsisindeki kurbağa simgesinde.',
   quit: 'Nibbit Pet’ten çık',

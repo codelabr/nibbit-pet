@@ -66,6 +66,7 @@ export const vi: Strings = {
   },
   app: {
     section: 'Ứng dụng',
+    licences: 'Giấy phép mã nguồn mở',
   },
   footer: 'Kéo ếch để ném. Bấm để chọc. Mọi thứ khác ở biểu tượng ếch dưới khay.',
   quit: 'Thoát Nibbit Pet',

@@ -192,6 +192,7 @@ const ICON = {
   /** A figure stretching, arms up: what the reminder asks for. */
   stretch:
     '<circle cx="12" cy="4.5" r="2"/><path d="M5 6.5 9.5 10h5L19 6.5"/><path d="M12 10v5"/><path d="m8.5 21 3.5-6 3.5 6"/>',
+  page: '<path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4"/><path d="M9 12h6M9 16h6"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5h.01"/>',
 }
 
@@ -523,7 +524,8 @@ function render() {
                 ${prefs!.autoUpdate ? 'checked' : ''} />
               <span class="switch" aria-hidden="true"><span class="eye"><span class="pupil"></span><span class="lid"></span></span></span>
             </label>`
-      }`)}
+      }
+      <div class="row actions">${button('licenses', t.app.licences, icon('page'))}</div>`)}
       <footer class="foot">
         <div class="tip">
           ${frog('filled tip-frog')}
@@ -664,6 +666,11 @@ app.addEventListener('click', (event) => {
       hotkeyError = ''
       void setPrefs({ hotkey: '' })
       break
+    case 'licenses': {
+      const title = `Nibbit Pet — ${stringsFor(prefs!.lang).app.licences}`
+      void invoke('open_licenses', { title, dark: resolveTheme(prefs!.theme) === 'dark' })
+      break
+    }
     case 'quit':
       void invoke('quit')
       break

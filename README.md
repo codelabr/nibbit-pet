@@ -88,3 +88,8 @@ Tests, releases and how it all fits together are in [DEVELOPMENT.md](DEVELOPMENT
 ## Feedback
 
 Found a bug, or have an idea? [Open an issue](https://github.com/codelabr/nibbit-pet/issues).
+
+## License
+
+[Apache License 2.0](LICENSE). Copyright 2026 Codelabr. The license does not
+cover the name "Nibbit Pet".

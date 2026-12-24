@@ -64,6 +64,7 @@ export const ko: Strings = {
   },
   app: {
     section: '앱',
+    licences: '오픈소스 라이선스',
   },
   footer: '개구리를 끌어서 던질 수 있어요. 클릭하면 콕 찔러요. 나머지는 모두 시스템 트레이의 개구리 아이콘에 있어요.',
   quit: 'Nibbit Pet 종료',

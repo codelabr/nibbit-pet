@@ -66,6 +66,7 @@ export const pl: Strings = {
   },
   app: {
     section: 'Aplikacja',
+    licences: 'Licencje open source',
   },
   footer: 'Przeciągnij żabę, aby ją rzucić. Kliknij, aby ją szturchnąć. Wszystko inne znajdziesz w ikonie żaby w zasobniku systemowym.',
   quit: 'Zamknij Nibbit Pet',

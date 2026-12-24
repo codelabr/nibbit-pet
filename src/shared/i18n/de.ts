@@ -66,6 +66,7 @@ export const de: Strings = {
   },
   app: {
     section: 'App',
+    licences: 'Open-Source-Lizenzen',
   },
   footer: 'Zieh den Frosch, um ihn zu werfen. Klick ihn an, um ihn anzustupsen. Alles andere findest du am Froschsymbol im Infobereich.',
   quit: 'Nibbit Pet beenden',

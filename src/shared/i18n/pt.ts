@@ -67,6 +67,7 @@ export const pt: Strings = {
   },
   app: {
     section: 'Aplicativo',
+    licences: 'Licenças de código aberto',
   },
   footer: 'Arraste o sapo para jogá-lo. Clique para cutucar. Todo o resto está no ícone do sapo, na bandeja do sistema.',
   quit: 'Sair do Nibbit Pet',

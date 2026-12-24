@@ -66,6 +66,7 @@ export const id: Strings = {
   },
   app: {
     section: 'Aplikasi',
+    licences: 'Lisensi sumber terbuka',
   },
   footer: 'Seret katak untuk melemparnya. Klik untuk menyenggolnya. Semua yang lain ada di ikon katak di baki sistem.',
   quit: 'Keluar dari Nibbit Pet',

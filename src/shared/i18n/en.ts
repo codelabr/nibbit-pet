@@ -72,6 +72,7 @@ export const en = {
   },
   app: {
     section: 'App',
+    licences: 'Open source licences',
   },
   footer: 'Drag the frog to throw it. Click to poke it. Everything else is in the frog icon in the tray.',
   quit: 'Quit Nibbit Pet',

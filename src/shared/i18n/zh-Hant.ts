@@ -64,6 +64,7 @@ export const zhHant: Strings = {
   },
   app: {
     section: '應用程式',
+    licences: '開放原始碼授權',
   },
   footer: '拖曳青蛙可以把牠丟出去。點一下可以戳牠。其他一切都在系統匣的青蛙圖示裡。',
   quit: '結束 Nibbit Pet',

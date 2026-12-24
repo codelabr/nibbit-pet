@@ -64,6 +64,7 @@ export const zhHans: Strings = {
   },
   app: {
     section: '应用',
+    licences: '开源许可',
   },
   footer: '拖动青蛙可以把它扔出去。点击它可以戳它。其他一切都在系统托盘的青蛙图标里。',
   quit: '退出 Nibbit Pet',

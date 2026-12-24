@@ -333,6 +333,39 @@ fn open_settings(app: &AppHandle) {
     });
 }
 
+/// The licences of the libraries the app is made of: a long page to read, so a
+/// plain window of the system's own. The page is only text, with no links to
+/// follow; `scripts/licenses.mjs` makes it.
+#[tauri::command]
+async fn open_licenses(app: AppHandle, title: String, dark: bool) {
+    if let Some(w) = app.get_webview_window("licenses") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    // On a thread of its own, for the reason `open_settings` gives.
+    std::thread::spawn(move || {
+        let page = if dark {
+            "licenses.html?dark"
+        } else {
+            "licenses.html"
+        };
+        let _ = WebviewWindowBuilder::new(&app, "licenses", WebviewUrl::App(page.into()))
+            .title(title)
+            .theme(Some(if dark {
+                tauri::Theme::Dark
+            } else {
+                tauri::Theme::Light
+            }))
+            .inner_size(720.0, 640.0)
+            .min_inner_size(360.0, 300.0)
+            .center()
+            .additional_browser_args(BROWSER_ARGS)
+            .build();
+    });
+}
+
 /// The settings window's width, and about the height of its tallest tab, CSS
 /// px. It opens centred for that height, so going from tab to tab hardly ever
 /// has to move it.
@@ -891,6 +924,7 @@ pub fn run() {
             set_perch,
             grab_strip,
             open_settings_window,
+            open_licenses,
             settings_fit,
             preview,
             quit,

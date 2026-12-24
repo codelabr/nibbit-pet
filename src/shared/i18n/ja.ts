@@ -64,6 +64,7 @@ export const ja: Strings = {
   },
   app: {
     section: 'アプリ',
+    licences: 'オープンソースライセンス',
   },
   footer: 'カエルをドラッグすると投げられます。クリックでつつけます。そのほかはすべて通知領域のカエルのアイコンにあります。',
   quit: 'Nibbit Pet を終了',

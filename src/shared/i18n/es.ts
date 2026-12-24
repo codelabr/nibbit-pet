@@ -66,6 +66,7 @@ export const es: Strings = {
   },
   app: {
     section: 'Aplicación',
+    licences: 'Licencias de código abierto',
   },
   footer: 'Arrastra la rana para lanzarla. Haz clic para darle un toque. Todo lo demás está en el icono de la rana, en la bandeja.',
   quit: 'Salir de Nibbit Pet',

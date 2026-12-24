@@ -42,6 +42,14 @@ npm test
 cd src-tauri; cargo test
 ```
 
+After adding or updating a dependency, make the licences page again. It is the
+page the App tab opens, `public/licenses.html`; `npm test` says when it is out
+of date.
+
+```powershell
+npm run licenses
+```
+
 ## Releasing
 
 1. Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
@@ -81,6 +89,7 @@ page has to stay true, and stay there.
 | `src/pond/` | The big pond, its visitors, Leaf Hop and skipping stones |
 | `src/overlay.ts` | The overlay page: builds the pet, wires desktop events in and commands out |
 | `src/settings.ts` | The settings window |
+| `scripts/licenses.mjs` | Makes the page of the libraries' licences; the few texts they come without are in `scripts/licenses/` |
 | `src/shared/` | Preferences over IPC, the two colour palettes, the interface strings |
 | `src-tauri/src/desktop.rs` | Win32: window enumeration, click-through, cursor, fullscreen |
 | `src/care/` | What the frog says and does about breaks, and the lines in twenty languages |
