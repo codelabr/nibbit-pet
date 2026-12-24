@@ -217,7 +217,6 @@ export function createGame(d: GameDeps): Game {
   const turn = new Turn(d.calm)
   /** How far the reeds have parted at the canal's mouth. */
   let open = 0
-  let still = 0
   let wake = 0
 
   let active = false
@@ -566,7 +565,6 @@ export function createGame(d: GameDeps): Game {
       horizon = hz
       // The frog's row: about a third of the way up the screen.
       view = viewOf(width, h, hz, PAD_R / 0.5)
-      still = 0
     },
     press() {
       if (!active || turn.moving) return
@@ -606,12 +604,8 @@ export function createGame(d: GameDeps): Game {
       if (!leaves.length) return
       clock += dt
       if (!active) {
-        // From the pond it is a small thing a long way off: a few times a second is often enough.
-        still -= dt
-        if (still <= 0) {
-          still = 0.05
-          drawBanks()
-        }
+        // Every frame, or its trees go by fits and starts. Only the wind changes from the pond, and that costs next to nothing.
+        drawBanks()
         return
       }
       t += dt

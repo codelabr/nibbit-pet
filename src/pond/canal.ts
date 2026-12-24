@@ -11,6 +11,10 @@ import { dice } from './weather'
  * `river.ts` measures from, and drawn through the same `project()` as the
  * leaves are: a flower beside a leaf is as far away as the leaf is.
  *
+ * Nothing here is moved by hand from frame to frame but what the eye moving
+ * past it moves: the wind is in the shader, so that it is as smooth from the
+ * pond, where all this stands still, as it is in the canal.
+ *
  * It is drawn from the back to the front, in one go for each stretch of it:
  * what the water shows of the banks, the banks, and what grows on them.
  */
@@ -40,12 +44,29 @@ vec3 colourOf(float light, float far) {
 `
 const PLANT_VERT = /* glsl */ `
 attribute vec4 aMap;
+/** px the wind moves this corner; how far down the canal; its own beat; and which bank, with how many px it bobs. */
+attribute vec4 aSway;
+uniform float uTime;
+uniform float uWind;
 varying vec4 vMap;
 varying float vY;
 void main() {
   vMap = aMap;
   vY = position.y;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  float t = uTime;
+  float side = sign(aSway.w);
+  // The wind comes up the canal in gusts, and each bends to it as it gets there, and swings back after.
+  float gust = max(0.0, sin(aSway.y * 0.55 - t * 1.15 + 1.4 * sin(t * 0.21)) + 0.45 * sin(aSway.y * 0.21 - t * 0.7 + side));
+  gust *= gust;
+  float beat = t * (1.7 + 0.5 * sin(aSway.z)) + aSway.z;
+  // Which way it blows: turning about, it passes through a calm.
+  float way = uWind / (abs(uWind) + 0.03);
+  vec3 p = position;
+  p.x += aSway.x * (uWind * 1.4 + way * 0.075 * gust + (0.022 + 0.045 * gust + 0.2 * abs(uWind)) * sin(beat) + 0.012 * sin(beat * 2.3));
+  #ifndef MIRROR
+  p.y += (abs(aSway.w) - 1.0) * sin(t * 1.4 + aSway.z);
+  #endif
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
 }
 `
 const PLANT_FRAG = /* glsl */ `
@@ -64,7 +85,9 @@ void main() {
   #ifndef MIRROR
   // Every leaf of it stirs, a little and all the time.
   // The leaves of the trees, that is: the top row of the sheet, and not their stems.
-  at += uStir * step(at.y, 0.25) * (1.0 - smoothstep(0.42, 0.62, at.y * 4.0)) * vec2(sin(vY * 0.31 + uTime * 2.7 + at.x * 90.0) + 0.6 * sin(at.x * 260.0 - uTime * 3.9), 0.7 * sin(at.x * 210.0 + uTime * 3.1));
+  // Not where they are drawn small, though: there it is no leaf that moves, it is a flicker.
+  float close = 1.0 - smoothstep(1.2, 3.0, 2048.0 * abs(dFdx(vMap.x)));
+  at += close * uStir * step(at.y, 0.25) * (1.0 - smoothstep(0.42, 0.62, at.y * 4.0)) * vec2(sin(vY * 0.31 + uTime * 2.7 + at.x * 90.0) + 0.6 * sin(at.x * 260.0 - uTime * 3.9), 0.7 * sin(at.x * 210.0 + uTime * 3.1));
   #endif
   vec4 s = texture2D(uMap, at);
   float light = s.r / max(s.a, 0.004);
@@ -209,6 +232,7 @@ class Quads {
   readonly geometry = new THREE.BufferGeometry()
   private readonly at: THREE.BufferAttribute
   private readonly map: THREE.BufferAttribute
+  private readonly sway: THREE.BufferAttribute
   n = 0
   private readonly most: number
   constructor(most: number, kind = 'aMap') {
@@ -217,23 +241,26 @@ class Quads {
     this.map = new THREE.BufferAttribute(new Float32Array(most * 4 * 4), 4).setUsage(THREE.DynamicDrawUsage)
     this.geometry.setAttribute('position', this.at)
     this.geometry.setAttribute(kind, this.map)
+    this.sway = new THREE.BufferAttribute(new Float32Array(most * 4 * 4), 4).setUsage(THREE.DynamicDrawUsage)
+    if (kind === 'aMap') this.geometry.setAttribute('aSway', this.sway)
     const index = new Uint32Array(most * 6)
     for (let i = 0; i < most; i += 1) index.set([0, 1, 2, 0, 2, 3].map((k) => i * 4 + k), i * 6)
     this.geometry.setIndex(new THREE.BufferAttribute(index, 1))
   }
-  /** Four corners in turn: where, and what goes with it. */
-  put(c: readonly (readonly [number, number, number, number, number, number])[]) {
+  /** Four corners in turn, the upper two first: where, and what goes with it. `sway` is how the wind takes them. */
+  put(c: readonly (readonly [number, number, number, number, number, number])[], sway?: readonly [number, number, number, number]) {
     if (this.n >= this.most) return
     const i = this.n * 4
     for (let k = 0; k < 4; k += 1) {
       this.at.setXYZ(i + k, c[k][0], c[k][1], 0)
       this.map.setXYZW(i + k, c[k][2], c[k][3], c[k][4], c[k][5])
+      if (sway) this.sway.setXYZW(i + k, k < 2 ? sway[0] : 0, sway[1], sway[2], sway[3])
     }
     this.n += 1
   }
   send() {
     this.geometry.setDrawRange(0, this.n * 6)
-    for (const a of [this.at, this.map]) {
+    for (const a of [this.at, this.map, this.sway]) {
       a.clearUpdateRanges()
       a.addUpdateRange(0, this.n * 4 * a.itemSize)
       a.needsUpdate = true
@@ -249,6 +276,7 @@ export function createCanal(seed: number, calm: boolean): Canal {
     uAir: { value: new THREE.Color() },
     uMap: { value: null as THREE.Texture | null },
     uTime: { value: 0 },
+    uWind: { value: 0 },
     uStir: { value: calm ? 0 : 0.0007 },
   }
   const flat = { transparent: true, depthWrite: false, side: THREE.DoubleSide } as const
@@ -270,6 +298,8 @@ export function createCanal(seed: number, calm: boolean): Canal {
   const parts = stretches.map((q) => mesh(q, plantMat, -920))
   const slots = new Map<number, Item[]>()
   let grows = seed
+  /** What it was last built for: until that changes there is nothing to build. */
+  let built = ''
   let front = shore(seed)
   let course: (z: number) => number = () => 0
 
@@ -289,9 +319,15 @@ export function createCanal(seed: number, calm: boolean): Canal {
       front = shore(next)
       course = way
       slots.clear()
+      built = ''
     },
     draw(from, at, horizon, width, t, wind, open) {
       uniforms.uTime.value = t % 7200
+      uniforms.uWind.value = calm ? 0 : wind
+      const o = at(0, MOUTH)
+      const now = [from, o.x, o.y, o.px, horizon, width, open].map((n) => n.toFixed(3)).join()
+      if (now === built) return
+      built = now
       const foot = (side: number, z: number) => course(z) + side * (HALF + 0.12 * Math.sin(z * 1.9 + side) + 0.07 * Math.sin(z * 4.7 + side * 2))
       // ── The land: a strip across it for each of a few steps away, closer together near by ──
       land.n = 0
@@ -346,12 +382,9 @@ export function createCanal(seed: number, calm: boolean): Canal {
         const px = b.size * p.px
         if (p.x + px / 2 < -8 || p.x - px / 2 > width + 8 || p.px < 0) return
         const high = up * p.px
-        const bob = b.out < 0 && !calm ? 0.02 * p.px * Math.sin(t * 1.4 + b.phase) : 0
-        const y = p.y + high + bob
-        // The wind comes up the canal in gusts, and each bends to it as it gets there, and swings back after.
-        const gust = Math.max(0, Math.sin(b.z * 0.55 - t * 1.15 + 1.4 * Math.sin(t * 0.21)) + 0.45 * Math.sin(b.z * 0.21 - t * 0.7 + b.side)) ** 2
-        const beat = t * (1.7 + 0.5 * Math.sin(b.phase)) + b.phase
-        const lean = calm ? 0 : b.give * px * (wind * 1.4 + (wind < 0 ? -1 : 1) * 0.075 * gust + (0.022 + 0.045 * gust + 0.2 * Math.abs(wind)) * Math.sin(beat) + 0.012 * Math.sin(beat * 2.3))
+        const bob = b.out < 0 && !calm ? 0.02 * p.px : 0
+        const y = p.y + high
+        const sway = [calm ? 0 : b.give * px, b.z, b.phase, b.side * (1 + bob)] as const
         const [cx, cy, side] = CELL[b.plant]
         const inset = 1.5 / 2048
         const [u0, u1] = b.flip ? [cx + side - inset, cx + inset] : [cx + inset, cx + side - inset]
@@ -361,10 +394,10 @@ export function createCanal(seed: number, calm: boolean): Canal {
         // What stands well back does not reach the water, unless it is tall.
         if (b.out < 1 || b.size > 2) {
           const foot2 = p.y - high
-          below.put([[x0 + lean, foot2 - px * 0.94, u0, v0, fog, 1], [x1 + lean, foot2 - px * 0.94, u1, v0, fog, 1], [x1, foot2, u1, v1, fog, 0], [x0, foot2, u0, v1, fog, 0]])
+          below.put([[x0, foot2 - px * 0.94, u0, v0, fog, 1], [x1, foot2 - px * 0.94, u1, v0, fog, 1], [x1, foot2, u1, v1, fog, 0], [x0, foot2, u0, v1, fog, 0]], sway)
         }
         const low = 0.72 * b.light
-        stretches[s].put([[x0 + lean, y + px, u0, v0, fog, b.light], [x1 + lean, y + px, u1, v0, fog, b.light], [x1, y, u1, v1, fog, low], [x0, y, u0, v1, fog, low]])
+        stretches[s].put([[x0, y + px, u0, v0, fog, b.light], [x1, y + px, u1, v0, fog, b.light], [x1, y, u1, v1, fog, low], [x0, y, u0, v1, fog, low]], sway)
         levels[s] = Math.max(levels[s], horizon - p.y)
       }
       // A wood at the end of it, too far off to come any nearer.
