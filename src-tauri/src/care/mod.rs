@@ -670,7 +670,7 @@ pub fn start(app: AppHandle, shared: Arc<Shared>, care: Arc<Care>) {
 /// "0", and `None` once it has run out.
 fn minutes_left(until: chrono::NaiveDateTime, wall: chrono::NaiveDateTime) -> Option<i64> {
     let left = (until - wall).num_seconds();
-    (left > 0).then(|| (left + 59) / 60)
+    (left > 0).then_some((left + 59) / 60)
 }
 
 #[cfg(test)]
