@@ -44,7 +44,9 @@ Nothing in these files names an app, a window or a website.
 They are kept here:
 
 - **Microsoft Store version:** in the app's own package folder, under
-  `%LOCALAPPDATA%\Packages`. Uninstalling the app deletes it.
+  `%LOCALAPPDATA%\Packages`. Uninstalling the app deletes it. If you used the
+  portable version first, the Store version goes on using that version's
+  folder, and uninstalling leaves it there.
 - **Portable Windows version:** `%APPDATA%\net.nibbit.pet` and
   `%LOCALAPPDATA%\net.nibbit.pet`.
 - **macOS version:** `~/Library/Application Support/net.nibbit.pet`, with
@@ -75,7 +77,7 @@ or sell.
 ## Your choices
 
 You can see and delete everything the app has saved: quit the app and delete
-the folders above, or uninstall the Store version. You can turn off reminders,
+the folders above. You can turn off reminders,
 sitting on blocks, starting with the computer and, outside the Store, updates.
 
 ## Children

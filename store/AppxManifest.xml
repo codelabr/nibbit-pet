@@ -12,9 +12,10 @@
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap desktop rescap">
+  IgnorableNamespaces="uap uap10 desktop rescap">
 
   <Identity
     Name="$IDENTITY$"
@@ -52,9 +53,11 @@ $LANGUAGES$
           Starting with Windows. A Run key written from inside a package is
           virtualised and does nothing, so this is the switch instead. Enabled
           at install, like the portable build on its first run; the settings
-          switch turns it off and on (platform::startup_task).
+          switch turns it off and on (platform::startup_task). The parameter
+          tells a start by Windows from a start by a person, as it does in the
+          portable build (AUTOSTART in lib.rs); older Windows leaves it out.
         -->
-        <desktop:Extension Category="windows.startupTask" Executable="nibbit-pet.exe" EntryPoint="Windows.FullTrustApplication">
+        <desktop:Extension Category="windows.startupTask" Executable="nibbit-pet.exe" EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--autostart">
           <desktop:StartupTask TaskId="NibbitPetStartup" Enabled="true" DisplayName="Nibbit Pet" />
         </desktop:Extension>
       </Extensions>

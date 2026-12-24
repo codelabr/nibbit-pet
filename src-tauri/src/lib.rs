@@ -839,6 +839,17 @@ fn app_info() -> AppInfo {
     }
 }
 
+/// On the command line when signing in started the app, and not a person: the
+/// Run key and the launch agent put it there, and so does the startup task in
+/// `store/AppxManifest.xml`.
+const AUTOSTART: &str = "--autostart";
+
+/// With both the portable copy and the Store's on one computer, signing in
+/// starts both. The second is nobody asking for the settings.
+fn by_the_computer(args: &[String]) -> bool {
+    args.iter().skip(1).any(|a| a == AUTOSTART)
+}
+
 // ── Run ─────────────────────────────────────────────────────────────────────
 
 pub fn run() {
@@ -856,14 +867,16 @@ pub fn run() {
     let shared = Shared::new();
 
     tauri::Builder::default()
-        // First: a second launch (the Start menu, autostart racing a manual
-        // start) opens the settings of the one already running.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            open_settings(app);
+        // First: a second launch from the Start menu opens the settings of the
+        // one already running. One that the computer made does nothing.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !by_the_computer(&args) {
+                open_settings(app);
+            }
         }))
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
-            Some(vec!["--autostart"]),
+            Some(vec![AUTOSTART]),
         ))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -1053,5 +1066,23 @@ mod tray_tests {
         // Out of range on either side picks the nearest label, never panics.
         assert_eq!(words.quiet_item(Some(0)), "wake 1");
         assert_eq!(words.quiet_item(Some(61)), "wake 60");
+    }
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::{by_the_computer, AUTOSTART};
+
+    #[test]
+    fn only_a_person_is_shown_the_settings() {
+        let start = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        assert!(!by_the_computer(&start("nibbit-pet.exe")));
+        assert!(!by_the_computer(&start(
+            "nibbit-pet.exe --again 1 --settings"
+        )));
+        assert!(by_the_computer(&start("nibbit-pet.exe --autostart")));
+        // The Store's copy is told the same way as the portable one.
+        let manifest = include_str!("../../store/AppxManifest.xml");
+        assert!(manifest.contains(&format!("uap10:Parameters=\"{AUTOSTART}\"")));
     }
 }
