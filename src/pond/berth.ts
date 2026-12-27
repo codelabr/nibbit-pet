@@ -1,9 +1,9 @@
 /**
  * Where a boat lies with nobody in it: tied up this side of the pond, with one
  * end against something that can be stepped out on to (27/12/2026). That is
- * the path of stepping stones, by the near bank or further along it, and the
- * willow's hump it leads to: another place every day, and never on top of what
- * grows there.
+ * the path of stepping stones, by the near bank or further along it, the
+ * willow's hump it leads to, and the landing near the frog: another place every
+ * day, and never on top of what grows there.
  *
  * Pixels on the screen, y up, but for the boat's length, which is metres. Pure.
  */
@@ -11,11 +11,12 @@
 import { BANK_AT } from './bankArt.ts'
 import { sizeAt, slantAt } from './depth.ts'
 import { boatAt } from './far.ts'
+import { landingPost, landingRound, landingSide } from './landing.ts'
 import type { Round } from './log.ts'
 import { steppingStones } from './stepping.ts'
 import { dice } from './weather.ts'
 
-export const BERTHS = ['bank', 'path', 'hump'] as const
+export const BERTHS = ['bank', 'path', 'hump', 'landing'] as const
 export type BerthKind = (typeof BERTHS)[number]
 
 export interface Berth {
@@ -27,6 +28,8 @@ export interface Berth {
   end: 1 | -1
   /** How far the other end lies out from the bank, radians. */
   tilt: number
+  /** What it is tied to there, px; without it a stake is driven in. */
+  post?: { x: number; y: number }
 }
 
 /** The water a berth is looked for on: its size, and half the willow's hump, which grows. */
@@ -41,12 +44,20 @@ const SLAB = 34
 /** How far the boat's end comes in over the edge of a stone, and up on to the hump, metres of the boat's. */
 const OVER = 0.32
 const UP = 0.5
+/** ...and against the landing's side, which it does not come up on. */
+const BY = 0.1
 
 /** The one of that kind; `u`, 0..1, is where along it: there is more than one place by a path. */
 export function berthAt(kind: BerthKind, { width, water, hump }: Pond, u = 0.5): Berth {
   if (kind === 'hump') {
     const d = BANK_AT.willow.y + (2 + 4 * u) / Math.max(1, water)
     return { kind, x: BANK_AT.willow.x * width + hump - UP * boatAt(d), d, end: -1, tilt: -0.3 }
+  }
+  if (kind === 'landing') {
+    // Along it towards its end, where the post is.
+    const y = 56 + 14 * u
+    const d = 1 - y / Math.max(1, water)
+    return { kind, x: landingSide(width, y) + BY * boatAt(d), d, end: 1, tilt: 0.16, post: landingPost(width) }
   }
   const by = kind === 'bank' ? 0.92 - 0.1 * u : 0.8 - 0.18 * u
   const stone = steppingStones(width, water).reduce((a, b) => (Math.abs(b.d - by) < Math.abs(a.d - by) ? b : a))
@@ -79,12 +90,13 @@ export function berthOf(o: { seed: number; day: number; half: number; pond: Pond
   const taken = (o.not ?? []).map((b) => ({ x: middleOf(b, 2.6), y: o.pond.water * (1 - b.d), r: 1.1 * boatAt(b.d) }))
   // By the willow only when there is one.
   const all = BERTHS.filter((kind) => o.has?.(kind) ?? true).map((kind) => {
+    const round = kind === 'landing' ? o.round : [...o.round, ...landingRound(o.pond.width)]
     // A little to one side or the other, wherever there is room there.
     const tries = Array.from({ length: 6 }, () => {
       const berth = berthAt(kind, o.pond, r())
       // Rather in the lotus than on top of the other boat.
       const clash = roomAt(berth, o.half, o.pond, taken) < 0
-      return { berth, room: roomAt(berth, o.half, o.pond, [...o.round, ...taken]) - (clash ? 1e4 : 0) }
+      return { berth, room: roomAt(berth, o.half, o.pond, [...round, ...taken]) - (clash ? 1e4 : 0) }
     })
     return tries.find((b) => b.room >= 0) ?? tries.reduce((a, b) => (b.room > a.room ? b : a))
   })

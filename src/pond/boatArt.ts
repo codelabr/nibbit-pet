@@ -641,7 +641,8 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
  * the rope to it, hanging. `foot` is where the stake stands, px, and `metre`
  * one there; `end` is where the rope is made fast in the boat. `tied`: 0..1.
  */
-export function drawMooring(out: Tris, foot: P, end: P, metre: number, o: { stake: number; tied: number; seed: number; mirror: number }) {
+export function drawMooring(out: Tris, foot: P, end: P, metre: number, o: { stake: number; tied: number; seed: number; mirror: number; post?: { x: number; y: number } }) {
+  if (o.post) return makeFast(out, [o.post.x, o.post.y], end, metre, 0.09 * metre, o.tied)
   const [x, y] = foot
   const lean = 0.05 + 0.1 * ((o.seed % 7) / 7)
   const wide = Math.max(1.2, 0.1 * metre)
@@ -656,13 +657,17 @@ export function drawMooring(out: Tris, foot: P, end: P, metre: number, o: { stak
   bar(out, [on(0.1)[0] - wide * 0.22, on(0.1)[1]], [on(1.23)[0] - wide * 0.2, on(1.23)[1]], wide * 0.3, wide * 0.3, 0.84, 0.8 * o.stake)
   for (const up of [0.36, 0.78, 1.12]) bar(out, on(up - 0.018), on(up + 0.018), wide * 1.3, wide * 1.3, 0.16, 0.8 * o.stake)
   bar(out, on(-0.04), on(0.12), wide * 1.1, wide * 1.1, 0.08, 0.6 * o.stake)
-  if (o.tied <= 0) return
+  makeFast(out, on(0.65), end, metre, wide, o.tied)
+}
+
+/** The rope: three turns of it round something `wide` across, and from there to the boat's end. */
+function makeFast(out: Tris, from: P, end: P, metre: number, wide: number, tied: number) {
+  if (tied <= 0) return
   const thick = Math.max(0.9, 0.045 * metre)
-  for (const up of [0.6, 0.65, 0.7]) bar(out, on(up - 0.02), on(up + 0.02), wide * 1.5, wide * 1.5, up === 0.65 ? 0.4 : 0.92, o.tied)
-  const from = on(0.65)
+  for (const up of [-0.05, 0, 0.05]) bar(out, [from[0], from[1] + (up - 0.02) * metre], [from[0], from[1] + (up + 0.02) * metre], wide * 1.5, wide * 1.5, up ? 0.92 : 0.4, tied)
   const sag = 0.16 * metre
   const hang = (u: number): P => [from[0] + (end[0] - from[0]) * u, from[1] + (end[1] - from[1]) * u - sag * 4 * u * (1 - u)]
-  for (let i = 0; i < 8; i += 1) bar(out, hang(i / 8), hang((i + 1) / 8), thick, thick, 0.9, o.tied)
+  for (let i = 0; i < 8; i += 1) bar(out, hang(i / 8), hang((i + 1) / 8), thick, thick, 0.9, tied)
 }
 
 /** Where a point of the boat is on the screen, for a boat lying so. */

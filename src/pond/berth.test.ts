@@ -4,8 +4,9 @@ import test from 'node:test'
 import { BERTHS, berthAt, berthOf, middleOf, type Pond, roomAt, through, wayTo } from './berth.ts'
 import { CRAFTS, ENDS, HALF, styleOf } from './boatArt.ts'
 import { boatAt, downAt, metreAt, Tris } from './far.ts'
-import { drawnUp, sizeAt, slantAt } from './depth.ts'
+import { drawnUp, livesAt, sizeAt, slantAt } from './depth.ts'
 import { createFisher } from './fisher.ts'
+import { clearOfLanding, LANDING_OUT, landingRound, landingX, underLanding } from './landing.ts'
 import type { Round } from './log.ts'
 import { steppingStones } from './stepping.ts'
 import { BANK_AT } from './bankArt.ts'
@@ -14,10 +15,11 @@ import { dice } from './weather.ts'
 const pondOf = (width: number, height: number): Pond => ({ width, water: Math.round((height - 4) * 0.66), hump: 80 })
 const SIZES = [[1024, 700], [1280, 680], [1536, 816], [1920, 1040], [2560, 1400], [3440, 1400]] as const
 
-/** The dry places there are: the slabs of the path, and the willow's hump. */
+/** The dry places there are: the slabs of the path, the willow's hump, and the landing. */
 const dry = (pond: Pond) => [
   ...steppingStones(pond.width, pond.water).map(({ x, d }) => ({ x, y: pond.water * (1 - d), rx: 34 * sizeAt(d), ry: 34 * slantAt(d) })),
   { x: BANK_AT.willow.x * pond.width, y: pond.water * (1 - BANK_AT.willow.y), rx: pond.hump, ry: pond.hump * 0.22 },
+  { ...landingRound(pond.width)[1], rx: landingRound(pond.width)[1].r, ry: LANDING_OUT * 0.6 },
 ]
 
 test('every berth is on the screen, this side of the pond, and clear of the frog', () => {
@@ -46,6 +48,27 @@ test('one end of it lies against dry land, near enough to step out', () => {
           const over = dry(pond).map((o) => 1 - Math.hypot((b.x - o.x) / o.rx, (b.x === o.x ? 0 : y - o.y) / o.ry))
           assert.ok(Math.max(...over) > 0 && Math.max(...over) < 0.75, `${kind} ${craft} ${w}x${h} at ${u}: ${Math.max(...over).toFixed(2)}`)
         }
+})
+
+test('the landing leaves the frog its water, and the lotus leaves the landing its own', () => {
+  for (const [w, h] of SIZES) {
+    const pond = pondOf(w, h)
+    // Its leaf is 86 px round, and it dives in beside it.
+    for (const o of landingRound(w)) assert.ok(o.x + o.r < w - 112 - 170, `${w}`)
+    const most = pond.water * 0.46
+    let last = -1
+    for (let up = 10; up < most; up += 5) {
+      const y = clearOfLanding(landingX(w) - 150, up, w, most)
+      assert.ok(y > last && y >= up - 1e-9 && y <= most, `${w}x${h}: ${up} to ${y}`)
+      last = y
+      // With a clump beside it anywhere, a boat still has room there.
+      const r = 100 * livesAt(1 - y / pond.water)
+      for (const craft of CRAFTS) for (const dx of [-330, -150, 0, 120]) assert.ok(roomAt(berthAt('landing', pond), HALF[craft], pond, [{ x: landingX(w) + dx, y, r }]) >= 0, `${craft} ${w}x${h} at ${up}, ${dx}`)
+    }
+    // Further along nothing is moved.
+    assert.equal(clearOfLanding(landingX(w) - 400, 40, w, most), 40)
+    assert.ok(underLanding(landingX(w) + 20, w) && !underLanding(landingX(w) + 100, w))
+  }
 })
 
 test('near by it is as big as what it lies beside, and far out as big as a boat is', () => {

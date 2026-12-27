@@ -13,6 +13,8 @@ import { SLANT, type Stroke } from './hand'
 import { Rock, type Sea } from './rock'
 import type { Solid } from './skip'
 import { rightOfPath } from './stepping'
+import { livesAt } from './depth'
+import { clearOfLanding } from './landing'
 import { type Band, clearOfLeaf, NEAR_MARGIN, placeIn, tiers } from './tiers'
 import type { Season } from './weather'
 
@@ -136,8 +138,10 @@ export function createClumps(paints: LotusPaints, calm: boolean): Clumps {
   function place(c: Clump, band: Band) {
     const p = placeIn(band, c.x, c.y, width, horizon)
     // Only the frog's own choice is moved: a Tết seed grows where it was put.
-    const x = band.tier === 'near' && c.month ? clearOfLeaf({ ...p, x: rightOfPath(p.x, p.y / Math.max(1, horizon), width, NEAR_MARGIN) }, leaf, width) : p.x
-    return { x, y: horizon - p.y, s: p.scale }
+    if (band.tier !== 'near' || !c.month) return { x: p.x, y: horizon - p.y, s: p.scale }
+    const x = clearOfLeaf({ ...p, x: rightOfPath(p.x, p.y / Math.max(1, horizon), width, NEAR_MARGIN) }, leaf, width)
+    const y = clearOfLanding(x, horizon - p.y, width, horizon - placeIn(band, 0, 0, width, horizon).y)
+    return { x, y, s: livesAt(1 - y / Math.max(1, horizon)) }
   }
 
   const partsOf = (c: Clump) => growClump(c.shape, { seeds: c.seeds, tet: c.tet !== undefined, season, grown: c.grown, own: c.own })

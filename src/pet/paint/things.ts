@@ -118,6 +118,84 @@ function bridge(c: Ctx, r: Rand) {
   limb(c, r, rail, 2.9, 2.9, 0.5, 40)
 }
 
+/** The landing, from the near bank out: half its width there and at its end, how long, how high over the water, and how far its end is to the left; it comes from `back` below the water's edge, out of sight. */
+export const PIER = { near: 38, far: 31, long: 78, up: 14, lean: -31, back: 22 }
+/** How far along it a place `y` units out from the water's edge is, 0..1: what is further off is drawn closer together. */
+export const alongPier = (y: number) => {
+  const p = (y + PIER.back) / (PIER.long + PIER.back)
+  return p / (1.18 - 0.18 * p)
+}
+function pier(c: Ctx, r: Rand) {
+  const { near, far, long, up, lean, back } = PIER
+  /** A point of it: `t` 0 at the bank to 1 at its end, `s` -1 left to 1 right, `h` over the water. */
+  const at = (t: number, s: number, h: number): Pt => {
+    const k = 1 - 0.13 * t
+    return [lean * t + s * (near + (far - near) * t), back - (long + back) * ((1.18 * t) / (1 + 0.18 * t)) - h * k]
+  }
+  const face = (t0: number, t1: number, s0: number, s1: number, h: number) => poly([at(t0, s0, h), at(t0, s1, h), at(t1, s1, h), at(t1, s0, h)])
+  // Its shade on the water, softer the further from it.
+  for (let i = 5; i > 0; i -= 1) fill(c, poly([at(0, -1 - i * 0.02, 0), at(0, 1.04, 0), at(1 + i * 0.006, 1.02 + i * 0.012, 0), at(1 + i * 0.006, -1 - i * 0.02, 0)]), tone(0.04, 0.11))
+  // Dark under it, seen from its left side.
+  fill(c, poly([at(0, -1, up), at(1, -1, up), at(1, -1, 0), at(0, -1, 0)]), tone(0.05, 0.6))
+  for (const t of [0.24, 0.48, 0.73]) {
+    const [foot, top] = [at(t, -0.95, -1), at(t, -0.95, up - 2)]
+    wet(c, foot[0], foot[1], 6, 1.7)
+    limb(c, r, (u) => [top[0] + (foot[0] - top[0]) * u, top[1] + (foot[1] - top[1]) * u], 4.6 - t, 5 - t, 0.36, 8)
+    fill(c, poly([[foot[0] - 2.4, foot[1] - 5], [foot[0] + 2.4, foot[1] - 5], [foot[0] + 2.4, foot[1]], [foot[0] - 2.4, foot[1]]]), shade(c, 0, foot[1] - 5, 0, foot[1], [[0, 0.04, 0], [1, 0.03, 0.75]]))
+  }
+  limb(c, r, (u) => at(u, -0.97, up - 4.6), 3.6, 3, 0.3, 30)
+  // The planks across it, the furthest first, each its own age and none quite as long as the next.
+  fill(c, face(0, 1, -0.97, 0.97, up), tone(0.07))
+  const planks = 15
+  for (let i = planks - 1; i >= 0; i -= 1) {
+    const [t0, t1] = [i / planks, (i + 0.91) / planks]
+    const [a, b] = [-1.02 + jig(r, 0.035), 1.02 + jig(r, 0.035)]
+    const l = 0.55 + jig(r, 0.08)
+    const top = face(t0, t1, a, b, up)
+    const [x0, y0] = at(t0, a, up)
+    const [x1] = at(t0, b, up)
+    fill(c, top, shade(c, x0, 0, x1, 0, [[0, l + 0.2], [0.5, l + 0.06], [1, l - 0.09]]))
+    within(c, top, () => {
+      // Its grain, a knot in some, and worn pale down the middle where it is walked on.
+      const deep = y0 - at(t1, a, up)[1]
+      for (let k = 0; k < 16; k += 1) {
+        const [x, y, w] = [x0 + (x1 - x0) * r(), y0 - deep * r(), 6 + 16 * r()]
+        stroke(c, (p) => { p.moveTo(x, y); p.quadraticCurveTo(x + w / 2, y + jig(r, 0.7), x + w, y + jig(r, 0.3)) }, tone(r() < 0.65 ? 0.12 : 0.95, 0.3), 0.3 + 0.3 * r())
+      }
+      if (r() < 0.45) {
+        const x = x0 + (x1 - x0) * (0.15 + 0.7 * r())
+        fill(c, oval(x, y0 - deep * 0.5, 2.2, 0.9), tone(0.2, 0.7))
+        stroke(c, oval(x, y0 - deep * 0.5, 3.4, 1.5), tone(0.15, 0.4), 0.4)
+      }
+      const [mx, my] = at((t0 + t1) / 2, 0, up)
+      for (let k = 3; k > 0; k -= 1) fill(c, oval(mx, my, 6 + 5 * k, deep), tone(0.95, 0.045))
+    })
+    // Its edge towards us, and its end, which the light falls on.
+    const thick = 1.5
+    stroke(c, (p) => { p.moveTo(...at(t0, a, up)); p.lineTo(...at(t0, b, up)) }, tone(0.12, 0.8), 0.7)
+    const [e0, e1] = [at(t0, a, up), at(t1, a, up)]
+    fill(c, poly([e0, e1, [e1[0], e1[1] + thick * 1.6], [e0[0], e0[1] + thick * 1.8]]), tone(l - 0.12))
+    for (const s of [a + 0.1, b - 0.1]) fill(c, oval(...at((t0 + t1) / 2, s, up), 0.7, 0.45), tone(0.06, 0.85))
+  }
+  // A line left coiled on it.
+  const [cx, cy] = at(0.74, 0.5, up)
+  fill(c, oval(cx + 0.8, cy + 0.9, 9.4, 4.2), tone(0.04, 0.35))
+  for (const [k, w] of [[1, 0], [0.76, 0.7], [0.53, 1.2], [0.3, 1.5]]) {
+    stroke(c, oval(cx, cy - w, 8.6 * k, 3.6 * k), tone(0.16), 2)
+    stroke(c, oval(cx - 0.2, cy - w - 0.3, 8.6 * k, 3.6 * k), tone(0.8), 1.1)
+  }
+  // The posts at its end: the left one is what a boat is tied to.
+  for (const [s, tall] of [[1.03, 13], [-1.03, 19]]) {
+    const [foot, top] = [at(0.99, s, -1), at(0.99, s, up + tall)]
+    wet(c, foot[0], foot[1], 6, 1.6)
+    limb(c, r, (u) => [top[0] + (foot[0] - top[0]) * u, top[1] + (foot[1] - top[1]) * u], 5.6, 6, 0.42, 12)
+    fill(c, oval(top[0], top[1], 2.8, 1.2), tone(0.78))
+    stroke(c, oval(top[0], top[1], 1.3, 0.5), tone(0.35, 0.7), 0.4)
+    fill(c, poly([[foot[0] - 3, foot[1] - 6], [foot[0] + 3, foot[1] - 6], [foot[0] + 3, foot[1]], [foot[0] - 3, foot[1]]]), shade(c, 0, foot[1] - 6, 0, foot[1], [[0, 0.04, 0], [1, 0.03, 0.75]]))
+  }
+  for (const [x, y, h, seed] of [[-46, 8, 13, 81], [-41, 9.4, 9, 82], [34, 8, 12, 83], [39, 9, 8, 84]]) tuft(c, x, y, h, seed)
+}
+
 /** The stones at each stage: x, y, how wide, how high, how light. */
 const PEBBLES: [number, number, number, number, number][] = [
   [-30, 2, 12, 7, 0.4],
@@ -444,6 +522,7 @@ export const THINGS = {
   stone: { box: [-37, -36, 37, 14], variants: 1, paint: (c, r) => boulder(c, r) },
   bridge: { box: [-62, -56, 62, 8], variants: 1, paint: (c, r) => bridge(c, r) },
   pebbles: { box: [-66, -10, 62, 14], variants: 3, paint: (c, _, v) => pebbles(c, v) },
+  pier: { box: [-70, -116, 48, 26], variants: 1, paint: (c, r) => pier(c, r) },
   slab: { box: [-22, -18, 22, 14], variants: 3 * SLAB_SHAPES, paint: (c, _, v) => slab(c, v) },
   log: { box: [-58, -41, 58, 6], variants: 1, paint: (c, r) => log(c, r) },
   lily: { box: [-49, -23, 49, 21], variants: 1, paint: (c, r) => lily(c, r) },

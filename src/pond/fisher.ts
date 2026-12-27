@@ -144,7 +144,7 @@ export function createFisher({ seed, style, calm, layer, surface, seen, world, n
       const by = berthed(berth)
       const end = TIED[style.craft][berth.end * Math.cos(craft.way) > 0 ? 0 : 1]
       const foot = seen(by.stake.x, by.stake.out)
-      drawMooring(tris, [foot.x, foot.y], onBoat(end, lie), metre, { stake, tied, seed, mirror: time * 1.7 })
+      drawMooring(tris, [foot.x, foot.y], onBoat(end, lie), metre, { stake, tied, seed, mirror: time * 1.7, post: berth.post })
     }
     layer.air(Math.min(1, at.d / 0.5))
     layer.mesh.position.z = -800 + horizon * at.d * 0.8

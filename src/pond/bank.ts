@@ -18,6 +18,7 @@ import { Buoy, type Knock, Log, LOG_THICK, type Round } from './log'
 import type { PondColors } from './palette'
 import { LIFT, Rock, type Sea } from './rock'
 import type { Blow, Solid } from './skip'
+import { LANDING_OUT, landingRound, landingX, underLanding } from './landing'
 import { type By, grassBy, NEAR } from './verge'
 import { steppingStones, STONE } from './stepping'
 import type { Seat } from './turtles'
@@ -82,6 +83,7 @@ const EDGE = {
   driftwood: { rx: 55, ry: 4, y: 0, deep: 0, climb: 0, square: 2 },
 } as const
 const EDGED = Object.keys(EDGE) as (keyof typeof EDGE)[]
+const PLANKS: Bulk = { x: 0, y: 0, rx: 34, ry: 26, top: 15, kind: 'hard', sound: 'wood', keep: 0.4 }
 const SLAB: Bulk = { x: 0, y: 1, rx: 17, ry: 7, top: 6, kind: 'hard', sound: 'stone', keep: 0.45 }
 
 interface Live {
@@ -143,6 +145,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
   /** The path to the willow, stone by stone. */
   let steps: BankMesh[] = []
   let stepStage = -1
+  let landing: BankMesh | null = null
   let years = 0
   let width = 1
   let horizon = 1
@@ -184,7 +187,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
     })
   function lookRound() {
     const path = steppingStones(width, horizon).map(({ x, d }) => ({ x, y: horizon * (1 - d), r: 33 * sizeAt(d) }))
-    standing = [...ownBut(), ...path]
+    standing = [...ownBut(), ...path, ...landingRound(width)]
     round = [...standing, ...clear()]
   }
 
@@ -227,6 +230,15 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
     return { x: p.x, y: p.y - y * k, z: l.mesh.root.position.z + 0.5, px: k, rx, ry, deep, climb, square }
   }
 
+  function layLanding() {
+    if (!landing) {
+      landing = buildStanding({ pictures: [{ name: 'pier', variant: 0, x: 0, y: 0 }], sway: null, foot: null }, paints, BANK_PX, BANK_PX)
+      root.add(landing.root)
+    }
+    // As far off as its end: a boat lying along it is before it.
+    landing.root.position.set(landingX(width), 0, -800 + (horizon - LANDING_OUT) * 0.8)
+  }
+
   function layPath() {
     const path = steppingStones(width, horizon)
     while (steps.length > path.length) unlay(steps.pop()!)
@@ -267,7 +279,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
     const hump = where('willow')
     at('hump', 0, hump.x, hump.y, hump.s, 4)
     // Down at the very front, their feet out of sight.
-    NEAR.forEach((x, i) => at('near', i, x * width, -2, 1.3, 6))
+    NEAR.forEach((x, i) => underLanding(x * width, width) || at('near', i, x * width, -2, 1.3, 6))
     for (const [name, g] of grass)
       if (!here.has(name)) {
         unlay(g.mesh)
@@ -372,6 +384,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
       width = w
       horizon = hz
       layPath()
+      layLanding()
       // Another size of water is another pond to it: somewhere on that.
       lookRound()
       log.place(width, horizon, round)
@@ -490,6 +503,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
         const k = BANK_PX * m.root.scale.x
         out.push({ ...SLAB, id: m, x: m.root.position.x, y: m.root.position.y - SLAB.y * k, rx: SLAB.rx * k, ry: SLAB.ry * k, top: SLAB.top * k })
       }
+      if (landing) for (const { x, y } of landingRound(width)) out.push({ ...PLANKS, id: landing, x, y, rx: PLANKS.rx * BANK_PX, ry: PLANKS.ry * BANK_PX, top: PLANKS.top * BANK_PX })
       return out
     },
     path: () => ({ stones: steps.map((m) => ({ x: m.root.position.x, y: m.root.position.y, s: m.root.scale.x })), hump: where('willow') }),
