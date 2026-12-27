@@ -79,6 +79,17 @@ const HULLS: Record<Exclude<Craft, 'raft'>, { stations: Station[]; far: number; 
   },
 }
 
+/** From the middle to the further end, metres. */
+export const HALF: Record<Craft, number> = { sampan: 2.3, basket: 1.22, hooded: 3.15, skiff: 1.95, raft: 2.9 }
+/** Where the end that is tied is, and how high: ahead of the middle, bow or stern. */
+export const TIED: Record<Craft, readonly [bow: V, stern: V]> = {
+  sampan: [[2.2, 0.58, 0], [-2.1, 0.54, 0]],
+  basket: [[1.2, 0.46, 0], [-1.2, 0.46, 0]],
+  hooded: [[3, 0.7, 0], [-2.6, 0.7, 0]],
+  skiff: [[1.9, 0.5, 0], [-1.9, 0.5, 0]],
+  raft: [[2.5, 0.22, 0], [-2.4, 0.12, 0]],
+}
+
 /** Who goes in which: the same one every time for a seed. */
 export function styleOf(craft: Craft, seed: number): Style {
   const r = dice(seed ^ 0x51ab)
@@ -119,10 +130,12 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
     if (m === undefined) return [at.x + x * metre, at.y + (y + away * slant) * metre]
     return [at.x + (x + 0.07 * Math.sin(u * 7 + m)) * metre, at.y + (away * slant - y * 0.85) * metre]
   }
+  // Near by there is more of it to be seen.
+  const fine = Math.min(1, Math.max(0, (metre - 12) / 8))
   const line = (p: V, q: V, wa: number, wb: number, light: number, k = 1) => bar(out, put(p), put(q), Math.max(0.8, wa * metre), Math.max(0.8, wb * metre), light, alpha * k)
-  const quad = (p: V, q: V, r: V, t: V, light: number) => {
+  const quad = (p: V, q: V, r: V, t: V, light: number, low = light, k = 1) => {
     const [a1, b1, c1, d1] = [put(p), put(q), put(r), put(t)]
-    for (const v of [a1, b1, c1, c1, b1, d1]) out.corner(v[0], v[1], light, alpha)
+    for (const [v, l] of [[a1, light], [b1, light], [c1, low], [c1, low], [b1, light], [d1, low]] as const) out.corner(v[0], v[1], l, alpha * k)
   }
 
   const LAMP: V = style.craft === 'hooded' ? [2.05, 0.82, 0] : style.craft === 'basket' ? [0.85, 0.8, 0] : [0.55, 0.75, 0]
@@ -167,7 +180,7 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
     const side = (k: number, light: number) => {
       for (let i = 0; i + 1 < stations.length; i += 1) {
         const [e, f] = [stations[i], stations[i + 1]]
-        quad([e.top, e.high, k * e.wide], [f.top, f.high, k * f.wide], [e.foot, -0.05, k * e.low], [f.foot, -0.05, k * f.low], light)
+        quad([e.top, e.high, k * e.wide], [f.top, f.high, k * f.wide], [e.foot, -0.05, k * e.low], [f.foot, -0.05, k * f.low], light, light * (1 - 0.42 * fine))
       }
     }
     /** A line along that side, `u` of the way up it. */
@@ -181,6 +194,7 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
       quad([e.top, e.high, e.wide], [f.top, f.high, f.wide], [e.top, e.high, -e.wide], [f.top, f.high, -f.wide], hull.inside)
     }
     if (style.craft === 'basket') plank(-near, 1, 0.09, 0.7)
+    if (fine && m === undefined) inside(hull)
     // The square end that is turned away, before whoever is in it; the other after.
     const end = (e: Station) => quad([e.top, e.high, e.wide], [e.top, e.high, -e.wide], [e.foot, -0.05, e.low], [e.foot, -0.05, -e.low], 0.46)
     const [stern, bow] = [stations[0], stations[stations.length - 1]]
@@ -204,11 +218,48 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
       }
     }
     if (style.craft === 'hooded') plank(near, 0.6, 0.06, 0.5)
+    if (fine) {
+      // The planks, and where the water has been.
+      if (style.craft !== 'basket') for (const u of [0.3, 0.7]) plank(near, u, 0.022, hull.near * 0.45, 0.8 * fine)
+      plank(near, 0.08, 0.05, 0.02, 0.55 * fine)
+      plank(near, 0.9, 0.03, hull.near * 0.4, 0.6 * fine)
+    }
     plank(near, 1, 0.07, hull.rim)
   }
   if (lamp > 0) line([LAMP[0], LAMP[1] - 0.35, 0], [LAMP[0], LAMP[1] + 0.07, 0], 0.14, 0.14, 2)
   if (!beyond) paddle()
   if (o.who > 0) tackle()
+
+  /** What there is in it, near enough to see: the ribs, the seats across it, and a paddle left lying. */
+  function inside({ stations, inside: light, rim }: (typeof HULLS)[Exclude<Craft, 'raft'>]) {
+    const wideAt = (f: number) => {
+      const i = Math.max(1, stations.findIndex((e) => e.top >= f))
+      const [e, g] = [stations[i - 1], stations[i]]
+      const u = Math.min(1, Math.max(0, (f - e.top) / (g.top - e.top || 1)))
+      return e.wide + (g.wide - e.wide) * u
+    }
+    const [from, to] = [stations[0].top, stations[stations.length - 1].top]
+    // The shade the near side throws in it, and its bottom boards.
+    for (let i = 1; i + 2 < stations.length; i += 1) {
+      const [e, g] = [stations[i], stations[i + 1]]
+      quad([e.top, e.high * 0.85, near * e.wide * 0.9], [g.top, g.high * 0.85, near * g.wide * 0.9], [e.top, e.high * 0.7, near * e.wide * 0.1], [g.top, g.high * 0.7, near * g.wide * 0.1], light * 0.35, light * 0.8, 0.8 * fine)
+    }
+    for (let f = from + 0.5; f < to - 0.4; f += 0.42) {
+      const w = wideAt(f)
+      line([f, 0.4, -near * w * 0.96], [f, 0.22, -near * w * 0.3], 0.035, 0.03, light * 0.45, 0.7 * fine)
+    }
+    const seats = style.craft === 'basket' ? [0] : style.craft === 'hooded' ? [-1.35, 2.35] : [-1.05, 0.15, 1.2]
+    for (const f of seats) {
+      const w = wideAt(f) * 0.93
+      const high = 0.4
+      quad([f - 0.13, high, -w], [f - 0.13, high, w], [f + 0.13, high, -w], [f + 0.13, high, w], Math.min(0.92, rim * 0.5 + 0.34), undefined, fine)
+      line([f + 0.14 * (s > 0 ? -1 : 1), high - 0.03, -w], [f + 0.14 * (s > 0 ? -1 : 1), high - 0.03, w], 0.04, 0.04, light * 0.4, fine)
+    }
+    if (o.who > 0.5 || style.craft === 'basket') return
+    const [a1, b1, c1]: V[] = style.craft === 'hooded' ? [[-2.1, 0.46, 0.12], [-0.6, 0.46, 0.02], [0.1, 0.46, -0.03]] : [[-1.35, 0.46, 0.16], [0.35, 0.46, 0.02], [1.05, 0.46, -0.04]]
+    line(a1, b1, 0.055, 0.055, 0.78, fine)
+    line(b1, c1, 0.12, 0.2, 0.7, fine)
+  }
 
   /** Bamboo side by side, tied across, the thin ends bent up ahead; a box to sit on and a basket for the catch. */
   function raft() {
@@ -217,6 +268,7 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
       const i = near < 0 ? n - 1 - j : j
       const l = -0.6 + (1.2 * i) / (n - 1)
       const light = 0.58 + 0.16 * (i % 2) - 0.05 * (i % 3)
+      if (fine) line([-2.4, 0.01, l - 0.09 * near], [1.75, 0.01, l - 0.09 * near], 0.07, 0.07, 0.1, 0.8 * fine)
       line([-2.4 - 0.08 * (i % 3), 0.06, l], [1.7, 0.06, l], 0.17, 0.15, light)
       line([1.7, 0.06, l], [2.45, 0.2, l * 0.96], 0.15, 0.12, light)
       line([2.45, 0.2, l * 0.96], [2.95, 0.48, l * 0.9], 0.12, 0.09, light + 0.06)
@@ -359,6 +411,42 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
       fill(out, [[fx - 0.08, fy], [fx - 0.09 + f, fy - 0.24], [fx - 0.09 + f, fy - 0.42], [fx + 0.1 + f, fy - 0.42], [fx + 0.09, fy - 0.24], [fx + 0.05, fy]], (x, y) => put([x, y, 0]), 1, alpha * w)
     } else if (a.laid < 0.98) bar(out, put([fx, fy - 0.05, 0]), put([fx, fy + 0.14, 0]), 1.3, 1.1, 1, alpha * w * (1 - a.laid))
   }
+}
+
+/**
+ * What an empty boat is tied to: a bamboo stake in the water by the bank, and
+ * the rope to it, hanging. `foot` is where the stake stands, px, and `metre`
+ * one there; `end` is where the rope is made fast in the boat. `tied`: 0..1.
+ */
+export function drawMooring(out: Tris, foot: P, end: P, metre: number, o: { stake: number; tied: number; seed: number; mirror: number }) {
+  const [x, y] = foot
+  const lean = 0.05 + 0.1 * ((o.seed % 7) / 7)
+  const wide = Math.max(1.2, 0.1 * metre)
+  const on = (up: number): P => [x + lean * up * metre, y + up * metre]
+  // Upside down in the water, broken by it.
+  for (let i = 0; i < 6; i += 1) {
+    const at = (k: number): P => [x + (lean * k * 0.2 + 0.05 * Math.sin(k * 1.7 + o.mirror)) * metre, y - k * 0.17 * metre]
+    bar(out, at(i), at(i + 1), wide, wide, 0.3, 0.3 * o.stake * (1 - i / 8))
+  }
+  bar(out, on(-0.04), on(1.25), wide * 1.1, wide * 0.9, 0.5, o.stake)
+  // Lit down one side, darker at the joints and where it is wet.
+  bar(out, [on(0.1)[0] - wide * 0.22, on(0.1)[1]], [on(1.23)[0] - wide * 0.2, on(1.23)[1]], wide * 0.3, wide * 0.3, 0.84, 0.8 * o.stake)
+  for (const up of [0.36, 0.78, 1.12]) bar(out, on(up - 0.018), on(up + 0.018), wide * 1.3, wide * 1.3, 0.16, 0.8 * o.stake)
+  bar(out, on(-0.04), on(0.12), wide * 1.1, wide * 1.1, 0.08, 0.6 * o.stake)
+  if (o.tied <= 0) return
+  const thick = Math.max(0.9, 0.045 * metre)
+  for (const up of [0.6, 0.65, 0.7]) bar(out, on(up - 0.02), on(up + 0.02), wide * 1.5, wide * 1.5, up === 0.65 ? 0.4 : 0.92, o.tied)
+  const from = on(0.65)
+  const sag = 0.16 * metre
+  const hang = (u: number): P => [from[0] + (end[0] - from[0]) * u, from[1] + (end[1] - from[1]) * u - sag * 4 * u * (1 - u)]
+  for (let i = 0; i < 8; i += 1) bar(out, hang(i / 8), hang((i + 1) / 8), thick, thick, 0.9, o.tied)
+}
+
+/** Where a point of the boat is on the screen, for a boat lying so. */
+export function onBoat([f, u, l]: V, at: Lie): P {
+  const [c, s] = [Math.cos(at.way), Math.sin(at.way)]
+  const across = f * c - l * s
+  return [at.x + (across - u * at.heel) * at.metre, at.y + (u + across * at.heel + (f * s + l * c) * at.slant) * at.metre]
 }
 
 /** Where a point in the boat is on the water: along `x`, and `out` from whoever looks. */

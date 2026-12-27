@@ -6,7 +6,7 @@
  * it. After a while somewhere the line is wound in, the rod laid down and the
  * paddle taken up, and the fishing goes on in another place: how the boat gets
  * there is `boat.ts`, and how all of it is drawn `boatArt.ts`. After dark there
- * is a lamp in the boat, and late at night it lies at the bank with nobody in it.
+ * is a lamp in the boat, and late at night it is tied up with nobody in it.
  *
  * The line is a line: as long as it is, with something on the end that has
  * weight. Nothing puts the hook where it ought to be. The rod goes up, the line

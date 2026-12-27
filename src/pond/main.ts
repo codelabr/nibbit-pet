@@ -12,7 +12,7 @@ import { isRtl } from '../shared/i18n'
 import { resolveTheme } from '../shared/prefs'
 import { yearsOld } from './age'
 import { createBackdrop } from './backdrop'
-import { createBank } from './bank'
+import { BANK_PX, createBank } from './bank'
 import { BANK_KINDS } from './bankArt'
 import { bridge, type HopStatus } from './bridge'
 import { createClumps } from './clumps'
@@ -128,6 +128,12 @@ async function main() {
     stir: (x, y, wide, hard) => backdrop.stir(x, y, wide, hard),
     // A boat's length to either side; and what stands before it is tall enough to hide it from further off.
     taken: (x, y) => mouth.covers(x, y) || clumps.spots().some((c) => Math.abs(c.x - x) < c.r + 26 && c.y - y < 12 && c.y - y > -26),
+    leaf: () => ({ x: home.pad.x, y: home.pad.surfaceY() }),
+    hump: () => 58 * BANK_PX * bank.path().hump.s,
+    growing: () => clumps.spots(),
+    has: (kind) => bank.has(kind),
+    // What a boat being rowed goes round: all that stays where it is.
+    round: () => [...bank.standing(), ...clumps.spots(), { x: home.pad.x, y: home.pad.surfaceY(), r: 96 }],
   })
   /** Which way the day's wind takes what drifts, and how hard. */
   const drive = (weather.wind === 'calm' ? 0.35 : weather.wind === 'breezy' ? 0.8 : 1.3) * weather.dir
@@ -195,7 +201,7 @@ async function main() {
   })
   const skipper = createSkipper(paints, {
     view: () => ({ middle: width / 2, horizon }),
-    solids: () => [...bank.solids(), ...clumps.solids(), ...home.solids()],
+    solids: () => [...bank.solids(), ...clumps.solids(), ...home.solids(), ...shore.solids()],
     knock: (on, s) => knock(on, s, sound()),
     ripple: (x, y, s) => backdrop.ripple(x, y, s),
     plop: (s) => plop(s, sound()),
@@ -313,7 +319,7 @@ async function main() {
     const wet = raining(weather, d)
     backdrop.setSky(now, night)
     backdrop.setRain(wet)
-    shore.setTime(now.sun.alt, d.getHours() + d.getMinutes() / 60, wet ? 1 : 0, { sunday: d.getDay() === 0, breeze: weather.dir, boats: (cast?.day ?? dayOf(snap.pond.seed, snap.pond.born, snap.today)).boats })
+    shore.setTime(now.sun.alt, d.getHours() + d.getMinutes() / 60, wet ? 1 : 0, { sunday: d.getDay() === 0, breeze: weather.dir, boats: (cast?.day ?? dayOf(snap.pond.seed, snap.pond.born, snap.today)).boats, on: d.getTime() - d.getTimezoneOffset() * 6e4 })
     visitors.setTime({ seed: snap.pond.seed, born: snap.pond.born, today: snap.today, sun: now.sun.alt, hour: d.getHours() + d.getMinutes() / 60, wet, cast })
     sunAlt = now.sun.alt
   }
@@ -839,7 +845,7 @@ async function main() {
     setOff: () => shore.setOff(),
     visitors: () => visitors.debug(),
     callVisitors: (there: boolean, evening: boolean) => visitors.call(there ? 1 : 0, evening),
-    solids: () => [...bank.solids(), ...clumps.solids(), ...home.solids()].map((s) => ({ ...s, id: undefined, hit: undefined })),
+    solids: () => [...bank.solids(), ...clumps.solids(), ...home.solids(), ...shore.solids()].map((s) => ({ ...s, id: undefined, hit: undefined })),
     stones: () => skipper.debug(),
     callEgrets: () => shore.callEgrets(),
     // The far bank some time later, with the sun where it would be by then.
@@ -875,7 +881,8 @@ async function main() {
     if (!closing) requestAnimationFrame(frame)
   }
   function step(now: number) {
-    const dt = Math.min(0.033, (now - then) / 1000)
+    // The first frame may be from before `then`.
+    const dt = Math.min(0.033, Math.max(0, now - then) / 1000)
     then = now
     const t = now / 1000
     wind.advance(t)

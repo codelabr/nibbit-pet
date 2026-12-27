@@ -110,6 +110,10 @@ export interface Bank {
   bear: (load: number) => void
   /** What stands or lies in the water, for whoever goes about in it: circles, without the log. */
   round: () => readonly Round[]
+  /** ...only what is the bank's own, and stays there. */
+  standing: () => readonly Round[]
+  /** Whether the pond is old enough to have one. */
+  has: (kind: BankKind) => boolean
   /** ...and the log, wherever it has got to. */
   drifting: () => Round | null
   /** Everything a thrown stone can run into. */
@@ -149,6 +153,8 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
   const grass = new Map<string, { mesh: BankMesh; key: string; sway: Sway }>()
   /** What the log goes round, and seconds until that is looked at again. */
   let round: Round[] = []
+  /** Of those, what stays where it is. */
+  let standing: Round[] = []
   let lookIn = 0
   /** How much further up the log the water stands than it would on a flat pond, units. */
   let behind = 0
@@ -175,7 +181,8 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
       return (BULK[l.kind] ?? []).map((b) => ({ x: p.x + b.x * BANK_PX * p.s, y: p.y - b.y * BANK_PX * p.s, r: b.rx * BANK_PX * p.s }))
     })
     const path = steppingStones(width, horizon).map(({ x, d }) => ({ x, y: horizon * (1 - d), r: 33 * sizeAt(d) }))
-    round = [...own, ...path, ...clear()]
+    standing = [...own, ...path]
+    round = [...standing, ...clear()]
   }
 
   function place(l: Live) {
@@ -459,6 +466,8 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
       place(l)
     },
     round: () => round,
+    standing: () => standing,
+    has: (kind) => live.has(kind),
     drifting() {
       if (!live.has('driftwood')) return null
       const p = where('driftwood')

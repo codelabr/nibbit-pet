@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import type { BankKind } from './bankArt'
+import { type BerthKind, berthOf } from './berth'
 import { drawBeast } from './cattleArt'
 import { sizeAt, slantAt } from './depth'
 import { drawEgret } from './egretArt'
@@ -9,9 +11,11 @@ import { createFisher, type Fisher } from './fisher'
 import { type Body, Folk, PATH } from './folk'
 import { drawFisher, drawKite, drawPerson } from './folkArt'
 import { Herd } from './herd'
+import type { Round } from './log'
 import type { PondColors } from './palette'
 import { seasonOf } from './grove'
 import { paintShore, STRIP } from './shoreArt'
+import type { Solid } from './skip'
 
 /**
  * The far bank and what goes on there: the painting of it (`shoreArt.ts`)
@@ -116,6 +120,8 @@ export interface Shore {
   root: THREE.Group
   /** Where each boat is, px, and how long a metre is there. */
   afloat: () => { x: number; y: number; metre: number }[]
+  /** The boats tied up near by, for a thrown stone to run into. */
+  solids: () => Solid[]
   /** The boats, which are on the pond and so not on the river. */
   boat: THREE.Object3D
   /** The pond is this old, which its trees show. */
@@ -123,7 +129,7 @@ export interface Shore {
   layout: (width: number, horizon: number, height: number) => void
   setColors: (c: PondColors, night: number) => void
   /** The sun's height and the hour, for who is out; and how damp it is, 0..1. */
-  setTime: (sun: number, hour: number, damp: number, day?: { sunday: boolean; breeze: 1 | -1; boats?: number }) => void
+  setTime: (sun: number, hour: number, damp: number, day?: { sunday: boolean; breeze: 1 | -1; boats?: number; on?: number }) => void
   step: (dt: number, t: number, wind: number) => void
   /** Where things are, for checking from a console; and the boats, told to go. */
   debug: () => unknown
@@ -133,11 +139,23 @@ export interface Shore {
   dispose: () => void
 }
 
+/** What of the bank a berth is by. */
+const BY: Partial<Record<BerthKind, BankKind>> = { hump: 'willow', cattail: 'cattail' }
+
 export interface Surface {
   ripple: (x: number, y: number, s: number) => void
   stir: (x: number, y: number, width: number, hard: number) => void
   /** Whether something stands there that a boat would have to go round. */
   taken: (x: number, y: number) => boolean
+  /** The middle of the frog's leaf. */
+  leaf: () => { x: number; y: number }
+  /** Half the width of the willow's hump. */
+  hump: () => number
+  /** What stands or floats on the pond as far as a berth goes, and all of it that a boat goes round. */
+  growing: () => Round[]
+  round: () => readonly Round[]
+  /** Whether there is one on the bank yet. */
+  has: (kind: BankKind) => boolean
 }
 
 export function createShore(seed: number, calm: boolean, surface: Surface): Shore {
@@ -169,6 +187,8 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
     uWind: { value: 0 },
     uMist: { value: 0.3 },
   }
+  /** The darkest and the lightest of what is near by at night. */
+  const moonlit = { dark: new THREE.Color(), light: new THREE.Color() }
   // All see-through, so that they are laid on each other from the back: edges
   // blended with what is really behind them, not with the water.
   const flat = { transparent: true, depthWrite: false } as const
@@ -183,13 +203,20 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
     const attr = new THREE.BufferAttribute(tris.data, 4)
     attr.setUsage(THREE.DynamicDrawUsage)
     geometry.setAttribute('aAt', attr)
-    const material = new THREE.ShaderMaterial({ uniforms: { ...shared, uFar: { value: far } }, vertexShader: LIFE_VERT, fragmentShader: LIFE_FRAG, side: THREE.DoubleSide, ...flat })
+    const material = new THREE.ShaderMaterial({ uniforms: { ...shared, uDark: { value: new THREE.Color() }, uLight: { value: new THREE.Color() }, uFar: { value: far } }, vertexShader: LIFE_VERT, fragmentShader: LIFE_FRAG, side: THREE.DoubleSide, ...flat })
     const mesh = new THREE.Mesh(geometry, material)
     mesh.frustumCulled = false
     root.add(mesh)
     return {
       tris,
       mesh,
+      /** `k`: how near by it is, 0..1: with less air before it, and at night with the moon on it, as on what grows there. */
+      air(k: number) {
+        const { uFar, uDark, uLight } = material.uniforms
+        uFar.value = far * (1 - k)
+        uDark.value.copy(shared.uDark.value).lerp(moonlit.dark, k * dim)
+        uLight.value.copy(shared.uLight.value).lerp(moonlit.light, k * dim)
+      },
       send() {
         geometry.setDrawRange(0, tris.n)
         attr.clearUpdateRanges()
@@ -285,9 +312,11 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
   }
   /** How many are out today; the first boat is somebody's who lives here, and lies at the bank when it is not. */
   let out = 1
+  /** Which day it is, for where an empty boat lies: from the hour they go out to the next. */
+  let today = 0
   let season = 0
   const fishers: Fisher[] = fleet(seed, Math.floor(Date.now() / 864e5), 2).map((style, i) => {
-    const layer = lively(4200, 0.1)
+    const layer = lively(9000, 0.1)
     root.remove(layer.mesh)
     boats.add(layer.mesh)
     return createFisher({
@@ -300,6 +329,15 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       world: () => ({ width, horizon, time, lamp }),
       // Lines get crossed: they keep well off each other.
       near: (x, away) => fishers.some((f, j) => j !== i && f.shown && Math.abs(f.craft.x - x) < 16 && Math.abs(f.craft.out - away) < 40),
+      berth: (half) => berthOf({ seed: seed + i * 131, day: today, half, pond: { width, water: horizon, leaf: surface.leaf(), hump: surface.hump() }, round: surface.growing(), has: (kind) => !BY[kind] || surface.has(BY[kind]), not: fishers.flatMap((f, j) => (j !== i && f.berth ? [f.berth] : [])) }),
+      blocked(x, away) {
+        const at = seen(x, away)
+        return surface.round().some((o) => {
+          // Half of itself to either side.
+          const r = o.r + 1.4 * at.metre
+          return ((o.x - at.x) / r) ** 2 + ((o.y - at.y) / (r * slantAt(at.d))) ** 2 < 1
+        })
+      },
     })
   })
   const others = () => fishers.filter((f) => f.shown)
@@ -320,6 +358,13 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       season = next
       if (map) paint()
     },
+    solids: () =>
+      boats.visible
+        ? others().filter((f) => f.berth && !f.craft.going).map((f) => {
+            const at = seen(f.craft.x, f.craft.out)
+            return { id: f, x: at.x, y: at.y, rx: f.half * at.metre, ry: 0.62 * at.metre * slantAt(at.d) + 2, top: 0.45 * at.metre, kind: 'hard' as const, sound: 'wood' as const, keep: 0.3, hit: (blow) => f.knock(blow.hard, Math.sign(at.x - blow.x) || 1) }
+          })
+        : [],
     afloat: () => others().map((f) => seen(f.craft.x, f.craft.out)),
     boat: boats,
     layout(w, hz, high) {
@@ -348,7 +393,11 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       shared.uLight.value.set(c.bank).lerp(new THREE.Color(c.skyLow), 0.5 - 0.2 * night)
       shared.uAir.value.set(c.skyLow)
       shared.uLamp.value.set(c.moon)
+      moonlit.dark.set(c.line).lerp(new THREE.Color(c.pad), 0.3)
+      moonlit.light.set(c.belly)
       dim = night
+      cattle.air(0)
+      edge.air(0)
     },
     setTime(sun, hour, damp, day) {
       folk.hours(hour, { ...day, wet: damp > 0.5 })
@@ -357,6 +406,7 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       there = sun > -5 || (hour > 12 && hour < 22) || (hour >= 4 && hour < 12)
       lamp = Math.min(1, Math.max(0, (1 - sun) / 6))
       out = day?.boats ?? out
+      today = Math.floor((day?.on ?? Date.now()) / 864e5 - 4 / 24)
       fishers.forEach((f, i) => f.want(i < Math.max(1, out), there && i < out))
       // Thickest about sunrise, gone by the middle of the morning, back a little at night.
       const early = hour < 12 ? Math.exp(-(((sun - 4) / 14) ** 2)) : 0.35 * Math.exp(-((sun / 10) ** 2))

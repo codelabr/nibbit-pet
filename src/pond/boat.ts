@@ -76,9 +76,16 @@ export class Boat {
     return this.goal !== null
   }
 
-  go(goal: { x: number; out: number }) {
+  /** Whether it is that near to where it is going, metres. */
+  nearGoal(far: number): boolean {
+    return this.goal !== null && Math.hypot(this.goal.x - this.x, this.goal.out - this.out) < far
+  }
+
+  /** `on`: it is on its way already, and only goes somewhere else. */
+  go(goal: { x: number; out: number }, on = false) {
     this.goal = goal
     this.laying = false
+    if (on && this.doing === 'stroke') return
     // From where it is held the blade goes forward first.
     this.begin('stroke', PULL[1] + 0.02)
     this.onSide = 0
