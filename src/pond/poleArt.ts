@@ -3,7 +3,7 @@ import { POLE } from '../pet/paint/things.ts'
 import type { Standing } from './bankMesh.ts'
 
 /**
- * The record pole: bamboo, stood on the leaf the record reached, and carried
+ * The record pole: bamboo, stood in the water by the leaf the record reached, and carried
  * over the frog's shoulder once it is passed. Painted upright from its foot;
  * whoever holds it leans it.
  */

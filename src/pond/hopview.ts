@@ -5,15 +5,16 @@ import { buildFrog, LID_PARKED, type FrogRig } from '../pet/model'
 import { buildPad, type LilyPad, PAD_R, PAD_Y } from '../pet/pad'
 import { type PoseName, PoseSpring } from '../pet/poses'
 import { drawBank } from './bankArt'
-import { type BankMesh, buildStanding } from './bankMesh'
+import { type BankMesh, buildStanding, type Standing } from './bankMesh'
 import { aim, airtime, distance, height, HOLD_MAX, holdFor, landOn, streak, strength, type Verdict } from './hop'
 import { HopCam } from './hopcam'
 import { CARRIED, drawPole, POLE } from './poleArt'
-import { createCanal } from './canal'
+import { createCanal, HALF } from './canal'
 import { createCanalLife } from './canalLife'
 import type { PondColors } from './palette'
-import { courseOf, type Leaf, leafAt, LOG_LONG, river } from './river'
+import { besideLeaf, clearOf, courseOf, type Leaf, leafAt, LOG_LONG, river } from './river'
 import { project, type View } from './tiers'
+import { createPool } from './pool'
 import { REST, Turn, viewOf } from './turn'
 
 /**
@@ -41,6 +42,8 @@ const AHEAD = 16
 const AGAIN_S = 1
 /** Shown how, on the first leaf with nothing done: the first time; again after that; and to somebody who knows it, seconds. */
 const SHOW_IN = { first: 1.2, again: 6, idle: 7 }
+/** How far down it floats once it has fallen in, in frogs. */
+const AFLOAT = 0.4
 /** Report played time this often, seconds. */
 const REPORT_S = 5
 
@@ -147,11 +150,11 @@ export function createGame(d: GameDeps): Game {
   }
   // What a leaf can be instead of a lotus leaf, drawn as the bank draws them.
   const props = new Map<string, Prop[]>()
-  const propOf = (kind: 'bounce' | 'log' | 'stone', i: number): Prop => {
+  const propOf = (kind: 'lily' | 'log' | 'stone', i: number): Prop => {
     const list = props.get(kind) ?? []
     props.set(kind, list)
     if (!list[i]) {
-      const drawing = drawBank(kind === 'bounce' ? 'waterLily' : kind === 'log' ? 'driftwood' : 'stone', 1)
+      const drawing: Standing = kind === 'lily' ? { pictures: [{ name: 'lilyBloom', variant: i % 3, x: 0, y: 0 }], sway: null, foot: 2 } : drawBank(kind === 'log' ? 'driftwood' : 'stone', 1)
       const mesh = buildStanding(drawing, d.paints, 1.25, 1.25)
       cast.add(mesh.root)
       list[i] = { mesh, kind }
@@ -162,10 +165,12 @@ export function createGame(d: GameDeps): Game {
   const canal = createCanal(0x51ed, d.calm)
   root.add(canal.root)
   let course: (z: number) => number = () => 0
+  /** Where things stand by a leaf, this round: they are asked for every frame, and it is always the same place. */
+  const places = new Map<string, { x: number; z: number }[]>()
   const life = createCanalLife(d.paints, d.ripple, d.calm)
   cast.add(life.root)
 
-  // Three perfect landings in a row: the next leaf flowers.
+  // Three perfect landings in a row: a lotus flowers by the next leaf.
   const bloom = buildLotus(drawLotus(4), d.paints, 1.1)
   bloom.root.visible = false
   cast.add(bloom.root)
@@ -173,36 +178,24 @@ export function createGame(d: GameDeps): Game {
   // The frog, seen from behind.
   const rig: FrogRig = buildFrog(d.colors)
   cast.add(rig.root)
+  // The water round it when it has fallen in. Before it is given a pole: that stays dry.
+  const pool = createPool(rig, d.colors, d.calm)
+  cast.add(pool.root)
+  let soaked = false
+  /** Seconds to the next ring round the lotus's stem. */
+  let stemIn = 0
   const limbs = new PoseSpring('backSit')
   const pose = (p: PoseName) => limbs.set(p)
   // Its shadow on the water: the cue to depth.
   const shadowMat = new THREE.MeshBasicMaterial({ color: d.colors.line, transparent: true, vertexColors: true, depthWrite: false })
   const shadow = new THREE.Mesh(softDisc(), shadowMat)
   cast.add(shadow)
-  // The record: a bamboo pole, standing on its leaf or over the frog's shoulder.
-  const pole = buildStanding(drawPole(), d.paints, 1, 1)
+  // The record: a bamboo pole, standing in the water by its leaf or over the frog's shoulder.
+  const pole = buildStanding({ ...drawPole(), foot: 0 }, d.paints, 1, 1)
   cast.add(pole.root)
   const carried = buildStanding(drawPole(), d.paints, 0.01, 1)
   holdPole(carried)
   rig.body.add(carried.root)
-  // The water over a frog that is in it: drawn into the depth buffer only,
-  // after the pond and before the frog, so what is under the line is not drawn
-  // and what is there instead is the water that was there already.
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }))
-  under.renderOrder = 1
-  under.visible = false
-  cast.add(under)
-  // Painted things have soft edges and go after everything solid, so all of
-  // this has to go after them in turn, among what is transparent.
-  rig.root.traverse((o) => {
-    const m = (o as THREE.Mesh).material as THREE.Material | undefined
-    // What was see-through already (its spots) lies on the skin.
-    o.renderOrder = m?.transparent ? 3 : 2
-  })
-  rig.root.traverse((o) => {
-    const m = (o as THREE.Mesh).material as THREE.Material | undefined
-    if (m) m.transparent = true
-  })
 
   // The score: a number that comes up out of the water before the frog, as the
   // skipping stones' do, and stands there taller once the round is over.
@@ -341,6 +334,7 @@ export function createGame(d: GameDeps): Game {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     leaves = river({ seed, bank: d.bank(), wind: d.wind, calm: d.calm, pondSteps: 2 })
     course = courseOf(seed)
+    places.clear()
     canal.plant(seed, course)
   }
 
@@ -410,6 +404,8 @@ export function createGame(d: GameDeps): Game {
   async function endRound() {
     state = 'sunk'
     sunkAt = 0
+    // It comes up where there is water to come up in, and not under the edge of a leaf.
+    Object.assign(frog, clearOf(frog, leaves, t))
     face = 0
     pose('surface')
     const pads = pads0
@@ -534,11 +530,28 @@ export function createGame(d: GameDeps): Game {
   /** The rule everything on the pond stands by: as near as it is low on the water. */
   const deep = (y: number) => -800 + 0.8 * (horizon - y)
 
+  function by(n: number, what: 'lily' | 'bloom' | 'pole') {
+    const key = `${what}${n}`
+    let at = places.get(key)
+    if (!at) {
+      const size = { lily: { wide: 0.1, tall: 0 }, bloom: { wide: 0.12, tall: 1.4 }, pole: { wide: 0.05, tall: 1.4 } }[what]
+      at = besideLeaf(leaves, n, { ...size, course, half: HALF })
+      places.set(key, at)
+    }
+    return at
+  }
+  /** The first of them, and then others well away from it. */
+  function some(all: { x: number; z: number }[], many: number, apart: number) {
+    const out: typeof all = []
+    for (const p of all) if (out.length < many && out.every((q) => Math.hypot(p.x - q.x, p.z - q.z) > apart)) out.push(p)
+    return out
+  }
+
   function drawLeaves() {
     for (const p of pads) p.root.visible = false
     bloom.root.visible = false
     for (const list of props.values()) for (const pr of list) pr.mesh.root.visible = false
-    const used = { bounce: 0, log: 0, stone: 0 }
+    const used = { lily: 0, log: 0, stone: 0 }
     for (const l of leaves) {
       if (l.z < cam.z - 1.2 || l.z > cam.z + AHEAD) continue
       const at = leafAt(l, t)
@@ -552,17 +565,36 @@ export function createGame(d: GameDeps): Game {
         pad.root.scale.setScalar(s)
         pad.setLoad(l.n === on && state !== 'air')
       }
-      if (l.kind !== 'pad') {
+      // On what is drawn at the leaf's own place while it is carried in from the pond, and by the river everywhere else.
+      const beside = (o: { x: number; z: number }) => (l.n === on ? onLeaf(at.x + o.x, at.z + o.z) : toScreen(at.x + o.x, at.z + o.z))
+      if (l.kind === 'bounce') {
+        // Water lilies in flower about it, on the water: this is one that throws you on.
+        for (const o of some(by(l.n, 'lily'), 3, l.r)) {
+          const f = propOf('lily', used.lily++)
+          const q = beside(o)
+          f.mesh.root.visible = true
+          f.mesh.root.position.set(q.x, q.y, deep(q.y) + 1)
+          f.mesh.root.scale.setScalar(q.scale * 0.8)
+        }
+      }
+      if (l.kind === 'log' || l.kind === 'stone') {
         const pr = propOf(l.kind, used[l.kind]++)
         pr.mesh.root.visible = true
-        const ps = p.scale * (l.kind === 'log' ? 1.1 : l.kind === 'stone' ? 0.8 : 0.7)
+        const ps = p.scale * (l.kind === 'log' ? 1.1 : 0.8)
         pr.mesh.root.position.set(p.x, p.y - 6 * ps, depth + 1)
         pr.mesh.root.scale.set(ps * (l.kind === 'log' ? Math.max(0.35, Math.abs(Math.cos(at.angle))) * (LOG_LONG / 2) : 1), ps, 1)
       }
-      if (l.n === flowerOn && l.kind === 'pad') {
+      const stem = l.n === flowerOn && l.kind === 'pad' ? by(l.n, 'bloom')[0] : undefined
+      if (stem) {
+        const q = beside(stem)
         bloom.root.visible = true
-        bloom.root.position.set(p.x + PAD_R * 0.45 * s, p.y + 4 * s, depth + 2)
-        bloom.root.scale.setScalar(p.scale)
+        bloom.root.position.set(q.x, q.y, deep(q.y) + 1)
+        bloom.root.scale.setScalar(q.scale)
+        // It stands in the water, and moves in it.
+        if (stemIn <= 0 && !d.calm) {
+          stemIn = 1.1
+          d.ripple(q.x, q.y, 0.2)
+        }
       }
     }
   }
@@ -582,7 +614,7 @@ export function createGame(d: GameDeps): Game {
     const p = onLeaf(frog.x, frog.z)
     const size = d.size * p.scale
     const lift = frog.h * view.unit * p.scale
-    const sink = state === 'sunk' ? Math.max(0, 1 - sunkAt * 3) * size * 0.9 + size * 0.25 : 0
+    const sink = state === 'sunk' ? Math.max(0, 1 - sunkAt * 3) * size * 0.9 + size * AFLOAT : 0
     rig.root.position.set(p.x, p.y + lift - sink, 0)
     rig.root.scale.setScalar(size)
     // Up again, it shakes the water off its head, laughing.
@@ -592,9 +624,12 @@ export function createGame(d: GameDeps): Game {
     rig.setGape(laugh)
     // From behind it is the backs of its eyes that show.
     rig.setView(rig.turn.rotation.y)
-    under.visible = state === 'sunk'
-    under.position.set(p.x, p.y - size, size * 2)
-    under.scale.set(size * 3, size * 2, 1)
+    if (soaked !== (state === 'sunk')) {
+      soaked = !soaked
+      pool.soak(soaked)
+      if (soaked) pool.stir(1.6)
+    }
+    pool.step(dt, p.x, p.y, 0, size, (horizon - p.y) / horizon)
     // Winding up: lower and wider, the throat swelling.
     const wind = state === 'hold' ? strength(held) : 0
     rig.body.scale.set(1 + wind * 0.1, 1 - wind * 0.18, 1 + wind * 0.1)
@@ -612,7 +647,10 @@ export function createGame(d: GameDeps): Game {
     pole.root.visible = false
     if (!carrying && best > 0 && leaves[best]) {
       const at = leafAt(leaves[best], t)
-      const q = toScreen(at.x, at.z)
+      // Not where a lotus has come up.
+      const stem = best === flowerOn ? by(best, 'bloom')[0] : undefined
+      const foot = by(best, 'pole').find((o) => !stem || Math.hypot(o.x - stem.x, o.z - stem.z) > 0.4) ?? { x: leaves[best].r, z: 0 }
+      const q = toScreen(at.x + foot.x, at.z + foot.z)
       pole.root.position.set(q.x, q.y, deep(q.y) + 1)
       // Never too small to make out: far off, it is the one thing to aim for.
       pole.root.scale.setScalar(Math.max(24 / POLE, (d.size * q.scale) / 100))
@@ -772,6 +810,7 @@ export function createGame(d: GameDeps): Game {
         if (ticketOut && sunkAt >= AGAIN_S + 1.2) tiredOut()
       }
       for (const p of pads) if (p.root.visible) p.step(dt, performance.now())
+      stemIn -= dt
       drawLeaves()
       drawBanks()
       life.step(dt, { from: cam.z - Math.min(turn.back, 1), at: onScreen, course, horizon, ...d.weather(), clear: (x, z) => leaves.every((l) => Math.abs(l.z - z) > 2 || Math.hypot(l.x - x, l.z - z) > l.r * (l.kind === 'log' ? LOG_LONG : 1) + 0.35) })
@@ -797,6 +836,7 @@ export function createGame(d: GameDeps): Game {
     setColors(c, night) {
       rig.setColors(c)
       canal.setColors(c, night)
+      pool.setColors(c, night)
       life.setColors(new THREE.Color(c.line).lerp(new THREE.Color(c.near), 0.35), c.moon)
       for (const p of pads) p.setColors({ water: c.water })
       shadowMat.color.set(c.line)
@@ -812,8 +852,7 @@ export function createGame(d: GameDeps): Game {
       shadowMat.dispose()
       pole.dispose()
       carried.dispose()
-      under.geometry.dispose()
-      under.material.dispose()
+      pool.dispose()
       hud.remove()
       finger.remove()
     },

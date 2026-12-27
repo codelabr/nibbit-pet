@@ -279,7 +279,7 @@ async function main() {
     camera.updateProjectionMatrix()
     backdrop.layout(width, height - GROUND_PX, horizon)
     shore.layout(width, horizon, height - GROUND_PX)
-    home.layout(width, height)
+    home.layout(width, height, horizon)
     clumps.layout(width, horizon, { x: home.pad.x, y: horizon - home.pad.surfaceY() })
     bank.layout(width, horizon)
     life.layout(width, horizon)
@@ -327,7 +327,7 @@ async function main() {
   function recolour() {
     colors = tint()
     paints.setColors(colors)
-    home.setColors(colors)
+    home.setColors(colors, night)
     visitors.setColors(colors)
     game.setColors(colors, night)
     mouth.setLamp(colors.moon)

@@ -12,8 +12,8 @@ import { keepOff, part, scatter, type Speck, speck, step as weedStep } from './d
 import { livesAt, sizeAt } from './depth'
 import { metreAt } from './far'
 import { SLANT, type Stroke } from './hand'
-import { slabSize } from '../pet/paint/things'
-import { createLap, type Shore } from './lap'
+import { PEBBLE_SUNK, pebblesAt, slabSize } from '../pet/paint/things'
+import { createLap, type Heap, type Shore } from './lap'
 import { Buoy, type Knock, Log, LOG_THICK, type Round } from './log'
 import type { PondColors } from './palette'
 import { LIFT, Rock, type Sea } from './rock'
@@ -230,6 +230,15 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
     return { x: p.x, y: p.y - y * k, z: l.mesh.root.position.z + 0.5, px: k, rx, ry, deep, climb, square }
   }
 
+  /** The pebbles at the water: each an oval there, as wide as it is and its foot where it is painted. */
+  function heap(): Heap | null {
+    const l = live.get('pebbles')
+    if (!l) return null
+    const p = where('pebbles')
+    const stones = pebblesAt(l.stage).map(([, x, y, rx, ry]): Heap['stones'][number] => [x, -y - ry * 0.12, rx * 0.97, ry * (PEBBLE_SUNK - 0.12)])
+    return { x: p.x, y: p.y, z: l.mesh.root.position.z - 1, px: p.s * BANK_PX, rx: 62, ry: 14, stones }
+  }
+
   function layLanding() {
     if (!landing) {
       landing = buildStanding({ pictures: [{ name: 'pier', variant: 0, x: 0, y: 0 }], sway: null, foot: null }, paints, BANK_PX, BANK_PX)
@@ -378,7 +387,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
         place(l)
       }
       sow()
-      lap.set(edges())
+      lap.set(edges(), heap())
     },
     layout(w, hz) {
       width = w
@@ -391,7 +400,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
       for (const l of live.values()) place(l)
       if (stepStage >= 0) sow()
       lap.setHorizon(horizon)
-      lap.set(edges())
+      lap.set(edges(), heap())
     },
     step(dt, t, wind, sea) {
       if (!calm) {

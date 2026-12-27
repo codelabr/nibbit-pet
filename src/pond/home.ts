@@ -2,11 +2,13 @@ import * as THREE from 'three'
 import { buildEnvelope } from '../pet/blossom'
 import { GROUND_PX } from '../pet/geometry'
 import type { LotusMesh, LotusPaints } from '../pet/lotus'
-import { buildFrog, LID_PARKED, type FrogRig, type PetColors } from '../pet/model'
+import { buildFrog, LID_PARKED, type FrogRig } from '../pet/model'
 import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_RY, PAD_Y } from '../pet/pad'
 import { plant, PoseSpring } from '../pet/poses'
 import { type CroakPlan, planCroak } from '../pet/croak'
 import { type DipPhase, dipAt, OUT } from './dip'
+import type { PondColors } from './palette'
+import { createPool } from './pool'
 import { Rock, type Sea } from './rock'
 import type { Solid } from './skip'
 
@@ -58,9 +60,9 @@ export interface Home {
   /** Hidden while Leaf Hop has the frog. */
   setShown: (on: boolean) => void
   hit: (x: number, y: number) => 'frog' | 'envelope' | null
-  layout: (width: number, height: number) => void
+  layout: (width: number, height: number, horizon: number) => void
   step: (dt: number, now: number, sea: Sea) => void
-  setColors: (colors: PetColors) => void
+  setColors: (colors: PondColors, night: number) => void
   dispose: () => void
 }
 
@@ -71,7 +73,7 @@ export interface HomeDrive {
   croak: (plan: CroakPlan) => void
 }
 
-export function createHome(colors: PetColors, paints: LotusPaints, size: number, calm: boolean, drive: HomeDrive): Home {
+export function createHome(colors: PondColors, paints: LotusPaints, size: number, calm: boolean, drive: HomeDrive): Home {
   const root = new THREE.Group()
   const pad = buildPad({ water: colors.water }, paints.album, calm)
   pad.setShown(true)
@@ -79,6 +81,9 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   const rig: FrogRig = buildFrog(colors)
   rig.root.scale.setScalar(size)
   root.add(rig.root)
+  // The water round it when it is in it. Before it is given anything to hold: that stays dry.
+  const pool = createPool(rig, colors, calm)
+  root.add(pool.root)
   const limbs = new PoseSpring('sit')
   const rock = new Rock()
   const envelope: LotusMesh = buildEnvelope(paints)
@@ -86,37 +91,17 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   rig.body.add(envelope.root)
   pad.setLoad(true)
 
-  // The water over it when it is in it: only in the depth buffer, after the
-  // pond and before the frog, as on the river (`hopview.ts`). The frog has to
-  // go after everything see-through for that, but only then.
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }))
-  under.renderOrder = 1
-  under.visible = false
-  root.add(under)
-  const parts: { o: THREE.Object3D; m: THREE.Material; clear: boolean }[] = []
-  rig.root.traverse((o) => {
-    const m = (o as THREE.Mesh).material as THREE.Material | undefined
-    if (m) parts.push({ o, m, clear: m.transparent })
-  })
-  function wet(on: boolean) {
-    under.visible = on
-    for (const { o, m, clear } of parts) {
-      o.renderOrder = on ? (clear ? 3 : 2) : 0
-      m.transparent = on || clear
-    }
-  }
-
   // What it throws up going in and coming out: a handful of drops, one of
   // which is always the first to land.
   const spray = { geometry: new THREE.SphereGeometry(1, 10, 8), material: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.85 }) }
   const drops = Array.from({ length: 12 }, () => {
     const mesh = new THREE.Mesh(spray.geometry, spray.material)
     mesh.visible = false
-    mesh.renderOrder = 4
+    mesh.renderOrder = 5
     root.add(mesh)
     return { mesh, vx: 0, vy: 0, floor: 0 }
   })
-  const tint = (c: PetColors) => spray.material.color.set(c.eye).lerp(new THREE.Color(c.water), 0.35)
+  const tint = (c: PondColors) => spray.material.color.set(c.eye).lerp(new THREE.Color(c.water), 0.35)
   tint(colors)
   function throwUp(x: number, y: number, hard: number, lean: number) {
     if (calm) return
@@ -141,6 +126,7 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   }
 
   let height = 1
+  let horizon = 1
   let wide = 1
   /** How long it has been diving, seconds; -1: it is not. */
   let dip = -1
@@ -162,6 +148,8 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
   const side = () => (pad.x > wide / 2 ? -1 : 1)
   /** Where it goes in: past the edge of the leaf by most of itself. */
   const beside = () => ({ x: pad.x + side() * (PAD_R + size * 0.7), y: pad.surfaceY() - 14 })
+  /** Where it is in the water. */
+  const wade = { x: 0, y: 0 }
   /** The middle of it, which it turns about in the air, in frogs. */
   const MIDDLE = 0.42
 
@@ -169,7 +157,7 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
     if (dip < 0) return
     dip = -1
     phase = 'done'
-    wet(false)
+    pool.soak(false)
     pad.setLoad(true)
     limbs.set(holding ? 'hold' : 'sit')
     rig.setGape(0)
@@ -189,7 +177,8 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       pad.setLoad(false)
       pad.kick(420)
     } else if (next === 'under') {
-      wet(true)
+      pool.soak(true)
+      pool.stir(1.6)
       drive.ripple(at.x, at.y, 1.5)
       drive.plop(1.3)
       throwUp(at.x, at.y, 1, way * 0.5)
@@ -199,14 +188,16 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       limbs.set('kick')
       drive.ripple(at.x, at.y, 0.45)
       drive.plop(0.35)
+      pool.stir(1)
       ringIn = 0.7
     } else if (next === 'climb') {
       limbs.set('leap')
       drive.ripple(at.x, at.y, 1)
       drive.plop(0.6)
+      pool.stir(1.6)
       throwUp(at.x, at.y, 0.7, -way * 0.7)
     } else if (next === 'shake') {
-      wet(false)
+      pool.soak(false)
       limbs.set('sit')
       pad.setLoad(true)
       pad.splash(0.8)
@@ -236,8 +227,9 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
     const shake = d.phase === 'shake' ? Math.sin((d.u - 0.45) * 44) * 0.3 * Math.max(0, Math.min(1, (d.u - 0.45) * 12)) * (1 - d.u) ** 0.8 : 0
     rig.turn.rotation.set(0, way * d.face * 0.95 + shake, lean + (d.over ? 0 : pad.roll() * 1.3))
     rig.shadow.visible = d.over === 0
-    under.position.set(x, at.y - size * 1.5, size * 2)
-    under.scale.set(size * 3, size * 3, 1)
+    // It leaves the rings of its way out behind it.
+    wade.x = d.phase === 'climb' ? wade.x : x
+    wade.y = at.y
     const swell = croak && dip < croak.duration + 0.05 ? Math.sin((Math.PI * dip) / (croak.duration + 0.05)) * croak.swell : 0
     rig.throat.scale.setScalar(1 + 0.6 * swell)
     // A gasp when it is touched; and up again, it laughs.
@@ -255,8 +247,9 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
     return d
   }
 
-  function layout(width: number, h: number) {
+  function layout(width: number, h: number, hz: number) {
     height = h
+    horizon = hz
     wide = width
     pad.setAt(Math.max(PAD_R + 4, width - PAD_INSET), 0)
   }
@@ -409,9 +402,11 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       rig.head.rotation.x = pitch
       rig.setView(yaw * 0.5 + (dip >= 0 ? rig.turn.rotation.y : 0))
       rig.shadow.position.y = 0.004
+      pool.step(dt, wade.x, wade.y, 0, size, (horizon - wade.y) / horizon)
     },
-    setColors(c) {
+    setColors(c, night) {
       rig.setColors(c)
+      pool.setColors(c, night)
       pad.setColors({ water: c.water })
       tint(c)
     },
@@ -421,8 +416,7 @@ export function createHome(colors: PetColors, paints: LotusPaints, size: number,
       envelope.dispose()
       spray.geometry.dispose()
       spray.material.dispose()
-      under.geometry.dispose()
-      under.material.dispose()
+      pool.dispose()
     },
   }
 }

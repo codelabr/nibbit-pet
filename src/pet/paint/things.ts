@@ -207,12 +207,18 @@ const PEBBLES: [number, number, number, number, number][] = [
   [52, 6, 7, 4, 0.42],
   [-56, 2, 8, 5, 0.62],
 ]
-function pebbles(c: Ctx, stage: number) {
+/** All of them at a stage, the ones further off first: which, x, y, half across, half high, how light. */
+export function pebblesAt(stage: number): [number, number, number, number, number, number][] {
   const all = PEBBLES.slice(0, 6 + stage).map((p, i): [number, ...typeof p] => [i, ...p])
   const r = rand(12)
   // Small ones in among them.
   for (let i = 0; i < 11 + stage * 2; i += 1) all.push([20 + i, jig(r, 48), 3 + 7 * r(), 2 + 2.4 * r(), 1.3 + 1.2 * r(), 0.3 + 0.4 * r()])
-  for (const [i, x, y, rx, ry, l] of all.sort((a, b) => a[2] - b[2])) cobble(c, 60 + i, x, y, rx, ry * 0.96, l, 0.62)
+  return all.sort((a, b) => a[2] - b[2])
+}
+/** How far down from its middle the water stands on one, of half its height. */
+export const PEBBLE_SUNK = 0.62
+function pebbles(c: Ctx, stage: number) {
+  for (const [i, x, y, rx, ry, l] of pebblesAt(stage)) cobble(c, 60 + i, x, y, rx, ry * 0.96, l, PEBBLE_SUNK)
 }
 
 /** How many different stepping stones there are; each three times over, with none, some and much of the years on it. */
@@ -332,6 +338,10 @@ function lily(c: Ctx, r: Rand) {
   blade(c, r, edge, 0, 0, rx, ry, { light: 0.36, ribs: 21, relief: 0.8 })
   c.restore()
   // Its flower's shade on it, and the flower: low and wide, star upon star.
+  lilyBloom(c, r)
+}
+/** Its flower by itself, floating: with its shade on what it lies on. */
+function lilyBloom(c: Ctx, r: Rand) {
   for (let i = 3; i > 0; i -= 1) fill(c, oval(1, -1, 17 + i * 2, 3.4 + i * 0.7), tone(0.05, 0.13))
   c.save()
   c.translate(-4, -4)
@@ -526,6 +536,7 @@ export const THINGS = {
   slab: { box: [-22, -18, 22, 14], variants: 3 * SLAB_SHAPES, paint: (c, _, v) => slab(c, v) },
   log: { box: [-58, -41, 58, 6], variants: 1, paint: (c, r) => log(c, r) },
   lily: { box: [-49, -23, 49, 21], variants: 1, paint: (c, r) => lily(c, r) },
+  lilyBloom: { box: [-31, -24, 28, 6], variants: 3, paint: (c, r) => lilyBloom(c, r) },
   weed: { box: [-4, -2, 4, 3], variants: 4, paint: weed },
   pole: { box: [-6, -POLE - 2, 6, 1], variants: 1, paint: (c, r) => pole(c, r) },
   flint: { box: [-17, -9, 17, 12], variants: 3, paint: flint },

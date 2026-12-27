@@ -11,7 +11,7 @@
  * leaf that drifted while somebody looked away would make a round unwinnable
  * by waiting, and that is not a skill.
  *
- * What floats on it comes from the bank: water lilies give leaves that bounce
+ * What floats on it comes from the bank: leaves with water lilies about them bounce
  * you on, driftwood a long log that turns slowly, stepping stones a place that
  * does not move. With none of those, lotus leaves only, and still enough of
  * them for any round.
@@ -160,6 +160,69 @@ export function leafAt(l: Leaf, t: number): { x: number; z: number; angle: numbe
     z: l.z + l.sway * s,
     angle: l.spin * t + l.phase,
   }
+}
+
+export interface Beside {
+  /** How wide what stands there is, from its middle, world units. */
+  wide: number
+  /** How far up the screen it reaches, as far as that is away on the water: what lies there it stands in front of. */
+  tall: number
+  /** Where the middle of the river is, that far away, and how far from there it is still water. */
+  course: (z: number) => number
+  half: number
+}
+
+/**
+ * Places in the water by the `n`th leaf, from its middle, the best first: for
+ * what grows or stands there. Nothing comes up through a leaf. Each is past the
+ * edge of it, to a side or behind, clear of every other leaf however they sway,
+ * off the way the frog comes and goes, and rather not before the next leaves.
+ */
+export function besideLeaf(leaves: readonly Leaf[], n: number, o: Beside): { x: number; z: number }[] {
+  const l = leaves[n]
+  if (!l) return []
+  const around = leaves.filter((q) => q !== l && Math.abs(q.z - l.z) < 5)
+  const found: { x: number; z: number; good: number }[] = []
+  for (const far of [0, 0.12, 0.25])
+    for (let deg = -20; deg <= 200; deg += 10) {
+      const a = (deg * Math.PI) / 180
+      const out = l.r + o.wide + 0.04 + far
+      const at = { x: out * Math.cos(a), z: out * Math.sin(a) }
+      const [x, z] = [l.x + at.x, l.z + at.z]
+      const room = Math.min(...around.map((q) => Math.hypot(q.x - x, q.z - z) - q.r * (q.kind === 'log' ? LOG_LONG : 1) - SWAY_REACH * (q.sway + l.sway) - o.wide), 1)
+      if (room < 0.02 || Math.abs(x - o.course(z)) > o.half - o.wide - 0.3) continue
+      let good = Math.min(room, 0.3) - far
+      for (const q of [leaves[n - 1], leaves[n + 1]]) if (q) good -= Math.max(0, 0.3 + o.wide - offLine(l, q, x, z))
+      for (const q of around) if (q.z > z && q.z - z < o.tall && Math.abs(q.x - x) < q.r + o.wide) good -= 0.25
+      found.push({ ...at, good })
+    }
+  return found.sort((a, b) => b.good - a.good)
+}
+
+/** How far a place is from the way between two leaves. */
+function offLine(a: Leaf, b: Leaf, x: number, z: number): number {
+  const [dx, dz] = [b.x - a.x, b.z - a.z]
+  const u = Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz)))
+  return Math.hypot(a.x + dx * u - x, a.z + dz * u - z)
+}
+
+/** How much water a frog wants about it, from its middle. */
+const ELBOWS = 0.46
+
+/** The nearest place to `p` with room for a frog to come up in, clear of the leaves; failing that, the clearest there is near it. */
+export function clearOf(p: { x: number; z: number }, leaves: readonly Leaf[], t: number): { x: number; z: number } {
+  const near = leaves.filter((l) => Math.abs(l.z - p.z) < 3).map((l) => ({ ...leafAt(l, t), r: l.r * (l.kind === 'log' ? LOG_LONG : 1) }))
+  const room = (x: number, z: number) => Math.min(9, ...near.map((l) => Math.hypot(l.x - x, l.z - z) - l.r))
+  let best = { x: p.x, z: p.z }
+  let most = room(p.x, p.z)
+  for (let far = 0.08; far <= 1.2 && most < ELBOWS; far += 0.08)
+    for (let i = 0; i < 16; i += 1) {
+      const a = (i / 16) * Math.PI * 2
+      const at = { x: p.x + far * Math.cos(a), z: p.z + far * Math.sin(a) }
+      const r = room(at.x, at.z)
+      if (r > most) [best, most] = [at, r]
+    }
+  return best
 }
 
 /** How far a leaf can be from its rest point, per unit of `sway` (z, and 0.4 of it across). */
