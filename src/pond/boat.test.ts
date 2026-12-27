@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Angler, LINE, ROD } from './angler.ts'
 import { Boat, broadside, newPlace, paddleAt, poseAt, PULL, SHAFT, wrap } from './boat.ts'
-import { CRAFTS, drawBoat, fleet, styleOf } from './boatArt.ts'
+import { CORNERS, CRAFTS, drawBoat, fleet, styleOf } from './boatArt.ts'
 import { downAt, metreAt, outAt, Tris } from './far.ts'
 import { dice } from './weather.ts'
 
@@ -248,9 +248,9 @@ test('no two boats out are the same, and each kind keeps within what there is to
     for (const way of [0, 0.9, 1.57, 2.6, 3.14, 4.2, 5.5]) {
       const b = new Boat()
       b.way = way
-      const t = new Tris(4200)
-      for (const mirror of [0.3, undefined]) drawBoat(t, b, new Angler(4), { x: 0, y: 0, metre: 20, slant: 0.1, way, heel: 0.03 }, { who: 1, lamp: 1, mirror, style: styleOf(craft, 5) })
-      assert.ok(t.n > 500 && t.n < 4200 - 600, `${craft}: ${t.n}`)
+      const t = new Tris(CORNERS)
+      for (const mirror of [0.3, undefined]) drawBoat(t, b, new Angler(4), { x: 0, y: 0, metre: 60, slant: 0.1, way, heel: 0.03 }, { who: 1, lamp: 1, mirror, style: styleOf(craft, 5) })
+      assert.ok(t.n > 500 && t.n < CORNERS - 1500, `${craft}: ${t.n}`)
       for (let i = 0; i < t.n * 4; i += 1) assert.ok(Number.isFinite(t.data[i]), craft)
     }
 })

@@ -38,6 +38,8 @@ export const livesAt = (d: number) => {
   return sizeAt(d) * (TRUE + (1 - TRUE) * u * u * (3 - 2 * u))
 }
 const TRUE = 0.5
+/** How many times its own size that is there: 1 far out, twice under your nose. */
+export const drawnUp = (d: number) => livesAt(d) / (sizeAt(d) * TRUE)
 
 /** How much of a step towards you shows as one down the screen there, against a step across. */
 export const slantAt = (d: number) => SLANT * sizeAt(d)

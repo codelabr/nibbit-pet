@@ -128,9 +128,9 @@ async function main() {
     stir: (x, y, wide, hard) => backdrop.stir(x, y, wide, hard),
     // A boat's length to either side; and what stands before it is tall enough to hide it from further off.
     taken: (x, y) => mouth.covers(x, y) || clumps.spots().some((c) => Math.abs(c.x - x) < c.r + 26 && c.y - y < 12 && c.y - y > -26),
-    leaf: () => ({ x: home.pad.x, y: home.pad.surfaceY() }),
     hump: () => 58 * BANK_PX * bank.path().hump.s,
-    growing: () => clumps.spots(),
+    // It leaves the frog the water beside its leaf to dive in.
+    lying: () => [...bank.landmarks(), ...clumps.spots(), { x: home.pad.x, y: home.pad.surfaceY(), r: 170 }],
     has: (kind) => bank.has(kind),
     // What a boat being rowed goes round: all that stays where it is.
     round: () => [...bank.standing(), ...clumps.spots(), { x: home.pad.x, y: home.pad.surfaceY(), r: 96 }],

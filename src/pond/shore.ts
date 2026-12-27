@@ -5,8 +5,8 @@ import { drawBeast } from './cattleArt'
 import { sizeAt, slantAt } from './depth'
 import { drawEgret } from './egretArt'
 import { Egrets, outside } from './egrets'
-import { ashore, downAt, METRE, metreAt, outAt, PASTURE, type Put, Tris } from './far'
-import { fleet } from './boatArt'
+import { ashore, boatAt, downAt, METRE, metreAt, outAt, PASTURE, type Put, Tris } from './far'
+import { CORNERS, fleet } from './boatArt'
 import { createFisher, type Fisher } from './fisher'
 import { type Body, Folk, PATH } from './folk'
 import { drawFisher, drawKite, drawPerson } from './folkArt'
@@ -109,9 +109,11 @@ void main() {
 const LIFE_FRAG = /* glsl */ `
 ${COLOUR}
 uniform float uFar;
+uniform float uDeep;
 varying vec2 vLight;
 void main() {
-  gl_FragColor = vec4(colourOf(vLight.x, vLight.x > 1.5 ? 0.0 : uFar), vLight.y);
+  float light = vLight.x < 1.0 ? pow(max(vLight.x, 0.0), uDeep) : vLight.x;
+  gl_FragColor = vec4(colourOf(light, light > 1.5 ? 0.0 : uFar), vLight.y);
   #include <colorspace_fragment>
 }
 `
@@ -140,19 +142,17 @@ export interface Shore {
 }
 
 /** What of the bank a berth is by. */
-const BY: Partial<Record<BerthKind, BankKind>> = { hump: 'willow', cattail: 'cattail' }
+const BY: Partial<Record<BerthKind, BankKind>> = { hump: 'willow' }
 
 export interface Surface {
   ripple: (x: number, y: number, s: number) => void
   stir: (x: number, y: number, width: number, hard: number) => void
   /** Whether something stands there that a boat would have to go round. */
   taken: (x: number, y: number) => boolean
-  /** The middle of the frog's leaf. */
-  leaf: () => { x: number; y: number }
   /** Half the width of the willow's hump. */
   hump: () => number
   /** What stands or floats on the pond as far as a berth goes, and all of it that a boat goes round. */
-  growing: () => Round[]
+  lying: () => Round[]
   round: () => readonly Round[]
   /** Whether there is one on the bank yet. */
   has: (kind: BankKind) => boolean
@@ -187,8 +187,8 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
     uWind: { value: 0 },
     uMist: { value: 0.3 },
   }
-  /** The darkest and the lightest of what is near by at night. */
-  const moonlit = { dark: new THREE.Color(), light: new THREE.Color() }
+  /** The darkest and the lightest of what is near by, as everything else on the water has them. */
+  const near = { dark: new THREE.Color(), light: new THREE.Color() }
   // All see-through, so that they are laid on each other from the back: edges
   // blended with what is really behind them, not with the water.
   const flat = { transparent: true, depthWrite: false } as const
@@ -203,19 +203,21 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
     const attr = new THREE.BufferAttribute(tris.data, 4)
     attr.setUsage(THREE.DynamicDrawUsage)
     geometry.setAttribute('aAt', attr)
-    const material = new THREE.ShaderMaterial({ uniforms: { ...shared, uDark: { value: new THREE.Color() }, uLight: { value: new THREE.Color() }, uFar: { value: far } }, vertexShader: LIFE_VERT, fragmentShader: LIFE_FRAG, side: THREE.DoubleSide, ...flat })
+    const material = new THREE.ShaderMaterial({ uniforms: { ...shared, uDark: { value: new THREE.Color() }, uLight: { value: new THREE.Color() }, uFar: { value: far }, uDeep: { value: 1 } }, vertexShader: LIFE_VERT, fragmentShader: LIFE_FRAG, side: THREE.DoubleSide, ...flat })
     const mesh = new THREE.Mesh(geometry, material)
     mesh.frustumCulled = false
     root.add(mesh)
     return {
       tris,
       mesh,
-      /** `k`: how near by it is, 0..1: with less air before it, and at night with the moon on it, as on what grows there. */
+      /** `k`: how near by it is, 0..1: with less air before it, and as dark and as light as what grows there. */
       air(k: number) {
-        const { uFar, uDark, uLight } = material.uniforms
+        const { uFar, uDeep, uDark, uLight } = material.uniforms
         uFar.value = far * (1 - k)
-        uDark.value.copy(shared.uDark.value).lerp(moonlit.dark, k * dim)
-        uLight.value.copy(shared.uLight.value).lerp(moonlit.light, k * dim)
+        // Half way between is half way to the eye, as on what is painted, and not half the light.
+        uDeep.value = 1 + k
+        uDark.value.copy(shared.uDark.value).lerp(near.dark, k)
+        uLight.value.copy(shared.uLight.value).lerp(near.light, k)
       },
       send() {
         geometry.setDrawRange(0, tris.n)
@@ -316,7 +318,7 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
   let today = 0
   let season = 0
   const fishers: Fisher[] = fleet(seed, Math.floor(Date.now() / 864e5), 2).map((style, i) => {
-    const layer = lively(9000, 0.1)
+    const layer = lively(CORNERS, 0.1)
     root.remove(layer.mesh)
     boats.add(layer.mesh)
     return createFisher({
@@ -329,7 +331,7 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       world: () => ({ width, horizon, time, lamp }),
       // Lines get crossed: they keep well off each other.
       near: (x, away) => fishers.some((f, j) => j !== i && f.shown && Math.abs(f.craft.x - x) < 16 && Math.abs(f.craft.out - away) < 40),
-      berth: (half) => berthOf({ seed: seed + i * 131, day: today, half, pond: { width, water: horizon, leaf: surface.leaf(), hump: surface.hump() }, round: surface.growing(), has: (kind) => !BY[kind] || surface.has(BY[kind]), not: fishers.flatMap((f, j) => (j !== i && f.berth ? [f.berth] : [])) }),
+      berth: (half) => berthOf({ seed: seed + i * 131, day: today, half, pond: { width, water: horizon, hump: surface.hump() }, round: surface.lying(), has: (kind) => !BY[kind] || surface.has(BY[kind]), not: fishers.flatMap((f, j) => (j !== i && f.berth ? [f.berth] : [])) }),
       blocked(x, away) {
         const at = seen(x, away)
         return surface.round().some((o) => {
@@ -362,7 +364,8 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       boats.visible
         ? others().filter((f) => f.berth && !f.craft.going).map((f) => {
             const at = seen(f.craft.x, f.craft.out)
-            return { id: f, x: at.x, y: at.y, rx: f.half * at.metre, ry: 0.62 * at.metre * slantAt(at.d) + 2, top: 0.45 * at.metre, kind: 'hard' as const, sound: 'wood' as const, keep: 0.3, hit: (blow) => f.knock(blow.hard, Math.sign(at.x - blow.x) || 1) }
+            const metre = boatAt(at.d)
+            return { id: f, x: at.x, y: at.y, rx: f.half * metre, ry: 0.62 * metre * slantAt(at.d) + 2, top: 0.45 * metre, kind: 'hard' as const, sound: 'wood' as const, keep: 0.3, hit: (blow) => f.knock(blow.hard, Math.sign(at.x - blow.x) || 1) }
           })
         : [],
     afloat: () => others().map((f) => seen(f.craft.x, f.craft.out)),
@@ -393,8 +396,8 @@ export function createShore(seed: number, calm: boolean, surface: Surface): Shor
       shared.uLight.value.set(c.bank).lerp(new THREE.Color(c.skyLow), 0.5 - 0.2 * night)
       shared.uAir.value.set(c.skyLow)
       shared.uLamp.value.set(c.moon)
-      moonlit.dark.set(c.line).lerp(new THREE.Color(c.pad), 0.3)
-      moonlit.light.set(c.belly)
+      near.dark.copy(line)
+      near.light.set(c.belly)
       dim = night
       cattle.air(0)
       edge.air(0)

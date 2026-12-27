@@ -1,32 +1,58 @@
 // node --test src/pond/berth.test.ts
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { BERTHS, berthAt, berthOf, type Pond, roomAt, through, wayTo } from './berth.ts'
-import { CRAFTS, HALF, styleOf } from './boatArt.ts'
-import { downAt, metreAt, Tris } from './far.ts'
+import { BERTHS, berthAt, berthOf, middleOf, type Pond, roomAt, through, wayTo } from './berth.ts'
+import { CRAFTS, ENDS, HALF, styleOf } from './boatArt.ts'
+import { boatAt, downAt, metreAt, Tris } from './far.ts'
+import { drawnUp, sizeAt, slantAt } from './depth.ts'
 import { createFisher } from './fisher.ts'
 import type { Round } from './log.ts'
+import { steppingStones } from './stepping.ts'
+import { BANK_AT } from './bankArt.ts'
 import { dice } from './weather.ts'
 
-const pondOf = (width: number, height: number): Pond => ({ width, water: Math.round((height - 4) * 0.66), leaf: { x: width - 112, y: 48 }, hump: 90 })
+const pondOf = (width: number, height: number): Pond => ({ width, water: Math.round((height - 4) * 0.66), hump: 80 })
 const SIZES = [[1024, 700], [1280, 680], [1536, 816], [1920, 1040], [2560, 1400], [3440, 1400]] as const
 
-test('every berth is on the screen, this side of the pond, and out of the way of the frog and its dive', () => {
+/** The dry places there are: the slabs of the path, and the willow's hump. */
+const dry = (pond: Pond) => [
+  ...steppingStones(pond.width, pond.water).map(({ x, d }) => ({ x, y: pond.water * (1 - d), rx: 34 * sizeAt(d), ry: 34 * slantAt(d) })),
+  { x: BANK_AT.willow.x * pond.width, y: pond.water * (1 - BANK_AT.willow.y), rx: pond.hump, ry: pond.hump * 0.22 },
+]
+
+test('every berth is on the screen, this side of the pond, and clear of the frog', () => {
   for (const [w, h] of SIZES)
     for (const kind of BERTHS)
       for (const craft of CRAFTS)
         for (const u of [0, 0.5, 1]) {
           const pond = pondOf(w, h)
-          const b = berthAt(kind, HALF[craft], pond, u)
+          const b = berthAt(kind, pond, u)
           const what = `${kind} ${craft} ${w}x${h} at ${u}`
           assert.ok(b.d > 0.45 && b.d < 0.96, `${what}: ${b.d}`)
           assert.ok(roomAt(b, HALF[craft], pond, []) >= 0, what)
-          const right = b.x + HALF[craft] * metreAt(b.d)
-          const y = pond.water * (1 - b.d)
-          // Its leaf, and where it goes in beside it, down at the front.
-          if (y < 100) assert.ok(right < pond.leaf.x - 86 - 50, `${what}: ${right}`)
-          else if (y < 140) assert.ok(right < pond.leaf.x - 86, `${what}: ${right}`)
+          assert.ok(middleOf(b, HALF[craft]) + HALF[craft] * boatAt(b.d) < w - 112 - 86 - 64, what)
         }
+})
+
+test('one end of it lies against dry land, near enough to step out', () => {
+  for (const [w, h] of SIZES)
+    for (const kind of BERTHS)
+      for (const craft of CRAFTS)
+        for (const u of [0, 0.3, 0.7, 1]) {
+          const pond = pondOf(w, h)
+          const b = berthAt(kind, pond, u)
+          const y = pond.water * (1 - b.d)
+          // Not one of them short of it, nor further on to it than an end would be drawn up.
+          const over = dry(pond).map((o) => 1 - Math.hypot((b.x - o.x) / o.rx, (b.x === o.x ? 0 : y - o.y) / o.ry))
+          assert.ok(Math.max(...over) > 0 && Math.max(...over) < 0.75, `${kind} ${craft} ${w}x${h} at ${u}: ${Math.max(...over).toFixed(2)}`)
+        }
+})
+
+test('near by it is as big as what it lies beside, and far out as big as a boat is', () => {
+  assert.ok(Math.abs(boatAt(0.1) / metreAt(0.1) - 1) < 1e-9)
+  // The least of them but the basket is longer than the frog's leaf is wide.
+  for (const craft of CRAFTS) if (craft !== 'basket') assert.ok(2 * HALF[craft] * boatAt(0.9) > 230, craft)
+  for (let d = 0.05; d < 1; d += 0.01) assert.ok(boatAt(d + 0.01) > boatAt(d))
 })
 
 test('another place every day, the same one all day, never in the lotus, and two boats keep apart', () => {
@@ -46,7 +72,7 @@ test('another place every day, the same one all day, never in the lotus, and two
     const free = roomAt(b, o.half, pond, round) >= 0
     if (!free) crowded += 1
     const other = berthOf({ ...o, seed: 178, not: [b] })
-    if (roomAt(other, o.half, pond, round) >= 0) assert.ok(Math.abs(other.x - b.x) > 60 || Math.abs(other.d - b.d) > 0.05, `day ${day}`)
+    if (roomAt(other, o.half, pond, round) >= 0) assert.ok(Math.abs(middleOf(other, 3.15) - middleOf(b, 3.15)) > 60 || Math.abs(other.d - b.d) > 0.05, `day ${day}`)
   }
   assert.equal(seen.size, BERTHS.length)
   assert.ok(crowded < 9, `${crowded} in something`)
@@ -62,6 +88,12 @@ test('the way there goes round what is in it', () => {
   assert.equal(through(a, way[0], rock) + through(way[0], b, rock), 0)
   assert.equal(wayTo(dice(3), a, { x: 80, out: 160 }, rock, 0).length, 1)
 })
+
+/** Whether its tied end is where the berth says, px. */
+const off = (craft: (typeof CRAFTS)[number], at: { x: number; d: number; way: number }, b: { x: number; d: number; end: number }) => {
+  const ahead = b.end * Math.cos(at.way) > 0 ? ENDS[craft][0] : -ENDS[craft][1]
+  return Math.abs(at.x + ahead * Math.cos(at.way) * metreAt(at.d) * drawnUp(b.d) - b.x)
+}
 
 /** One of them on a pond, without the pond. */
 function outing(craft: (typeof CRAFTS)[number], day: number, calm = false) {
@@ -118,7 +150,7 @@ test('with nobody out it is tied up when the pond is opened, and stays there', (
     o.resize(1920, 1040)
     o.it.want(true, false)
     const b = o.it.berth!
-    assert.ok(Math.abs(o.at().x - b.x) < 0.01 && Math.abs(o.at().d - b.d) < 1e-6, craft)
+    assert.ok(off(craft, o.at(), b) < 14 && Math.abs(o.at().d - b.d) < 0.05, `${craft}: ${off(craft, o.at(), b)}`)
   }
 })
 
@@ -142,7 +174,7 @@ test('late in the evening it is rowed in and pulled up, without a jump; and in t
     assert.ok(took > 40 && took < 400, `${craft} took ${took} s`)
     const b = o.it.berth!
     const at = o.at()
-    assert.ok(Math.abs(at.x - b.x) < 1 && Math.abs(at.d - b.d) < 0.002, `${craft}: ${JSON.stringify(at)}`)
+    assert.ok(off(craft, at, b) < 15 && Math.abs(at.d - b.d) < 0.05, `${craft}: ${JSON.stringify(at)}`)
     assert.equal(at.tied, 1)
     assert.equal(at.who, 0)
     o.it.want(true, true)

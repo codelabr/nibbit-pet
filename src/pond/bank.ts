@@ -112,6 +112,8 @@ export interface Bank {
   round: () => readonly Round[]
   /** ...only what is the bank's own, and stays there. */
   standing: () => readonly Round[]
+  /** The same as it is this moment, without the path and the hump: what a boat tied up by those has to keep clear of. */
+  landmarks: () => Round[]
   /** Whether the pond is old enough to have one. */
   has: (kind: BankKind) => boolean
   /** ...and the log, wherever it has got to. */
@@ -174,14 +176,15 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
   const offsetOf = (l: Live) => (l.float ? { x: l.float.dx, y: l.float.dy * SLANT - l.float.dip + l.rock.lift } : { x: 0, y: 0 })
 
   /** The rest of the pond's things, as the log sees them: circles on the water. */
-  function lookRound() {
-    const own = [...live.values()].flatMap((l) => {
-      if (l.kind === 'driftwood' || l.kind === 'duckweed') return []
+  const ownBut = (...not: BankKind[]) =>
+    [...live.values()].flatMap((l) => {
+      if (l.kind === 'driftwood' || l.kind === 'duckweed' || not.includes(l.kind)) return []
       const p = where(l.kind)
       return (BULK[l.kind] ?? []).map((b) => ({ x: p.x + b.x * BANK_PX * p.s, y: p.y - b.y * BANK_PX * p.s, r: b.rx * BANK_PX * p.s }))
     })
+  function lookRound() {
     const path = steppingStones(width, horizon).map(({ x, d }) => ({ x, y: horizon * (1 - d), r: 33 * sizeAt(d) }))
-    standing = [...own, ...path]
+    standing = [...ownBut(), ...path]
     round = [...standing, ...clear()]
   }
 
@@ -467,6 +470,7 @@ export function createBank(paints: LotusPaints, calm: boolean, drive = 0, clear:
     },
     round: () => round,
     standing: () => standing,
+    landmarks: () => ownBut('willow'),
     has: (kind) => live.has(kind),
     drifting() {
       if (!live.has('driftwood')) return null

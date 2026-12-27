@@ -1,9 +1,9 @@
 import type * as THREE from 'three'
 import { Angler } from './angler.ts'
 import { Boat, inTheWay, newPlace, wrap } from './boat.ts'
-import { type Berth, ROPE, wayTo } from './berth.ts'
-import { drawBoat as paintBoat, drawMooring, HALF, onBoat, onWater, type Style, TIED } from './boatArt.ts'
-import { slantAt } from './depth.ts'
+import { type Berth, wayTo } from './berth.ts'
+import { drawBoat as paintBoat, drawMooring, ENDS, HALF, onBoat, onWater, type Style, TIED } from './boatArt.ts'
+import { drawnUp, slantAt } from './depth.ts'
 import { bar, metreAt, outAt, type Tris } from './far.ts'
 
 /**
@@ -96,7 +96,13 @@ export function createFisher({ seed, style, calm, layer, surface, seen, world, n
   let route: { x: number; out: number }[] = []
   /** What is left of a knock: how far it is rocked, radians, and since when. */
   let knocked = { much: 0, at: 0 }
-  let wake: { x: number; out: number; way: number; t: number; v: number }[] = []
+  let wake: { x: number; out: number; way: number; t: number; v: number; k: number }[] = []
+
+  /** Where a point of the boat is on the water, as big as it is drawn there. */
+  const on = (ahead: number, left: number) => {
+    const k = drawnUp(seen(craft.x, craft.out).d)
+    return onWater(craft, ahead * k, left * k)
+  }
 
   function drawBoat() {
     const { tris } = layer
@@ -104,7 +110,8 @@ export function createFisher({ seed, style, calm, layer, surface, seen, world, n
     tris.clear()
     const at = seen(craft.x, craft.out)
     const slant = slantAt(at.d)
-    const big = at.metre / FAR_METRE
+    const metre = at.metre * drawnUp(at.d)
+    const big = metre / FAR_METRE
     // It lies to its line, and goes a little to and fro on it; tied, it only swings about the end that is.
     const sway = calm ? 0 : still * (1 - tied) * (0.8 * Math.sin(time * 0.06) + 0.3 * Math.sin(time * 0.19))
     const swing = calm ? 0 : tied * (0.035 * Math.sin(time * 0.21) + 0.02 * Math.sin(time * 0.47))
@@ -113,23 +120,23 @@ export function createFisher({ seed, style, calm, layer, surface, seen, world, n
     const since = time - knocked.at
     const rocked = knocked.much * Math.exp(-0.9 * since) * Math.cos(4.2 * since)
     const heel = calm ? 0 : (0.028 * Math.sin(time * 1.1) + 0.016 * Math.sin(time * 1.73)) * (1 - 0.45 * tied) + rocked + Math.cos(craft.way) * (0.02 * craft.drive * craft.side + 0.05 * craft.turn)
-    const lie = { x: at.x + sway * at.metre, y, metre: at.metre, slant, way: craft.way, heel }
+    const lie = { x: at.x + sway * metre, y, metre, slant, way: craft.way, heel }
     if (swing && berth) {
       const fast = TIED[style.craft][berth.end * Math.cos(craft.way) > 0 ? 0 : 1][0]
       lie.way += swing
-      lie.x += fast * (Math.cos(craft.way) - Math.cos(lie.way)) * at.metre
-      lie.y += fast * (Math.sin(craft.way) - Math.sin(lie.way)) * at.metre * slant
+      lie.x += fast * (Math.cos(craft.way) - Math.cos(lie.way)) * metre
+      lie.y += fast * (Math.sin(craft.way) - Math.sin(lie.way)) * metre * slant
     }
     // The wake: two low waves that open behind it, bent where it turned.
     for (const k of [-1, 1])
       for (let i = 1; i < wake.length; i += 1) {
         const [p, q] = [wake[i - 1], wake[i]].map((w) => {
           const age = time - w.t
-          const aside = k * (0.3 + 0.2 * age)
+          const aside = k * (0.3 + 0.2 * age) * w.k
           return { ...seen(w.x - Math.sin(w.way) * aside, w.out + Math.cos(w.way) * aside), left: Math.max(0, 1 - age / WAKE), v: w.v }
         })
         const strong = Math.min(1, q.v / 0.8) * q.left * Math.min(1, (time - wake[i].t) * 2 + 0.3)
-        if (strong > 0.02) bar(tris, [p.x, p.y], [q.x, q.y], 1.3 * Math.min(1.6, big), 1.3 * Math.min(1.6, big), 1.6, (0.75 * strong) / Math.max(1, Math.sqrt(big)))
+        if (strong > 0.02) bar(tris, [p.x, p.y], [q.x, q.y], 1.3 * Math.min(1.6, big), 1.3 * Math.min(1.6, big), 1.6, (0.75 * strong) / Math.max(1, big))
       }
     paintBoat(tris, craft, angler, lie, { who, lamp, style, mirror: time * 1.7 })
     paintBoat(tris, craft, angler, lie, { who, lamp, style })
@@ -137,7 +144,7 @@ export function createFisher({ seed, style, calm, layer, surface, seen, world, n
       const by = berthed(berth)
       const end = TIED[style.craft][berth.end * Math.cos(craft.way) > 0 ? 0 : 1]
       const foot = seen(by.stake.x, by.stake.out)
-      drawMooring(tris, [foot.x, foot.y], onBoat(end, lie), foot.metre, { stake, tied, seed, mirror: time * 1.7 })
+      drawMooring(tris, [foot.x, foot.y], onBoat(end, lie), metre, { stake, tied, seed, mirror: time * 1.7 })
     }
     layer.air(Math.min(1, at.d / 0.5))
     layer.mesh.position.z = -800 + horizon * at.d * 0.8
@@ -170,12 +177,13 @@ export function createFisher({ seed, style, calm, layer, surface, seen, world, n
   /** A berth on the water, metres: the boat in it, which way it lies there, bow or stern to the stake, and the stake. */
   function berthed(b: Berth) {
     const { width, horizon } = world()
-    const metre = metreAt(b.d)
-    const [x, out] = [(b.x - width / 2) / metre, outAt(b.d, horizon)]
+    const k = drawnUp(b.d)
+    const [x, out] = [(b.x - width / 2) / metreAt(b.d), outAt(b.d, horizon)]
     const bow = berth === b && placed ? Math.cos(craft.way) >= 0 : luck() < 0.5
     const way = wrap((bow ? 0 : Math.PI) - b.end * b.tilt)
-    const far = Math.abs(TIED[style.craft][bow === b.end > 0 ? 0 : 1][0]) + ROPE
-    return { x, out, way, stake: { x: x + b.end * far * Math.cos(b.tilt), out: out - far * Math.sin(b.tilt) } }
+    const far = ENDS[style.craft][bow === b.end > 0 ? 0 : 1] * k
+    // The stake stands behind the end of it, on the land's edge.
+    return { x: x - b.end * far * Math.cos(b.tilt), out: out + far * Math.sin(b.tilt), way, stake: { x: x + b.end * 0.12 * k, out: out + 0.75 * k } }
   }
   /** Tied up, as it is found. */
   function tieUp(b: Berth) {
@@ -257,7 +265,7 @@ export function createFisher({ seed, style, calm, layer, surface, seen, world, n
       else angler.arrive()
     }
     if (craft.going) {
-      const blade = onWater(craft, -0.7, 0.85 * craft.side)
+      const blade = on(-0.7, 0.85 * craft.side)
       const at = seen(blade.x, blade.out)
       // The blade goes in, pulls, and comes out dripping.
       // Waves are as wide on the screen whoever makes them: near by the same ones are small.
@@ -265,12 +273,13 @@ export function createFisher({ seed, style, calm, layer, surface, seen, world, n
       if (craft.drive > 0) surface.stir(at.x, at.y, 14, 7 * craft.drive * calmer)
       if (!working && craft.drive > 0) surface.ripple(at.x, at.y, 0.5)
       if (working > 0 && !craft.drive) surface.ripple(at.x, at.y, 0.65)
-      const bow = seen(craft.x + 2 * Math.cos(craft.way), craft.out + 2 * Math.sin(craft.way))
+      const prow = on(2, 0)
+      const bow = seen(prow.x, prow.out)
       surface.stir(bow.x, bow.y, 16, 3 * craft.v * calmer)
     }
     const last = wake[wake.length - 1]
-    const stern = onWater(craft, -1.7, 0)
-    if (craft.v > 0.08 && (!last || Math.hypot(stern.x - last.x, stern.out - last.out) > EVERY)) wake.push({ ...stern, way: craft.way, t: time, v: craft.v })
+    const stern = on(-1.7, 0)
+    if (craft.v > 0.08 && (!last || Math.hypot(stern.x - last.x, stern.out - last.out) > EVERY)) wake.push({ ...stern, way: craft.way, t: time, v: craft.v, k: drawnUp(seen(craft.x, craft.out).d) })
     wake = wake.filter((w) => time - w.t < WAKE)
   }
 
@@ -323,7 +332,7 @@ export function createFisher({ seed, style, calm, layer, surface, seen, world, n
       if (!shown) return
       if (who > 0)
         angler.step(dt, (ahead, s) => {
-          const at = onWater(craft, ahead, 0)
+          const at = on(ahead, 0)
           const { x, y } = seen(at.x, at.out)
           surface.ripple(x, y, s)
         })

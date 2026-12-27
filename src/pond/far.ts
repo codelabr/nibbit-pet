@@ -9,7 +9,7 @@
  * is smaller, by the same rule. Pure.
  */
 
-import { BEYOND, sizeAt } from './depth.ts'
+import { BEYOND, drawnUp, sizeAt } from './depth.ts'
 import { SLANT } from './hand.ts'
 
 /** Pixels to a metre at the front of the pond. */
@@ -26,6 +26,8 @@ export function ashore(back: number, water: number): { up: number; metre: number
 
 /** Pixels to a metre out on the water, `d` down it. */
 export const metreAt = (d: number) => METRE * sizeAt(d)
+/** ...and to one of a boat's: it is drawn as big as the lotus it lies beside is, and so twice over near by. */
+export const boatAt = (d: number) => metreAt(d) * drawnUp(d)
 
 /**
  * The water as a place, in metres: how far out from whoever is looking a thing

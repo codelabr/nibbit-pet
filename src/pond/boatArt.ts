@@ -79,8 +79,21 @@ const HULLS: Record<Exclude<Craft, 'raft'>, { stations: Station[]; far: number; 
   },
 }
 
+/** How light the side of each is near by, where there are planks to be seen. */
+const TONE: Record<Craft, number> = { sampan: 0.4, basket: 0.6, hooded: 0.52, skiff: 0.86, raft: 0.8 }
+/** The grain of the wood: how far along, how long, how far up a plank, and how much lighter or darker, all 0..1. */
+const GRAIN = (() => {
+  const r = dice(8101)
+  return Array.from({ length: 150 }, () => [r(), r(), r(), r()] as const)
+})()
+
+/** Corners there is room for: a boat near by with somebody in it, the same in the water, its wake and its rope. */
+export const CORNERS = 16000
+
 /** From the middle to the further end, metres. */
 export const HALF: Record<Craft, number> = { sampan: 2.3, basket: 1.22, hooded: 3.15, skiff: 1.95, raft: 2.9 }
+/** From the middle to either end, metres. */
+export const ENDS: Record<Craft, readonly [bow: number, stern: number]> = { sampan: [2.3, 2.2], basket: [1.22, 1.22], hooded: [3.15, 2.75], skiff: [1.95, 1.95], raft: [2.95, 2.5] }
 /** Where the end that is tied is, and how high: ahead of the middle, bow or stern. */
 export const TIED: Record<Craft, readonly [bow: V, stern: V]> = {
   sampan: [[2.2, 0.58, 0], [-2.1, 0.54, 0]],
@@ -138,6 +151,14 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
     for (const [v, l] of [[a1, light], [b1, light], [c1, low], [c1, low], [b1, light], [d1, low]] as const) out.corner(v[0], v[1], l, alpha * k)
   }
 
+  /** Four corners, each as light and as solid as it is. */
+  const patch = (p: V, q: V, r: V, t: V, l: readonly [number, number, number, number], k: readonly [number, number, number, number] = [1, 1, 1, 1]) => {
+    const at = [put(p), put(q), put(r), put(t)]
+    for (const i of [0, 1, 2, 2, 1, 3]) out.corner(at[i][0], at[i][1], l[i], alpha * fine * k[i])
+  }
+  /** Near by, and not in the water: there it is broken up anyway. */
+  const close = fine > 0 && m === undefined
+
   const LAMP: V = style.craft === 'hooded' ? [2.05, 0.82, 0] : style.craft === 'basket' ? [0.85, 0.8, 0] : [0.55, 0.75, 0]
   const lamp = o.lamp * o.who
   if (lamp > 0) {
@@ -188,15 +209,24 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
       const at = (e: Station): V => [e.foot + (e.top - e.foot) * u, -0.05 + (e.high + 0.05) * u, k * (e.low + (e.wide - e.low) * u)]
       for (let i = 0; i + 1 < stations.length; i += 1) line(at(stations[i]), at(stations[i + 1]), wide, wide, light, alpha)
     }
+    if (close) shade(stations.map((e) => [e.foot, near * e.low] as const))
     side(-near, hull.far)
     for (let i = 0; i + 1 < stations.length; i += 1) {
       const [e, f] = [stations[i], stations[i + 1]]
       quad([e.top, e.high, e.wide], [f.top, f.high, f.wide], [e.top, e.high, -e.wide], [f.top, f.high, -f.wide], hull.inside)
     }
     if (style.craft === 'basket') plank(-near, 1, 0.09, 0.7)
-    if (fine && m === undefined) inside(hull)
+    if (close) {
+      inside(hull)
+      plank(-near, 1, 0.06, Math.max(0.6, hull.rim * 0.8), fine)
+    }
     // The square end that is turned away, before whoever is in it; the other after.
     const end = (e: Station) => quad([e.top, e.high, e.wide], [e.top, e.high, -e.wide], [e.foot, -0.05, e.low], [e.foot, -0.05, -e.low], 0.46)
+    const plate = (e: Station) => {
+      if (!close) return
+      patch([e.top, e.high, e.wide], [e.top, e.high, -e.wide], [e.foot, -0.05, e.low], [e.foot, -0.05, -e.low], [0.74, 0.62, 0.3, 0.22])
+      line([e.top, e.high, e.wide], [e.top, e.high, -e.wide], 0.07, 0.07, 0.86, fine)
+    }
     const [stern, bow] = [stations[0], stations[stations.length - 1]]
     if (style.craft === 'skiff') end(s > 0 ? bow : stern)
     if (style.craft === 'skiff' && s >= 0) dog()
@@ -207,9 +237,11 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
     side(near, hull.near)
     if (style.craft === 'skiff') {
       end(s > 0 ? stern : bow)
-      plank(near, 0.5, 0.045, 0.34)
+      plate(s > 0 ? stern : bow)
+      if (!close) plank(near, 0.5, 0.045, 0.34)
     }
-    if (style.craft === 'basket') {
+    if (close) finish(hull)
+    if (style.craft === 'basket' && !close) {
       // Woven: over one and under the next.
       for (const u of [0.25, 0.5, 0.75]) plank(near, u, 0.05, 0.26, 0.7)
       for (let i = 1; i + 1 < stations.length; i += 1) {
@@ -217,66 +249,221 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
         line([e.top, e.high, near * e.wide], [e.foot, -0.02, near * e.low], 0.05, 0.05, i % 2 ? 0.3 : 0.78, 0.6)
       }
     }
-    if (style.craft === 'hooded') plank(near, 0.6, 0.06, 0.5)
-    if (fine) {
-      // The planks, and where the water has been.
-      if (style.craft !== 'basket') for (const u of [0.3, 0.7]) plank(near, u, 0.022, hull.near * 0.45, 0.8 * fine)
-      plank(near, 0.08, 0.05, 0.02, 0.55 * fine)
-      plank(near, 0.9, 0.03, hull.near * 0.4, 0.6 * fine)
+    if (style.craft === 'hooded' && !close) plank(near, 0.6, 0.06, 0.5)
+    plank(near, 1, 0.07, close ? Math.max(0.72, hull.rim) : hull.rim)
+    if (close) {
+      // The gunwale stands out over the side: lit along the top, and dark under it.
+      const at = (e: Station, up: number): V => [e.top, e.high + up, near * e.wide * 1.02]
+      for (let i = 0; i + 1 < stations.length; i += 1) line(at(stations[i], -0.055), at(stations[i + 1], -0.055), 0.035, 0.035, 0.06, 0.85 * fine)
     }
-    plank(near, 1, 0.07, hull.rim)
   }
-  if (lamp > 0) line([LAMP[0], LAMP[1] - 0.35, 0], [LAMP[0], LAMP[1] + 0.07, 0], 0.14, 0.14, 2)
+  if (lamp > 0) {
+    const [f, u] = LAMP
+    line([f, u - 0.35, 0], [f, u + 0.07, 0], 0.14, 0.14, 2, 1 - fine)
+    if (close) {
+      // An oil lamp: its foot, the flame in the glass, and a cap with a ring to carry it by.
+      line([f, u - 0.3, 0], [f, u - 0.18, 0], 0.2, 0.14, 0.16, fine)
+      line([f, u - 0.18, 0], [f, u - 0.06, 0], 0.12, 0.18, 1.55, 0.8 * fine)
+      line([f, u - 0.06, 0], [f, u + 0.08, 0], 0.18, 0.09, 1.55, 0.8 * fine)
+      line([f, u - 0.15, 0], [f, u + 0.02, 0], 0.07, 0.03, 2, fine)
+      line([f, u + 0.08, 0], [f, u + 0.13, 0], 0.13, 0.07, 0.14, fine)
+      const ring = Array.from({ length: 9 }, (_, i): V => [f + 0.085 * Math.cos((Math.PI * i) / 8), u + 0.1 + 0.13 * Math.sin((Math.PI * i) / 8), 0])
+      for (let i = 0; i < 8; i += 1) line(ring[i], ring[i + 1], 0.016, 0.016, 0.3, fine)
+    }
+  }
   if (!beyond) paddle()
   if (o.who > 0) tackle()
 
+  /** The dark of it in the water along its foot: `foot` is ahead and to the left. */
+  function shade(foot: readonly (readonly [number, number])[]) {
+    for (let i = 0; i + 1 < foot.length; i += 1) {
+      const [[f, l], [g, n]] = [foot[i], foot[i + 1]]
+      // Less and less of it towards the ends.
+      const [a1, b1] = [i, i + 1].map((k) => 0.55 * Math.min(1, 1.6 - 1.6 * Math.abs((2 * k) / (foot.length - 1) - 1)))
+      patch([f, 0, l], [g, 0, n], [f, -0.26, l], [g, -0.26, n], [0, 0, 0, 0], [a1, b1, 0, 0])
+    }
+  }
+
+  /** The side of it, near enough to see what it is made of. */
+  function finish({ stations }: (typeof HULLS)[Exclude<Craft, 'raft'>]) {
+    const tone = TONE[style.craft]
+    const at = (i: number, u: number): V => {
+      const k = Math.min(stations.length - 1.001, Math.max(0, i))
+      const [e, g] = [stations[Math.floor(k)], stations[Math.floor(k) + 1]]
+      const w = k - Math.floor(k)
+      const mix = (a1: number, b1: number) => a1 + (b1 - a1) * w
+      const [foot, top, high] = [mix(e.foot, g.foot), mix(e.top, g.top), mix(e.high, g.high)]
+      return [foot + (top - foot) * u, -0.05 + (high + 0.05) * u, near * (mix(e.low, g.low) + (mix(e.wide, g.wide) - mix(e.low, g.low)) * u)]
+    }
+    const last = stations.length - 1
+    // It turns away from the light towards its ends, and under.
+    const lit = (i: number, u: number) => tone * (0.42 + 0.58 * u) * (1 - 0.34 * Math.abs((2 * i) / last - 1) ** 2.2)
+    if (style.craft === 'basket') {
+      const [across, up] = [44, 9]
+      for (let i = 0; i < across; i += 1)
+        for (let j = 0; j < up; j += 1) {
+          const [a1, b1] = [(i * last) / across, ((i + 1) * last) / across]
+          const over = (i + j) % 2 ? 1.22 : 0.74
+          const [lo, hi] = [lit(a1, j / up) * over, lit(a1, (j + 1) / up) * over]
+          patch(at(a1, (j + 1) / up), at(b1, (j + 1) / up), at(a1, j / up), at(b1, j / up), [hi * 1.1, hi * 0.8, lo * 0.9, lo * 0.65])
+        }
+      return
+    }
+    const rows = style.craft === 'skiff' ? 4 : 5
+    for (let j = 0; j < rows; j += 1) {
+      const own = 0.93 + 0.14 * GRAIN[j][0]
+      for (let i = 0; i < last; i += 1) {
+        const top = [lit(i, (j + 1) / rows), lit(i + 1, (j + 1) / rows)]
+        const low = [lit(i, j / rows), lit(i + 1, j / rows)]
+        patch(at(i, (j + 1) / rows), at(i + 1, (j + 1) / rows), at(i, j / rows), at(i + 1, j / rows), [top[0] * own * 1.06, top[1] * own * 1.06, low[0] * own * 0.94, low[1] * own * 0.94])
+      }
+    }
+    for (const [a1, long, u, l] of GRAIN) {
+      const from = a1 * last
+      const to = Math.min(last, from + 0.25 + 1.3 * long)
+      const up = 0.05 + 0.88 * u
+      line(at(from, up), at(to, up), 0.012 + 0.012 * long, 0.008, Math.max(0, lit(from, up) + (l - 0.58) * 0.34), 0.5 * fine)
+    }
+    for (let j = 1; j < rows; j += 1) for (let i = 0; i < last; i += 1) line(at(i, j / rows), at(i + 1, j / rows), 0.022, 0.022, tone * 0.16, 0.9 * fine)
+    // Where the water has been.
+    for (let i = 0; i < last; i += 1) patch(at(i, 0.2), at(i + 1, 0.2), at(i, 0), at(i + 1, 0), [0.03, 0.03, 0.02, 0.02], [0, 0, 0.8, 0.8])
+  }
+
   /** What there is in it, near enough to see: the ribs, the seats across it, and a paddle left lying. */
-  function inside({ stations, inside: light, rim }: (typeof HULLS)[Exclude<Craft, 'raft'>]) {
-    const wideAt = (f: number) => {
+  function inside({ stations }: (typeof HULLS)[Exclude<Craft, 'raft'>]) {
+    const across = (f: number, of: 'wide' | 'high') => {
       const i = Math.max(1, stations.findIndex((e) => e.top >= f))
       const [e, g] = [stations[i - 1], stations[i]]
       const u = Math.min(1, Math.max(0, (f - e.top) / (g.top - e.top || 1)))
-      return e.wide + (g.wide - e.wide) * u
+      return e[of] + (g[of] - e[of]) * u
     }
     const [from, to] = [stations[0].top, stations[stations.length - 1].top]
-    // The shade the near side throws in it, and its bottom boards.
-    for (let i = 1; i + 2 < stations.length; i += 1) {
+    const wood = 0.34 + 0.3 * TONE[style.craft]
+    // The side beyond, lit at the top, down to the boards in the shade of this one.
+    for (let i = 0; i + 1 < stations.length; i += 1) {
       const [e, g] = [stations[i], stations[i + 1]]
-      quad([e.top, e.high * 0.85, near * e.wide * 0.9], [g.top, g.high * 0.85, near * g.wide * 0.9], [e.top, e.high * 0.7, near * e.wide * 0.1], [g.top, g.high * 0.7, near * g.wide * 0.1], light * 0.35, light * 0.8, 0.8 * fine)
+      const wall = (n: Station, u: number, l: number): V => [n.foot * 0.96 + (n.top - n.foot * 0.96) * u, 0.1 + (n.high - 0.1) * u, -near * n.wide * l]
+      patch(wall(e, 1, 1), wall(g, 1, 1), wall(e, 0, 0.6), wall(g, 0, 0.6), [wood, wood, wood * 0.42, wood * 0.42])
+      patch(wall(e, 0, 0.6), wall(g, 0, 0.6), wall(e, 0.4, -0.95), wall(g, 0.4, -0.95), [wood * 0.4, wood * 0.4, 0.05, 0.05])
+      line(wall(e, 0.55, 0.85), wall(g, 0.55, 0.85), 0.02, 0.02, wood * 0.3, 0.8 * fine)
     }
-    for (let f = from + 0.5; f < to - 0.4; f += 0.42) {
-      const w = wideAt(f)
-      line([f, 0.4, -near * w * 0.96], [f, 0.22, -near * w * 0.3], 0.035, 0.03, light * 0.45, 0.7 * fine)
+    for (let f = from + 0.4; f < to - 0.3; f += 0.36) {
+      const w = across(f, 'wide')
+      const rim = across(f, 'high') * 0.96
+      line([f, rim, -near * w * 0.98], [f * 0.96, 0.14, -near * w * 0.55], 0.045, 0.035, wood * 1.15, 0.8 * fine)
+      line([f + 0.035, rim, -near * w * 0.98], [f * 0.96 + 0.035, 0.14, -near * w * 0.55], 0.02, 0.02, 0.06, 0.7 * fine)
     }
-    const seats = style.craft === 'basket' ? [0] : style.craft === 'hooded' ? [-1.35, 2.35] : [-1.05, 0.15, 1.2]
+    const seats = style.craft === 'basket' ? [0] : style.craft === 'hooded' ? [-1.35, 2.2] : [-1.05, 0.15, 1.2]
     for (const f of seats) {
-      const w = wideAt(f) * 0.93
-      const high = 0.4
-      quad([f - 0.13, high, -w], [f - 0.13, high, w], [f + 0.13, high, -w], [f + 0.13, high, w], Math.min(0.92, rim * 0.5 + 0.34), undefined, fine)
-      line([f + 0.14 * (s > 0 ? -1 : 1), high - 0.03, -w], [f + 0.14 * (s > 0 ? -1 : 1), high - 0.03, w], 0.04, 0.04, light * 0.4, fine)
+      const high = Math.min(0.4, across(f, 'high') * 0.94)
+      // It is narrower down there than at the rim.
+      const w = across(f, 'wide') * (0.68 + 0.28 * (high / across(f, 'high')))
+      const face = f + 0.14 * (s > 0 ? -1 : 1)
+      // Its shadow, its edge, and the top of it with the light on.
+      patch([f - 0.2, 0.2, -w * 0.7], [f + 0.2, 0.2, -w * 0.7], [f - 0.2, 0.2, w * 0.7], [f + 0.2, 0.2, w * 0.7], [0, 0, 0, 0], [0.6, 0.6, 0.6, 0.6])
+      patch([face, high, -w], [face, high, w], [face, high - 0.09, -w], [face, high - 0.09, w], [0.2, 0.2, 0.1, 0.1])
+      patch([f - 0.14, high, -near * w], [f + 0.14, high, -near * w], [f - 0.14, high, near * w], [f + 0.14, high, near * w], [0.92, 0.86, 0.74, 0.68])
+      for (const k of [-0.06, 0.03, 0.09]) line([f + k, high, -w * 0.95], [f + k, high, w * 0.95], 0.012, 0.012, 0.42, 0.6 * fine)
     }
     if (o.who > 0.5 || style.craft === 'basket') return
-    const [a1, b1, c1]: V[] = style.craft === 'hooded' ? [[-2.1, 0.46, 0.12], [-0.6, 0.46, 0.02], [0.1, 0.46, -0.03]] : [[-1.35, 0.46, 0.16], [0.35, 0.46, 0.02], [1.05, 0.46, -0.04]]
-    line(a1, b1, 0.055, 0.055, 0.78, fine)
-    line(b1, c1, 0.12, 0.2, 0.7, fine)
+    // Across the seats.
+    const lie = style.craft === 'sampan' ? 0.35 : 0.46
+    const [a1, b1, c1]: V[] = style.craft === 'hooded' ? [[-2.1, 0.46, 0.12], [-0.6, 0.46, 0.02], [0.1, 0.46, -0.03]] : [[-1.35, lie, 0.16], [0.35, lie, 0.02], [1.05, lie, -0.04]]
+    const down = ([f, u, l]: V): V => [f, u - 0.05, l]
+    line(down(a1), down(b1), 0.05, 0.05, 0.05, 0.7 * fine)
+    line(down(b1), down(c1), 0.12, 0.2, 0.05, 0.7 * fine)
+    line(a1, b1, 0.06, 0.06, 0.82, fine)
+    line(b1, c1, 0.1, 0.19, 0.74, fine)
+    line(b1, c1, 0.02, 0.02, 0.9, 0.8 * fine)
   }
 
   /** Bamboo side by side, tied across, the thin ends bent up ahead; a box to sit on and a basket for the catch. */
   function raft() {
     const n = 7
+    if (close) shade([-2.4, -1.6, -0.8, 0, 0.8, 1.6, 2.4].map((f) => [f, 0.66 * near] as const))
     for (let j = 0; j < n; j += 1) {
       const i = near < 0 ? n - 1 - j : j
       const l = -0.6 + (1.2 * i) / (n - 1)
       const light = 0.58 + 0.16 * (i % 2) - 0.05 * (i % 3)
-      if (fine) line([-2.4, 0.01, l - 0.09 * near], [1.75, 0.01, l - 0.09 * near], 0.07, 0.07, 0.1, 0.8 * fine)
       line([-2.4 - 0.08 * (i % 3), 0.06, l], [1.7, 0.06, l], 0.17, 0.15, light)
       line([1.7, 0.06, l], [2.45, 0.2, l * 0.96], 0.15, 0.12, light)
       line([2.45, 0.2, l * 0.96], [2.95, 0.48, l * 0.9], 0.12, 0.09, light + 0.06)
+      if (close) culm(i, l)
     }
-    for (const f of [-1.9, -0.2, 1.5]) line([f, 0.13, -0.66], [f, 0.13, 0.66], 0.09, 0.09, 0.14)
-    line([-0.8, 0.1, 0], [-0.8, 0.34, 0], 0.42, 0.42, 0.22)
-    line([0.95, 0.1, 0], [0.95, 0.4, 0], 0.4, 0.3, 0.4)
-    line([0.95, 0.4, 0], [0.95, 0.46, 0], 0.34, 0.34, 0.8)
+    for (const f of [-1.9, -0.2, 1.5]) {
+      if (!close) line([f, 0.13, -0.66], [f, 0.13, 0.66], 0.09, 0.09, 0.14)
+      else {
+        // A pole across, and what it is lashed with.
+        line([f, 0.17, -0.7], [f, 0.17, 0.7], 0.12, 0.12, 0.12, fine)
+        line([f - 0.015, 0.2, -0.7], [f - 0.015, 0.2, 0.7], 0.07, 0.07, 0.62, fine)
+        for (let i = 0; i < n; i += 1) line([f - 0.09, 0.19, -0.6 + 0.2 * i], [f + 0.09, 0.19, -0.56 + 0.2 * i], 0.03, 0.03, 0.9, 0.9 * fine)
+      }
+    }
+    if (!close) {
+      line([-0.8, 0.1, 0], [-0.8, 0.34, 0], 0.42, 0.42, 0.22)
+      line([0.95, 0.1, 0], [0.95, 0.4, 0], 0.4, 0.3, 0.4)
+      line([0.95, 0.4, 0], [0.95, 0.46, 0], 0.34, 0.34, 0.8)
+      return
+    }
+    // The further of the two first.
+    for (const what of s > 0 ? [pot, box] : [box, pot]) what()
+  }
+
+  /** One bamboo of it: round, lit from above, with its joints. */
+  function culm(i: number, l: number) {
+    const own = TONE.raft * (0.9 + 0.2 * GRAIN[i][0])
+    const path = [[-2.4 - 0.08 * (i % 3), 0.06, l, 0.098], [-0.4, 0.06, l, 0.095], [1.7, 0.06, l, 0.088], [2.45, 0.2, l * 0.96, 0.07], [2.95, 0.48, l * 0.9, 0.05]] as const
+    // Round it from the side beyond, over the top and under on this side.
+    const ring = [[0.3, 0.5], [1.15, 0.95], [1.9, 1.16], [2.6, 0.7], [3.7, 0.1]] as const
+    const on = ([f, u, at2, r]: readonly [number, number, number, number], a2: number): V => [f, u + r * Math.sin(a2), at2 - near * r * Math.cos(a2)]
+    for (let k = 0; k + 1 < path.length; k += 1)
+      for (let j = 0; j + 1 < ring.length; j += 1) {
+        const [[a2, la], [b2, lb]] = [ring[j], ring[j + 1]]
+        patch(on(path[k], a2), on(path[k + 1], a2), on(path[k], b2), on(path[k + 1], b2), [own * la, own * la, own * lb, own * lb])
+      }
+    for (let f = -2.2 + 0.3 * GRAIN[i + 9][1]; f < 2.6; f += 0.4 + 0.12 * GRAIN[i + 20][2]) {
+      const k = Math.max(0, path.findIndex((p2) => p2[0] > f) - 1)
+      const [p2, q2] = [path[k], path[k + 1]]
+      const u = (f - p2[0]) / (q2[0] - p2[0])
+      const at2 = [0, 1, 2, 3].map((n2) => p2[n2] + (q2[n2] - p2[n2]) * u) as unknown as [number, number, number, number]
+      const next = [at2[0] + 0.035, at2[1], at2[2], at2[3]] as const
+      for (let j = 0; j + 1 < ring.length; j += 1) {
+        line(on(at2, ring[j][0]), on(at2, ring[j + 1][0]), 0.022, 0.022, 0.2, (j ? 0.75 : 0.3) * fine)
+        if (j && j < 3) line(on(next, ring[j][0]), on(next, ring[j + 1][0]), 0.02, 0.02, 0.98, 0.7 * fine)
+      }
+    }
+  }
+
+  /** A wooden box to sit on. */
+  function box() {
+    const [f0, f1, u0, u1, w] = [-1.05, -0.58, 0.18, 0.5, 0.24]
+    const end = s > 0 ? f0 : f1
+    patch([f0, u1, near * w], [f1, u1, near * w], [f0, u0, near * w], [f1, u0, near * w], [0.42, 0.38, 0.2, 0.18])
+    patch([end, u1, -w], [end, u1, w], [end, u0, -w], [end, u0, w], [0.3, 0.3, 0.14, 0.14])
+    patch([f0, u1, -w], [f1, u1, -w], [f0, u1, w], [f1, u1, w], [0.86, 0.8, 0.78, 0.72])
+    for (const u of [0.29, 0.4]) line([f0, u, near * w], [f1, u, near * w], 0.018, 0.018, 0.05, 0.9 * fine)
+    line([f0, u1, near * w], [f1, u1, near * w], 0.025, 0.025, 0.96, 0.9 * fine)
+  }
+
+  /** The basket for the catch: narrow at the neck, woven. */
+  function pot() {
+    const mid = 0.95
+    const rings = [[0.16, 0.17], [0.3, 0.22], [0.42, 0.2], [0.52, 0.13], [0.6, 0.15]] as const
+    const on = ([u, r]: readonly [number, number], a2: number): V => {
+      // Round whoever looks at it, whichever way the raft lies.
+      const [x, z] = [r * Math.cos(a2), r * Math.sin(a2)]
+      return [mid + x * c + z * s, u, z * c - x * s]
+    }
+    const n = 14
+    for (let j = 0; j + 1 < rings.length; j += 1)
+      for (let i = 0; i < n; i += 1) {
+        const [a2, b2] = [Math.PI + (Math.PI * i) / n, Math.PI + (Math.PI * (i + 1)) / n]
+        const lit = (0.36 + 0.5 * Math.max(0, Math.cos(a2 + 0.9 + Math.PI))) * ((i + j) % 2 ? 1.2 : 0.78)
+        patch(on(rings[j + 1], a2), on(rings[j + 1], b2), on(rings[j], a2), on(rings[j], b2), [lit * 1.1, lit * 1.1, lit * 0.8, lit * 0.8])
+      }
+    const lip = rings[rings.length - 1]
+    for (let i = 0; i < 2 * n; i += 1) patch(on(lip, (Math.PI * i) / n), on(lip, (Math.PI * (i + 1)) / n), [mid, lip[0], 0], [mid, lip[0], 0], [0.06, 0.06, 0.04, 0.04])
+    for (let i = 0; i < 2 * n; i += 1) line(on(lip, (Math.PI * i) / n), on(lip, (Math.PI * (i + 1)) / n), 0.03, 0.03, 0.9, fine)
   }
 
   /** Thatch over hoops, open at both ends. */
@@ -301,8 +488,28 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
       const facing = Math.cos((Math.PI * (j + 0.5)) / n) * -Math.sign(c || 1)
       quad(on(from, j), on(to, j), on(from, j + 1), on(to, j + 1), 0.4 + 0.34 * high ** 2 + 0.1 * facing)
     }
+    if (close) thatch(from, to)
     for (const f of [from, (from + to) / 2, to]) for (let j = 0; j < n; j += 1) line(on(f, j), on(f, j + 1), 0.06, 0.06, 0.2, 0.85)
     if (Math.abs(s) > 0.2) arch(s > 0 ? from : to, 0.05)
+  }
+
+  /** Straw over the hoops, laid in courses from the one end to the other. */
+  function thatch(from: number, to: number) {
+    const [straws, courses] = [54, 5]
+    const on = (f: number, a2: number, out2: number): V => [f, 0.36 + (0.86 + out2) * Math.sin(a2), (0.64 + out2) * Math.cos(a2)]
+    for (let j = 0; j < straws; j += 1) {
+      const a2 = (Math.PI * ((c > 0 ? j : straws - 1 - j) + 0.5)) / straws
+      const high = Math.sin(a2)
+      const facing = Math.cos(a2) * -Math.sign(c || 1)
+      for (let k = 0; k < courses; k += 1) {
+        const [r1, r2, r3] = GRAIN[(j * 7 + k * 31) % GRAIN.length]
+        const long = (to - from) / courses
+        const f = from + long * k
+        const lit = 0.34 + 0.42 * high + 0.12 * facing + (r1 - 0.5) * 0.34
+        line(on(f - 0.03 * r2, a2, 0.015), on(f + long * (0.45 + 0.3 * r2), a2, 0.03), 0.07, 0.06, Math.min(0.98, lit * 0.93), fine)
+        line(on(f + long * (0.4 + 0.3 * r2), a2, 0.03), on(f + long * (1.02 + 0.1 * r3), a2, 0.045), 0.06, 0.03, Math.min(0.98, lit * 1.05), fine)
+      }
+    }
   }
 
   /** Sitting up in the bow, looking where they are going. */
@@ -317,6 +524,22 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
     line([0.94, 0.42, 0], [0.72, 0.58 + 0.04 * Math.sin(a.clock * 9), 0], 0.08, 0.05, 0.2, w)
   }
 
+  /** An arm, a leg or a back: near by it is round, with the light on the upper side of it. */
+  function limb(p: V, q: V, wa: number, wb: number, light: number, k = 1) {
+    line(p, q, wa, wb, close ? Math.max(light, 0.24 * fine) * (1 - 0.35 * fine) : light, k)
+    if (!close) return
+    const [a1, b1] = [put(p), put(q)]
+    const n = Math.hypot(b1[0] - a1[0], b1[1] - a1[1]) || 1
+    // To the side of it that is up, and a little to the left where neither is.
+    let [nx, ny] = [-(b1[1] - a1[1]) / n, (b1[0] - a1[0]) / n]
+    if (ny - 0.4 * nx < 0) [nx, ny] = [-nx, -ny]
+    for (const [off, w, l] of [[0.1, 0.72, 0.92], [0.2, 0.4, 1.12]]) {
+      const by = off * wa * metre
+      const bw = off * wb * metre
+      bar(out, [a1[0] + nx * by, a1[1] + ny * by], [b1[0] + nx * bw, b1[1] + ny * bw], w * wa * metre, w * wb * metre, Math.min(0.98, Math.max(light, 0.3) * l), k * fine)
+    }
+  }
+
   /** Sitting in the stern, knees up. From the hips they lean, with the rod or with the stroke. */
   function rower() {
     const w = o.who
@@ -326,11 +549,11 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
     const twist = 0.1 * a.oar * boat.pose.across
     for (const k of [-1, 1]) {
       const knee: V = [-0.36, 0.6, 0.13 * k]
-      line([hip[0], hip[1] + 0.04, 0.1 * k], knee, 0.2, 0.15, style.legs, w)
-      line(knee, [-0.24, 0.24, 0.13 * k], 0.14, 0.1, Math.max(0, style.legs - 0.02), w)
+      limb([hip[0], hip[1] + 0.04, 0.1 * k], knee, 0.2, 0.15, style.legs, w)
+      limb(knee, [-0.24, 0.24, 0.13 * k], 0.14, 0.1, Math.max(0, style.legs - 0.02), w)
     }
-    line(up(-0.06), up(0.34), 0.34 + 0.06 * Math.abs(s), 0.36 + 0.08 * Math.abs(s), style.shirt, w)
-    line(up(0.34), up(0.56), 0.36 + 0.08 * Math.abs(s), 0.2, style.shirt + 0.02, w)
+    limb(up(-0.06), up(0.34), 0.34 + 0.06 * Math.abs(s), 0.36 + 0.08 * Math.abs(s), style.shirt, w)
+    limb(up(0.34), up(0.56), 0.36 + 0.08 * Math.abs(s), 0.2, style.shirt + 0.02, w)
     // Both hands on the rod, or one of them at the line; or one at the paddle's top and one down its shaft.
     const g = a.grip()
     const hold: V = [g[0], g[1], 0]
@@ -345,10 +568,10 @@ export function drawBoat(out: Tris, boat: Boat, a: Angler, at: Lie, o: { who: nu
       const hand = lerp(lerp(at, [-0.42, 0.56, 0.1 * k], a.laid), over, a.oar)
       const mid = lerp(shoulder, hand, 0.5)
       const elbow: V = [mid[0], mid[1] - 0.08, mid[2] + 0.06 * k]
-      line(shoulder, elbow, 0.13, 0.11, Math.max(0, style.shirt - 0.06), w)
-      line(elbow, hand, 0.1, 0.08, 0.3, w)
+      limb(shoulder, elbow, 0.13, 0.11, Math.max(0, style.shirt - 0.06), w)
+      limb(elbow, hand, 0.1, 0.08, 0.3, w)
     }
-    line(up(0.54), up(0.74), 0.17, 0.17, 0.45, w)
+    limb(up(0.54), up(0.74), 0.17, 0.17, 0.45, w)
     const nod = 0.09 * a.look + twist * 0.3
     const flip = m === undefined ? 1 : -1
     const brim = put(up(0.73))
