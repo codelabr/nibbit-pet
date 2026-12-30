@@ -118,6 +118,34 @@ export const POD_AT: readonly { u: number; v: number }[] = [
   { u: 72, v: 97 },
 ]
 
+/** Where pod `i` of the row stands, newest first; with `gap`, the place nearest the middle is kept free for one more. */
+export const podAt = (i: number, gap: boolean) => POD_AT[Math.min(i + (gap ? 1 : 0), POD_AT.length - 1)]
+
+/**
+ * The oldest pod going to the pouch to make room for a new one, `t` seconds
+ * after the frog takes hold: it gives a little, comes up out of the mud, and
+ * goes by way of the hand into the pouch at the belly.
+ */
+export const PULL = { loose: 0.4, hand: 0.75, hold: 0.95, end: 1.45 }
+/** The rest of the row starts moving up as soon as it is out. */
+export const SLIDE_AT = 0.7
+
+const ease = (a: number, b: number, t: number) => {
+  const x = Math.min(1, Math.max(0, (t - a) / (b - a)))
+  return x * x * (3 - 2 * x)
+}
+
+export function pullAt(t: number): { rise: number; hand: number; pouch: number; size: number } {
+  const pouch = ease(PULL.hold, PULL.end, t)
+  return {
+    // Px it is up while the mud still has it: a tug, a little back, and out.
+    rise: 7 * ease(0, PULL.loose, t) + 3 * Math.sin(Math.min(1, t / PULL.loose) * Math.PI * 2),
+    hand: ease(PULL.loose, PULL.hand, t),
+    pouch,
+    size: 1 - 0.85 * pouch,
+  }
+}
+
 /** Which lotus drawing a plant is: its stage, which `drawLotus` numbers the same way. */
 export const drawingStage = (p: CornerPlant): 1 | 2 | 3 | 4 =>
   Math.min(4, Math.max(1, Math.round(p.stage))) as 1 | 2 | 3 | 4

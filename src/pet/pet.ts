@@ -8,9 +8,9 @@ import { LAUGH_LENGTH, laughMouth, playLaugh, primeLaugh } from './laugh'
 import { playYawn, YAWN_AFTER, YAWN_LENGTH as YAWN } from './yawn'
 import { buildPad, type LilyPad, PAD_INSET, PAD_R, PAD_RY, PAD_Y } from './pad'
 import { buildBeads } from './beads'
-import { type Corner, type PondStep } from './corner'
+import { type Corner, type PondStep, PULL } from './corner'
 import { kick as kickDew, lay as layDew, padSurface, remaining as dewLeft, step as stepDew, type Bead } from './dew'
-import { type Box, type Caption, createGarden, type Garden, nearCorner } from './garden'
+import { type Box, type Caption, createGarden, type Garden, nearCorner, PLANT_FOR } from './garden'
 import { buildEnvelope, createBlossom } from './blossom'
 import type { GuestKind } from './guestArt'
 import { Visit } from './guests'
@@ -583,22 +583,49 @@ export function createPet(options: {
     steps: PondStep[]
     at: string
     i: number
-    phase: 'wait' | 'go' | 'touch' | 'spin' | 'home'
+    phase: 'wait' | 'go' | 'touch' | 'row' | 'plant' | 'spin' | 'home'
     t: number
     spin: boolean
     played: boolean
+    /** A harvest's pod is off its plant, and is still to go in the row. */
+    picked: boolean
     guest?: GuestKind
     toward: number
   }
   let chore: Chore | null = null
   /** Side-on to the plant it is reaching for, or null to face you. */
   let choreFace: number | null = null
+  const holdHand = new THREE.Vector3()
+  const reachHand = new THREE.Vector3()
+  const bellyAt = new THREE.Vector3()
   /** Plays every step at once: the frog is not home to act them out. */
   function finishChore(c: Chore) {
     for (let i = c.i + (c.played ? 1 : 0); i < c.steps.length; i += 1) garden.play(c.steps[i], c.at)
     chore = null
     choreFace = null
     if (c.guest) startVisit(c.guest)
+  }
+  /** On to the next step, or home after the last. */
+  function nextStep(c: Chore) {
+    c.i += 1
+    c.played = false
+    c.picked = false
+    c.t = 0
+    choreFace = null
+    if (c.i >= c.steps.length) c.phase = 'home'
+    else if (c.spin) {
+      // Two steps for a break nobody asked for, and once round between.
+      c.phase = 'spin'
+      spinLeft = SPIN
+    } else c.phase = 'go'
+  }
+  /** The pod in its hand is put in the row now, however far it had got. */
+  function putDown(c: Chore) {
+    garden.play(c.steps[c.i], c.at)
+    c.played = true
+    askedPose = null
+    gestureLeft = 0
+    nextStep(c)
   }
   function stepChore(dt: number) {
     const c = chore
@@ -643,26 +670,80 @@ export function createPet(options: {
         return
       }
       case 'touch':
-        if (!c.played && c.t >= 0.32) {
-          c.played = true
-          garden.play(step, c.at)
+        if (!c.played && !c.picked && c.t >= 0.32) {
           if (step.step === 'harvest') {
-            askedPose = 'holdUp'
-            gestureLeft = 1.1
             host.onHarvest?.(step.seeds)
+            // Knocked off its leaf just then: the row changes without it.
+            if (!settled) {
+              putDown(c)
+              return
+            }
+            c.picked = true
+            garden.pick(step)
+            choreFace = null
+            askedPose = 'holdUp'
+            gestureLeft = 1.3
+          } else {
+            c.played = true
+            garden.play(step, c.at)
           }
         }
-        if (c.t >= (step.step === 'harvest' ? 1.5 : 1.0)) {
-          c.i += 1
-          c.played = false
+        if (c.t >= (c.picked ? 1.5 : 1.0)) {
+          if (c.picked) {
+            c.phase = 'row'
+            c.t = 0
+          } else nextStep(c)
+        }
+        return
+      case 'row': {
+        // Back to the middle of the leaf, which the row stands just behind,
+        // with the pod in its hand; and the oldest out, if the row is full.
+        const far = Math.abs(body.x - pad.x) > 16
+        if (far && settled) {
+          const shot = aimAt(pad.x, pad.surfaceY())
+          if (shot) hop(shot.vx, shot.vy)
+        }
+        askedPose = mode === 'air' ? null : 'holdUp'
+        gestureLeft = 0.3
+        if ((c.t > 0.35 && settled && !far) || c.t > 3) {
+          // Carried off, or put down somewhere else: the row changes without it.
+          if (!settled || far) {
+            putDown(c)
+            return
+          }
+          choreFace = 1
+          askedPose = 'swap'
+          c.phase = 'plant'
+          // The arm has to get there before anything can come away in it.
+          c.t = -0.35
+          c.toward = 0
+        }
+        return
+      }
+      case 'plant':
+        if (!settled) {
+          putDown(c)
+          return
+        }
+        askedPose = 'swap'
+        gestureLeft = 0.3
+        if (c.toward === 0 && c.t >= 0) {
+          c.toward = 1
+          // Nothing to pull: only the time the others take to move along.
+          c.t = garden.makeRoom() ? 0 : PULL.end - 0.35
+        }
+        if (c.toward === 1 && c.t >= PULL.end + 0.1) {
+          c.toward = 2
           c.t = 0
-          choreFace = null
-          if (c.i >= c.steps.length) c.phase = 'home'
-          else if (c.spin) {
-            // Two steps for a break nobody asked for, and once round between.
-            c.phase = 'spin'
-            spinLeft = SPIN
-          } else c.phase = 'go'
+          garden.plant()
+        }
+        if (c.toward === 2) {
+          askedPose = 'reach'
+          if (!c.played && c.t >= PLANT_FOR) {
+            c.played = true
+            garden.play(step, c.at)
+          }
+          if (c.t >= PLANT_FOR + 0.35) nextStep(c)
         }
         return
       case 'spin':
@@ -2663,6 +2744,13 @@ export function createPet(options: {
       plant(limbs.now, (x, z) => under - x * across - z * along)
     }
     rig.applyPose(limbs.now)
+    if (garden.busy) {
+      rig.root.updateMatrixWorld(true)
+      rig.handAt(0, holdHand)
+      rig.handAt(1, reachHand)
+      bellyAt.set(body.x, body.y + 0.33 * PET_PX * size.value, 60)
+      garden.hands(holdHand, reachHand, bellyAt)
+    }
 
     // ── the tongue: last, from the mouth as it has just been placed
     if (tonguePhase === null) rig.setTongue(null)
@@ -2913,7 +3001,7 @@ export function createPet(options: {
         if (guest) startVisit(guest)
         return
       }
-      chore = { steps, at, i: 0, phase: 'wait', t: 0, spin: unprompted && !calm, played: false, guest, toward: 1 }
+      chore = { steps, at, i: 0, phase: 'wait', t: 0, spin: unprompted && !calm, played: false, picked: false, guest, toward: 1 }
     },
     setQuiet: (on) => {
       quiet = on

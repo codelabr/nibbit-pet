@@ -37,6 +37,19 @@ const CORNERS: Record<string, Corner> = {
       { id: 2, at: '2027-03-08T08:00:00', seeds: 2 },
     ],
   },
+  // The next break in this one picks a flower, with the row of pods full.
+  ready: {
+    plants: [
+      { id: 7, slot: 0, stage: 4, born: '2027-03-08T09:00:00', bloomed: '2027-03-10T09:40:00', minutes: 6 },
+      { id: 8, slot: 1, stage: 4, born: '2027-03-09T09:00:00', bloomed: '2027-03-10T10:40:00', minutes: 6 },
+      { id: 9, slot: 2, stage: 4, born: '2027-03-10T09:00:00', bloomed: '2027-03-10T11:40:00', minutes: 6 },
+    ],
+    pods: [
+      { id: 6, at: '2027-03-10T08:00:00', seeds: 3 },
+      { id: 5, at: '2027-03-09T08:00:00', seeds: 1 },
+      { id: 2, at: '2027-03-08T08:00:00', seeds: 2 },
+    ],
+  },
 }
 
 let corner: Corner = CORNERS.day

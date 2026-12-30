@@ -211,6 +211,8 @@ export interface FrogRig {
   setTongue: (to: P2 | null, forward?: number, state?: TongueState, ripple?: number) => void
   /** The middle of the pad on the end of it, in the world: where a caught fly is stuck. */
   tongueTip: () => P2
+  /** Inside a hand's fingers, in the world, as the limbs were last placed: 0 the frog's left, 1 its right. */
+  handAt: (which: 0 | 1, out: THREE.Vector3) => THREE.Vector3
   shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>
   /** Put the four limbs where a pose (or a pose spring, mid-way) says. */
   applyPose: (pose: LivePose) => void
@@ -1023,6 +1025,7 @@ export function buildFrog(colors: PetColors, { halo = 0 } = {}): FrogRig {
       x: rings[TIP_RING].x * root.scale.x + root.position.x,
       y: rings[TIP_RING].y * root.scale.x + root.position.y,
     }),
+    handAt: (which, out) => arms[which].end.localToWorld(out.set(0, 0.07, 0.01)),
     shadow,
     applyPose,
     setView,

@@ -72,6 +72,7 @@ export const POSE_NAMES = [
   'cheer',
   'reach',
   'holdUp',
+  'swap',
   'hold',
   'dust',
   'dangle',
@@ -312,6 +313,8 @@ export const POSES: Record<PoseName, Pose> = {
   reach: { arms: [SIT_ARM, mirrorArm(REACH_ARM)], legs: pair(SIT_LEG) },
   /** A seed pod held up and shaken: the left hand up, the right on the ground. */
   holdUp: { arms: [HOLD_UP, mirrorArm(SIT_ARM)], legs: pair(SIT_LEG) },
+  /** A pod kept up in the left hand while the right reaches for the row of dry ones. */
+  swap: { arms: [HOLD_UP, mirrorArm(REACH_ARM)], legs: pair(SIT_LEG) },
   /** The seed pouch, held to its belly with both hands. */
   hold: {
     arms: both(frontArm([34, -52], [38, -32], [20, -38], 200, [0.12, 0.33, 0.47], [0, 0, -1])),

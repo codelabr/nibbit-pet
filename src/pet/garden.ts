@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import {
   applyStep,
+  CORNER_PODS,
   type Corner,
   type CornerPlant,
   type CornerPod,
@@ -8,8 +9,11 @@ import {
   EMPTY,
   jitterOf,
   LOTUS_PX,
-  POD_AT,
+  podAt,
+  PULL,
+  pullAt,
   type PondStep,
+  SLIDE_AT,
   SLOT_AT,
 } from './corner'
 import { buildLotus, drawLotus, type LotusMesh, type LotusPaints } from './lotus'
@@ -45,6 +49,8 @@ interface Grown {
   sway: Sway
   /** Where it is rooted, across and back on the water, and how late it answers it. */
   spot: { u: number; v: number }
+  /** Where it is going to stand, for a pod moving along the row. */
+  to: { u: number; v: number }
   late: number
   /** The water round its foot. */
   wake: Wake
@@ -72,6 +78,20 @@ export interface Garden {
   readonly corner: Corner
   /** One step of a break, acted: the plant it is about pops to its new stage. */
   play: (step: PondStep, at: string) => void
+  /**
+   * A harvest in its parts, before `play` ends it: the plant is picked and its
+   * pod is in the frog's hand; then a place is made for it in the row, the
+   * oldest pod leaving a full one; then it goes from the hand to that place.
+   * `play` puts everything right at whatever point it is called.
+   */
+  pick: (step: PondStep) => void
+  /** False if the row had room as it was. */
+  makeRoom: () => boolean
+  plant: () => void
+  /** Where the frog's two hands and its belly are, in the world: called each frame while a pod is about. */
+  hands: (hold: THREE.Vector3, reach: THREE.Vector3, belly: THREE.Vector3) => void
+  /** Whether a pod is in a hand, or on its way from one place to another. */
+  readonly busy: boolean
   /** Where a step's plant is, in world pixels: its root on the water and its head. */
   where: (step: PondStep) => { x: number; top: number } | null
   /**
@@ -94,6 +114,12 @@ const POP_K = 260
 const POP_C = 11
 /** The drawn stem ends in a round end just below the water. This much of it is under, px, so that it stands in its ring and not on it. */
 const DIP = 1.5
+/** A pod in the air: its stem ends at its foot, with no water to run on down to. */
+const DRY = 0
+/** How far up its stem a pod is held, in shares of the stem. */
+const GRIP = 0.42
+/** Seconds for a pod to go from the hand to its place in the row. */
+export const PLANT_FOR = 0.45
 
 export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, seed: number): Garden {
   const root = new THREE.Group()
@@ -101,6 +127,13 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
   let corner: Corner = EMPTY
   const grown = new Map<string, Grown>()
   const at = new THREE.Vector3()
+  /** The pod just picked: in the hand, then `down` seconds into being put in the row. */
+  let carried: { mesh: LotusMesh; t: number; down: number | null; held: THREE.Vector3 } | null = null
+  /** The oldest pod on its way to the pouch, and where it stood. */
+  let pulled: { g: Grown; t: number; from: THREE.Vector3 } | null = null
+  /** A place at the head of the row is being kept for the pod in the hand. */
+  let gap = false
+  const grip = new THREE.Vector3()
   const wind = new Wind({
     seed,
     kind: 'breezy',
@@ -128,6 +161,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
       holder,
       sway: swayOf(body, mesh.height, own),
       spot: { u, v },
+      to: { u, v },
       late: lateBy(own),
       wake: new Wake(own),
       rings,
@@ -149,7 +183,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
       want.set(plantKey(p), () => make(plantKey(p), drawingStage(p), spot.u, spot.v, bodyOf(p.stage), p.id, item))
     }
     corner.pods.forEach((p, i) => {
-      const spot = POD_AT[i] ?? POD_AT[POD_AT.length - 1]
+      const spot = podAt(i, gap)
       const item: Caption = { kind: 'pod', pod: p }
       want.set(podKey(p), () => make(podKey(p), 6, spot.u, spot.v, 'dry', p.id, item))
     })
@@ -172,11 +206,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
       grown.set(key, g)
     }
     // Pods keep their place in the row by age, newest nearest the middle.
-    corner.pods.forEach((p, i) => {
-      const g = grown.get(podKey(p))
-      const spot = POD_AT[i]
-      if (g && spot) g.spot = spot
-    })
+    lineUp()
     // Captions follow the newest facts.
     for (const p of corner.plants) {
       const g = grown.get(plantKey(p))
@@ -184,13 +214,43 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
     }
   }
 
+  function lineUp() {
+    corner.pods.forEach((p, i) => {
+      const g = grown.get(podKey(p))
+      if (g) g.to = podAt(i, gap)
+    })
+  }
+
+  function away(g: Grown) {
+    g.holder.removeFromParent()
+    g.mesh.dispose()
+    g.rings.root.removeFromParent()
+    g.rings.dispose()
+  }
+
   function drop(key: string) {
     const g = grown.get(key)
     if (!g) return
-    g.holder.removeFromParent()
-    g.mesh.dispose()
-    g.rings.dispose()
+    away(g)
     grown.delete(key)
+  }
+
+  /** Whatever was in the air is put away. */
+  function letGo() {
+    carried?.mesh.root.removeFromParent()
+    carried?.mesh.dispose()
+    carried = null
+    if (pulled) away(pulled.g)
+    pulled = null
+    gap = false
+  }
+
+  /** Puts a pod's stem in a hand at `h` (world), leaning `lean` to the right, and says where its foot is then. */
+  function footFrom(h: THREE.Vector3, mesh: LotusMesh, lean: number, out: THREE.Vector3) {
+    root.worldToLocal(out.copy(h))
+    out.x -= Math.sin(lean) * mesh.height * GRIP
+    out.y -= Math.cos(lean) * mesh.height * GRIP
+    return out
   }
 
   function headOf(g: Grown, out: THREE.Vector3) {
@@ -208,11 +268,85 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
       return corner
     },
     set(next) {
+      letGo()
       corner = next
       sync()
     },
+    get busy() {
+      return carried !== null || pulled !== null
+    },
+    pick(step) {
+      if (step.step !== 'harvest') return
+      corner = { ...corner, plants: corner.plants.filter((p) => p.id !== step.plant) }
+      const mesh = buildLotus(drawLotus(6, { variant: step.pod }), paints, LOTUS_PX)
+      mesh.wet(DRY)
+      mesh.root.visible = false
+      root.add(mesh.root)
+      carried = { mesh, t: 0, down: null, held: new THREE.Vector3() }
+      sync()
+    },
+    makeRoom() {
+      const full = corner.pods.length >= CORNER_PODS
+      if (full) {
+        const oldest = corner.pods[corner.pods.length - 1]
+        corner = { ...corner, pods: corner.pods.slice(0, -1) }
+        const g = grown.get(podKey(oldest))
+        if (g) {
+          grown.delete(podKey(oldest))
+          pulled = { g, t: 0, from: g.holder.position.clone() }
+        }
+      } else {
+        gap = true
+        lineUp()
+      }
+      return full
+    },
+    plant() {
+      if (carried) carried.down = 0
+    },
+    hands(hold, reach, belly) {
+      if (carried) {
+        const { mesh } = carried
+        mesh.root.visible = true
+        // Shaken twice, for the seeds, and then only carried.
+        const shake = 0.3 * Math.sin(carried.t * 22) * Math.max(0, 1 - carried.t / 0.9)
+        mesh.pose(-shake * 0.6, shake)
+        // It lets go from where it is: the arm comes down without the pod.
+        if (carried.down === null) carried.held.copy(hold)
+        footFrom(carried.held, mesh, 0.12 + shake * 0.5, mesh.root.position)
+        mesh.root.rotation.z = -(0.12 + shake * 0.5)
+        if (carried.down !== null) {
+          const k = Math.min(1, carried.down / PLANT_FOR)
+          const s = k * k * (3 - 2 * k)
+          const spot = podAt(0, false)
+          waterAt(spot.u, spot.v, grip)
+          // Over, and down into the mud from a little above.
+          grip.y += 16 * (1 - s)
+          mesh.root.position.lerp(grip, s)
+          mesh.root.rotation.z *= 1 - s
+          // It goes in behind the leaf, so it is not wet until it is there.
+          if (k > 0.8) mesh.wet(DIP)
+        }
+      }
+      if (pulled) {
+        const { g, t, from } = pulled
+        const { rise, hand, pouch, size } = pullAt(t)
+        const lean = -0.5 * hand
+        g.mesh.wet(hand > 0 ? DRY : DIP - Math.max(0, rise))
+        const p = g.holder.position.copy(from)
+        p.y += rise
+        g.holder.rotation.z = -lean
+        g.holder.scale.setScalar(size)
+        if (hand > 0) p.lerp(footFrom(reach, g.mesh, lean, grip), hand)
+        // Up and over on the way, rather than through the leaf.
+        p.y += 14 * Math.sin(Math.PI * hand) * (1 - pouch)
+        if (pouch > 0) p.lerp(root.worldToLocal(grip.copy(belly)), pouch)
+      }
+    },
     play(step, time) {
       const before = plantGrown(step.plant)
+      const planted = carried !== null && carried.down !== null
+      if (step.step === 'harvest') letGo()
       corner = applyStep(corner, step, time)
       const fresh = new Set<string>()
       if (step.step === 'sprout') {
@@ -225,6 +359,15 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
         fresh.add(podKey({ id: step.pod, at: time, seeds: step.seeds }))
       }
       sync(fresh)
+      // Out of the hand and into the mud at its full size: it only settles.
+      if (step.step === 'harvest' && planted && !calm) {
+        const g = grown.get(podKey({ id: step.pod, at: time, seeds: step.seeds }))
+        if (g) {
+          g.pop = 0.92
+          g.popV = -1.5
+          g.sway.bendV += 1.2
+        }
+      }
       // A grown plant does not start from nothing: it jumps from where it was.
       if (step.step === 'grow' && before && !calm) {
         const p = corner.plants.find((q) => q.id === step.plant)
@@ -278,6 +421,22 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
     step(dt, now, quiet) {
       wind.advance(now, quiet)
       const t = now
+      if (carried) {
+        carried.t += dt
+        if (carried.down !== null) carried.down += dt
+      }
+      if (pulled) {
+        pulled.t += dt
+        pulled.g.rings.root.scale.setScalar(Math.max(0.001, 1 - pulled.t / PULL.hand))
+        if (!gap && pulled.t >= SLIDE_AT) {
+          gap = true
+          lineUp()
+        }
+        if (pulled.t >= PULL.end) {
+          away(pulled.g)
+          pulled = null
+        }
+      }
       for (const [key, g] of grown) {
         if (g.leaving) {
           g.pop -= dt * 4
@@ -294,6 +453,11 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
             g.pop = 1
             g.popV = 0
           }
+        }
+        if (g.spot !== g.to) {
+          const k = calm ? 1 : 1 - Math.exp(-7 * dt)
+          g.spot = { u: g.spot.u + (g.to.u - g.spot.u) * k, v: g.spot.v + (g.to.v - g.spot.v) * k }
+          if (Math.abs(g.to.u - g.spot.u) < 0.05) g.spot = g.to
         }
         // It grows up out of the water, so it scales from its root.
         g.holder.scale.set(1 + (g.pop - 1) * 0.35, Math.max(0.001, g.pop), 1)
@@ -349,6 +513,7 @@ export function createGarden(pad: LilyPad, paints: LotusPaints, calm: boolean, s
       calm = on
     },
     dispose() {
+      letGo()
       for (const key of [...grown.keys()]) drop(key)
       root.removeFromParent()
     },
