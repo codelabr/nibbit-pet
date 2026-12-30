@@ -37,6 +37,12 @@ import { type Album, type AlbumOptions, createAlbum, type Placed, placeSprites, 
 
 export type LotusStage = 1 | 2 | 3 | 4 | 5 | 6
 
+/**
+ * A dry pod growing old where it stands, only in the big pond: 7 withered and
+ * hanging head down, 8 broken over with the pod on the water, 9 a bare stalk.
+ */
+export type OldStage = 7 | 8 | 9
+
 export interface Drawing {
   /** Where the head hangs from: the top of the stem, in drawing units. */
   anchor: Pt
@@ -83,6 +89,12 @@ export function drawLotus(stage: LotusStage, options: { double?: boolean; varian
       head: [{ name: options.double && stage === 4 ? 'double' : name, variant, x: top[0] + dx, y: top[1] + dy, turn, scale: options.head }],
     },
   }
+}
+
+/** An old pod, bowed or broken over to `side` (1 the right). One picture, stalk and all: it no longer bends. */
+export function drawOldPod(stage: OldStage, side: 1 | -1, variant = 0): Drawing {
+  const name: SpriteName = stage === 9 ? 'bare' : stage === 8 ? (side > 0 ? 'snapRight' : 'snapLeft') : side > 0 ? 'nodRight' : 'nodLeft'
+  return { anchor: [0, 0], art: { head: [{ name, variant, x: 0, y: 0 }] } }
 }
 
 /**
@@ -247,7 +259,8 @@ export function buildLotus(drawing: Drawing, paints: LotusPaints, px: number): L
   const { art } = drawing
   // The stem is as tall as its tip is high; a dry pod's bowed stem bends
   // about the same root and carries its pod along the same curve.
-  const height = Math.max(1, -ay * px)
+  // One with no stem to it turns about its foot, and is as tall as its picture.
+  const height = art.stem || !art.head ? Math.max(1, -ay * px) : -boxOf(drawing).y0 * px
   const geometries: THREE.BufferGeometry[] = []
   const add = (group: THREE.Group, meshes: THREE.Mesh[]) => {
     for (const m of meshes) {
@@ -281,7 +294,8 @@ export function buildLotus(drawing: Drawing, paints: LotusPaints, px: number): L
     pose(bend, tilt, flip = 0) {
       if (bent) bent.bend.value = bend
       // The tip of the bent stem, from the same curve as the shader.
-      head.position.set(rest.x + 0.5 * bend * height, rest.y - 0.1667 * bend * bend * height, rest.z)
+      const arm = bent ? height : 0
+      head.position.set(rest.x + 0.5 * bend * arm, rest.y - 0.1667 * bend * bend * arm, rest.z)
       head.rotation.set(-flip * 0.8, 0, -(bend + tilt))
     },
     wet(level) {

@@ -74,3 +74,31 @@ test('what grows by the leaf stands in its month\'s clump, once each, and nowher
   const own = clumpsOf(p, corner)[0].own![0]
   assert.equal(own.kind === 'plant' && own.plant.minutes, 8)
 })
+
+test('a pod that has left the corner grows old in its clump, in one place, and in the end is gone', () => {
+  const clump = (month: string, shape: number) => ({ month, seeds: 1, x: 0.5, y: 0.5, shape })
+  const pods = Array.from({ length: 20 }, (_, i) => ({ id: i + 1, at: `2026-12-${String(i + 1).padStart(2, '0')}T09:00:00`, seeds: 1 }))
+  const on = (n: number) => clumpsOf(pond({ clumps: [clump('2026-12', 2)], pods: pods.slice(0, n), pouch: { month: '2026-12', seeds: n, breaks: n * 3 } }))[0].own ?? []
+  const of = (n: number, id: number) => on(n).find((o) => o.kind === 'pod' && o.pod.id === id)
+  assert.equal(on(3).length, 3)
+  for (let n = 1; n <= 20; n += 1) {
+    const own = on(n)
+    assert.equal(own.length, Math.min(n, 9))
+    // No two old ones in one place.
+    const old = own.filter((o) => o.stage > 6).map((o) => o.place)
+    assert.equal(new Set(old).size, old.length)
+  }
+  assert.deepEqual([3, 4, 5, 6, 7, 8, 9].map((n) => of(n, 1)?.stage), [6, 7, 7, 8, 9, 9, 9])
+  assert.equal(of(10, 1), undefined)
+  for (const id of [1, 5, 9]) assert.equal(new Set([1, 2, 3, 4, 5, 6].map((k) => of(id + 2 + k, id)!.place)).size, 1)
+  // An old one is still in the month it was picked in.
+  const [dec, jan] = clumpsOf(
+    pond({
+      clumps: [clump('2026-12', 2), clump('2027-01', 3)],
+      pods: [...pods.slice(0, 4), ...[1, 2, 3].map((d) => ({ id: 30 + d, at: `2027-01-0${d}T09:00:00`, seeds: 1 }))],
+      pouch: { month: '2027-01', seeds: 1, breaks: 3 },
+    }),
+  )
+  assert.deepEqual(dec.own!.map((o) => o.stage), [7, 7, 8, 9])
+  assert.deepEqual(jan.own!.map((o) => o.stage), [6, 6, 6])
+})

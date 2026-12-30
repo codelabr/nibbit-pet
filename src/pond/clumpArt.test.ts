@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { boxOf } from '../pet/lotus.ts'
-import { growClump } from './clumpArt.ts'
+import { growClump, OLD_STAGES } from './clumpArt.ts'
 
 test('a clump is the same clump every time it is grown, and its seeds decide its size', () => {
   assert.deepEqual(
@@ -101,4 +101,27 @@ test('a growing clump is the finished one coming up: a leaf at the first break, 
     const whole = new Set(growClump(shape, { seeds, season: 'winter' }).map((p) => p.x.toFixed(3)))
     for (const k of was.keys()) assert.ok(whole.has(k.split(' ')[1]))
   }
+})
+
+test('old pods stand round the outside, bowed away, and leave the flowers where they were', () => {
+  const fresh = [1, 3, 4, 6, 6, 6].map((stage, place) => ({ stage: stage as 1 | 3 | 4 | 6, place }))
+  const old = OLD_STAGES.map((stage, place) => ({ stage, place }))
+  for (let shape = 1; shape < 200; shape += 1) {
+    const parts = growClump(shape, { seeds: 5, grown: 0.9, own: [...fresh, ...old] })
+    const without = growClump(shape, { seeds: 5, grown: 0.9, own: fresh })
+    for (const p of without) assert.ok(parts.some((q) => q.kind === p.kind && q.x === p.x && q.dy === p.dy))
+    const aged = parts.filter((p) => p.own !== undefined && p.own >= fresh.length)
+    assert.equal(aged.length, OLD_STAGES.length)
+    for (const p of aged) {
+      assert.ok(Math.abs(p.x) > 32 && Math.abs(p.x) < 68, `shape ${shape}: ${p.x}`)
+      const b = boxOf(p.drawing)
+      // The pod hangs on the far side of its stalk from the clump.
+      if (old[p.own! - fresh.length].stage < 9) assert.ok(Math.sign(b.x0 + b.x1) === Math.sign(p.x), `shape ${shape}: ${p.x} leans in`)
+      assert.ok(Math.abs(p.x) + Math.max(-b.x0, b.x1) * p.scale < 100)
+    }
+  }
+  // A month that is over with nothing but old pods left in it still flowers with the season.
+  const over = growClump(5, { season: 'summer', own: old })
+  assert.ok(over.some((p) => p.kind === 'flower' && p.own === undefined))
+  assert.equal(growClump(5, { season: 'summer', own: fresh }).filter((p) => p.own === undefined && p.kind === 'flower').length, 0)
 })

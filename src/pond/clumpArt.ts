@@ -17,7 +17,7 @@
 import type { Body } from '../pet/sway.ts'
 import { FLAT, NOTCHES } from '../pet/paint/plants.ts'
 import type { Placed } from '../pet/paint/sprites.ts'
-import { type Drawing, drawLotus, drawStandingLeaf, type LotusStage } from '../pet/lotus.ts'
+import { type Drawing, drawLotus, drawOldPod, drawStandingLeaf, type LotusStage, type OldStage } from '../pet/lotus.ts'
 import { dice, type Season } from './weather.ts'
 
 export interface ClumpPart {
@@ -40,9 +40,18 @@ export interface ClumpPart {
 
 /** A flower or pod that is really theirs, and which of the clump's places it stands in. */
 export interface OwnFlower {
-  stage: LotusStage
+  stage: LotusStage | OldStage
   place: number
 }
+
+/**
+ * What becomes of a dry pod as newer ones come, the newest of the old first:
+ * two hang their heads, one breaks, three are stalks, and after that it is
+ * mud. All seventeen of a good month round one clump was a thicket.
+ */
+export const OLD_STAGES: readonly OldStage[] = [7, 7, 8, 9, 9, 9]
+/** Drawing size of an old pod: smaller than a dry one, and its picture has the stalk in it. */
+const OLD_SCALE = 0.53
 
 /** Places a clump keeps for them: three growing, three dry pods, as by the leaf in the corner. */
 export const OWN_PLACES = 6
@@ -52,6 +61,8 @@ const OWN_SCALE = 0.62
 const POD_LEAN = 28
 /** Of which its bowed stalk is this much, and the pod itself the rest: that part is as big as the pod is. */
 const leanOf = (head: number) => 15.5 + (POD_LEAN - 15.5) * head
+
+const isOld = (stage: LotusStage | OldStage): stage is OldStage => stage > 6
 
 const gauss = (r: () => number, mean: number, sd: number) => {
   const u = Math.max(1e-9, r())
@@ -172,6 +183,25 @@ function ownSpots(shape: number, tops: number[]): { x: number; dy: number; tilt:
   return spots
 }
 
+/**
+ * Where the old pods stand: round the outside of the clump and bowed away from
+ * it, so that nothing dead is in front of a flower. A pod keeps its side from
+ * its first day old to its last, and so the places take sides in turn. The ones
+ * hanging their heads need the room and stand furthest out; what is left of a
+ * stalk is close in.
+ */
+function oldSpots(shape: number, own: { x: number }[]): { x: (stage: OldStage) => number; dy: number; tilt: number; side: 1 | -1 }[] {
+  const r = dice(shape ^ 0x7a31c5)
+  return OLD_STAGES.map((_, i) => {
+    const side = i % 2 ? -1 : 1
+    const edge = Math.max(...own.map((s) => s.x * side))
+    const from = Math.min(47, Math.max(39, edge + 3))
+    const loose = between(r, -2, 2)
+    const out = (stage: OldStage) => (stage === 7 ? 17 : stage === 8 ? 5 : (i >> 1) * 6 - 4)
+    return { x: (stage) => side * (from + out(stage) + loose), dy: between(r, 3, 12), tilt: between(r, -4, 4), side }
+  })
+}
+
 /** The parts of one clump, back to front. */
 export function growClump(shape: number, o: ClumpOptions = {}): ClumpPart[] {
   // Three dice, one a kind: a seed more is a leaf more, and must not roll the
@@ -208,15 +238,21 @@ export function growClump(shape: number, o: ClumpOptions = {}): ClumpPart[] {
   }
   if (o.own?.length) {
     const spots = ownSpots(shape, tops)
+    const old = oldSpots(shape, spots)
     o.own.forEach((f, i) => {
+      if (isOld(f.stage)) {
+        const at = old[f.place % old.length]
+        parts.push({ kind: 'pod', x: at.x(f.stage), dy: at.dy, drawing: drawOldPod(f.stage, at.side, shape + f.place), scale: OLD_SCALE * size, tilt: at.tilt, body: 'dry', own: i })
+        return
+      }
       const spot = spots[f.place % OWN_PLACES]
       const body: Body = f.stage === 6 ? 'dry' : f.stage === 5 ? 'pod' : f.stage === 4 ? 'bloom' : 'bud'
       parts.push({ kind: f.stage >= 5 ? 'pod' : 'flower', x: spot.x - (f.stage === 6 ? leanOf(HEAD) * OWN_SCALE * size : 0), dy: spot.dy, drawing: drawLotus(f.stage, { variant: shape + i, head: HEAD }), scale: OWN_SCALE * size, tilt: spot.tilt, body, own: i })
     })
   }
   // Still coming up, it has the flowers they grew and no others; whole, and
-  // with none of theirs left in it, the seasons have it.
-  if (o.own?.length || o.grown !== undefined) return parts.sort((a, b) => a.dy - b.dy)
+  // with none of theirs left in it but old pods, the seasons have it.
+  if (o.own?.some((f) => !isOld(f.stage)) || o.grown !== undefined) return parts.sort((a, b) => a.dy - b.dy)
   r = dice(shape ^ 0x51ed270b)
   const flowers = o.tet ? 2 : pick(r, [1, 2, 2, 3])
   for (let k = 0; k < flowers; k += 1) {

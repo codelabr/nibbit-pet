@@ -1,4 +1,4 @@
-import { blade, type Ctx, drop, fill, oval, petal, poly, type Rand, rim, shade, stroke, TAU, tone, type Trace, within } from './brush.ts'
+import { blade, type Ctx, drop, fill, oval, petal, poly, type Pt, type Rand, rim, shade, stroke, TAU, tone, type Trace, within } from './brush.ts'
 
 /**
  * The lotus and its leaves, painted. Each picture stands on the point it hangs
@@ -109,6 +109,115 @@ function pod(c: Ctx, r: Rand, dry: boolean) {
     stroke(c, (p) => p.ellipse(px, y + 0.2, 2.6, 1.4, 0, 0.3, 2.8), tone(0.9 + l, 0.6), 0.5)
   }
   stroke(c, (p) => p.ellipse(0, -26.4, w - 0.2, 6.2, 0, Math.PI * 0.95, Math.PI * 1.75), tone(0.95 + l, 0.7), 0.8)
+}
+
+/** A pod long dry: shrunk, creased, its flat top fallen in and its rim ragged. Painted upright. */
+function husk(c: Ctx, r: Rand, w: number) {
+  const lip = Array.from({ length: 13 }, (_, i): Pt => {
+    const a = Math.PI + (i / 12) * Math.PI
+    return [Math.cos(a) * w * (1 + jig(r, 0.07)), -21 + Math.sin(a) * 4.4 + jig(r, 1)]
+  })
+  const cup: Trace = (p) => {
+    p.moveTo(-2.6, 2)
+    p.bezierCurveTo(-4.5, -5, -w * 0.62, -8, -w * 0.8, -13)
+    p.bezierCurveTo(-w * 0.86, -16, -w * 1.02, -17, -w, -21)
+    p.lineTo(w, -20.4)
+    p.bezierCurveTo(w * 0.86, -16, w * 0.98, -13.5, w * 0.7, -11)
+    p.bezierCurveTo(w * 0.42, -7, 4.6, -5, 2.6, 2)
+    p.closePath()
+  }
+  fill(c, cup, shade(c, -w, 0, w, 0, [[0, 0.16], [0.3, 0.4], [0.6, 0.2], [1, 0.07]]))
+  within(c, cup, () => {
+    for (let i = -7; i <= 7; i += 1)
+      stroke(
+        c,
+        (p) => {
+          p.moveTo(i * 0.3, 2)
+          p.bezierCurveTo(i * 0.8 + jig(r, 1), -6, i * 1.3 + jig(r, 1.4), -12, i * 2.1, -23)
+        },
+        tone(i % 2 ? 0.04 : 0.5, 0.6),
+        i % 2 ? 1.1 : 0.6,
+      )
+  })
+  const rag: Trace = (p) => lip.forEach(([x, y], i) => (i ? p.lineTo(x, y) : p.moveTo(x, y)))
+  const top: Trace = (p) => {
+    rag(p)
+    p.bezierCurveTo(w * 0.7, -16.4, -w * 0.6, -16, ...lip[0])
+  }
+  fill(c, top, shade(c, -w, -26, w, -17, [[0, 0.42], [0.6, 0.24], [1, 0.14]]))
+  for (const [x, y] of [[-8.6, -21.4], [-4, -23.4], [2.4, -23.6], [8, -21.8], [-2.4, -20], [4.4, -19.8]])
+    fill(c, oval(x + jig(r, 0.7), y + jig(r, 0.4), 2, 1.2), tone(0.03))
+  stroke(c, rag, tone(0.6, 0.6), 0.7)
+}
+
+/** Points along a curve from `a` to `b`, `m` its handle. */
+const along = (a: Pt, m: Pt, b: Pt): Pt[] =>
+  Array.from({ length: 13 }, (_, i) => {
+    const t = i / 12
+    const q = 1 - t
+    return [q * q * a[0] + 2 * q * t * m[0] + t * t * b[0], q * q * a[1] + 2 * q * t * m[1] + t * t * b[1]]
+  })
+
+/** A dead stalk through these points, thinning from `from` to `to`, lit down its left. */
+function reed(c: Ctx, points: Pt[], from: number, to: number) {
+  const last = points.length - 1
+  const strip = (k: number, over: number): Trace => {
+    const edge = (side: number) =>
+      points.map(([x, y], i): Pt => {
+        const [p, q] = [points[Math.max(0, i - 1)], points[Math.min(last, i + 1)]]
+        const n = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1
+        const w = (from + ((to - from) * i) / last) / 2
+        return [x - ((q[1] - p[1]) / n) * w * side + over * w, y + ((q[0] - p[0]) / n) * w * side]
+      })
+    return poly([...edge(k), ...edge(-k).reverse()])
+  }
+  fill(c, strip(1, 0), tone(0.08))
+  fill(c, strip(0.62, -0.16), tone(0.27))
+  fill(c, strip(0.2, -0.36), tone(0.44, 0.75))
+}
+
+/** The threads a stalk leaves standing where it broke, paler than its skin. */
+function torn(c: Ctx, r: Rand, x: number, y: number, n: number, long: number) {
+  for (let i = 0; i < n; i += 1)
+    stroke(
+      c,
+      (p) => {
+        p.moveTo(x + jig(r, 0.9), y + 1)
+        p.lineTo(x + jig(r, long * 0.6), y - long * (0.6 + 0.4 * r()))
+      },
+      tone(0.48, 0.8),
+      0.6,
+    )
+}
+
+/** Withered: the stalk has given at the top, and the shrunk pod hangs head down on the `k` side of it. */
+function nodding(c: Ctx, r: Rand, k: 1 | -1) {
+  reed(c, [...along([0, 4], [-4 * k, -34], [2 * k, -50]), ...along([2 * k, -50], [9 * k, -63], [19 * k, -44]).slice(1)], 3.6, 2.3)
+  c.save()
+  c.translate(19 * k, -45)
+  c.rotate(k * (2.88 + jig(r, 0.12)))
+  husk(c, r, 14.5)
+  c.restore()
+}
+
+/** Broken: the stalk snapped part way up, and the pod down on the water on the `k` side. */
+function snapped(c: Ctx, r: Rand, k: 1 | -1) {
+  reed(c, along([-2 * k, -33], [9 * k, -28], [25 * k, -13]), 2.8, 2.1)
+  reed(c, along([0, 4], [3 * k, -16], [-2 * k, -33]), 3.5, 2.9)
+  torn(c, r, -2 * k, -33, 5, 5)
+  c.save()
+  c.translate(25 * k, -14)
+  c.rotate(k * (2.35 + jig(r, 0.15)))
+  husk(c, r, 12)
+  c.restore()
+}
+
+/** The stalk is all that is left: a stick, one of them with its end folded over. */
+function bare(c: Ctx, r: Rand, variant: number) {
+  const [h, lean] = ([[40, 5], [27, -6], [34, -3], [21, 4]] as const)[variant]
+  if (variant === 2) reed(c, along([lean, -h], [lean - 5, -h + 1], [lean - 10, -h + 9]), 2.2, 1.7)
+  reed(c, along([0, 4], [-lean * 0.5, -h * 0.5], [lean, -h]), 3.3, 2.3)
+  torn(c, r, lean, -h, 3, 3)
 }
 
 /** A leaf held up: a shallow bowl on its stalk, seen a little from above, its underside showing below the near rim. */
@@ -246,6 +355,11 @@ export const PLANTS = {
   double: { box: [-46, -56, 46, 10], variants: 2, paint: (c, r) => bloom(c, r, true) },
   pod: { box: [-22, -34, 22, 3], variants: 2, paint: (c, r) => pod(c, r, false) },
   dry: { box: [-22, -34, 22, 3], variants: 3, paint: (c, r) => pod(c, r, true) },
+  nodRight: { box: [-6, -64, 40, 6], variants: 2, paint: (c, r) => nodding(c, r, 1) },
+  nodLeft: { box: [-40, -64, 6, 6], variants: 2, paint: (c, r) => nodding(c, r, -1) },
+  snapRight: { box: [-7, -42, 50, 9], variants: 2, paint: (c, r) => snapped(c, r, 1) },
+  snapLeft: { box: [-50, -42, 7, 9], variants: 2, paint: (c, r) => snapped(c, r, -1) },
+  bare: { box: [-15, -45, 9, 6], variants: 4, paint: bare },
   bowl: { box: [-19, -9, 19, 10], variants: 4, paint: (c, r, v) => bowl(c, r, 0.3 + 0.04 * (v % 3)) },
   flat: { box: [-20, -7, 20, 8], variants: NOTCHES.length, paint: flat },
   home: { box: [-88, -88, 88, 88], variants: 1, paint: home },

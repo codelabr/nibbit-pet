@@ -4,7 +4,7 @@
  */
 
 import { BLOOM, type Corner, CORNER_PODS, type CornerPlant, type CornerPod, drawingStage, SLOT_AT } from '../pet/corner.ts'
-import type { OwnFlower } from './clumpArt.ts'
+import { OLD_STAGES, type OwnFlower } from './clumpArt.ts'
 import type { GuestKind } from '../pet/guestArt.ts'
 
 /** A flower or pod of theirs, standing in a clump, with what it has to say for itself. */
@@ -90,9 +90,11 @@ export function cornerOf(p: Pond): Corner {
       born: q.born,
       bloomed: q.log.find(([, s]) => s >= BLOOM)?.[0],
     })),
-    pods: [...p.pods].sort((a, b) => (a.at === b.at ? b.id - a.id : a.at < b.at ? 1 : -1)).slice(0, CORNER_PODS),
+    pods: newestFirst(p.pods).slice(0, CORNER_PODS),
   }
 }
+
+const newestFirst = (pods: Pod[]) => [...pods].sort((a, b) => (a.at === b.at ? b.id - a.id : a.at < b.at ? 1 : -1))
 
 /** Breaks to about two thirds grown. Four a day fills a clump out in its month, and every break still shows. */
 const GROW_BREAKS = 20
@@ -105,7 +107,9 @@ export const ownKey = (c: Clump) =>
  * The pond's clumps as they stand that day. What grows by the leaf in the
  * corner is, in the big pond, in its month's clump: a flower in the month it
  * came up, a pod in the month it was picked. One break, one flower, seen in
- * one place. A month with no clump lends its flowers to the newest one.
+ * one place. A month with no clump lends its flowers to the newest one. The
+ * pods that have left the corner grow old in theirs, a stage at a time as new
+ * ones come, for as long as there is a stage for them (`OLD_STAGES`).
  *
  * And the month still going on has one
  * coming up a little with every break, faster at first, and it is whole when
@@ -121,6 +125,12 @@ export function clumpsOf(p: Pond, corner: Corner = cornerOf(p)): Clump[] {
   }
   for (const plant of corner.plants) put(plant.born, { kind: 'plant', plant, stage: drawingStage(plant), place: plant.slot })
   corner.pods.forEach((pod, i) => put(pod.at, { kind: 'pod', pod, stage: 6, place: SLOT_AT.length + i }))
+  const pods = newestFirst(p.pods)
+  OLD_STAGES.forEach((stage, i) => {
+    const pod = pods[CORNER_PODS + i]
+    // Counted from the first pod ever: the same side at every age.
+    if (pod) put(pod.at, { kind: 'pod', pod, stage, place: (pods.length - CORNER_PODS - 1 - i) % OLD_STAGES.length })
+  })
   return p.clumps.map((c) => ({
     ...c,
     ...(c.month && c.month === p.pouch.month ? { grown: 1 - Math.exp(-p.pouch.breaks / GROW_BREAKS) } : {}),
