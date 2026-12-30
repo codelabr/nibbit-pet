@@ -540,5 +540,127 @@
       "연못은 하루의 시간에 따라 바뀌어요.",
       "얼마나 자주 알려 줄지는 직접 정해요."
     ]
+  },
+  "releaseNotes": {
+    "en": [
+      "There is now a small wooden landing next to the frog. When nobody is fishing, the boat is tied up near the bank.",
+      "The frog plants each new seed pod itself, and pulls out the oldest one when there is no room.",
+      "In the big pond, old seed pods age: they dry out, break, and end as bare stalks.",
+      "The water around the frog, the stones and the lotus leaves looks more natural."
+    ],
+    "vi": [
+      "Có cầu ao bằng gỗ cạnh chú ếch. Khi không có người câu, thuyền được neo gần bờ.",
+      "Hái được gương sen mới, ếch tự tay cắm vào ao, và nhổ gương cũ nhất nếu đã hết chỗ.",
+      "Trong ao lớn, gương sen cũ già dần: khô, gãy, rồi chỉ còn trơ cuống.",
+      "Mặt nước quanh ếch, hòn đá và lá sen trông tự nhiên hơn."
+    ],
+    "es": [
+      "Ahora hay un pequeño muelle de madera junto a la rana. Cuando nadie pesca, la barca queda amarrada cerca de la orilla.",
+      "La rana planta ella misma cada nueva cápsula de semillas y arranca la más vieja cuando no queda sitio.",
+      "En el estanque grande, las cápsulas de semillas envejecen: se secan, se quiebran y al final solo queda el tallo.",
+      "El agua alrededor de la rana, las piedras y las hojas de loto se ve más natural."
+    ],
+    "fr": [
+      "Il y a maintenant un petit ponton en bois à côté de la grenouille. Quand personne ne pêche, la barque est amarrée près de la rive.",
+      "La grenouille plante elle-même chaque nouvelle capsule de graines, et arrache la plus ancienne quand il n’y a plus de place.",
+      "Dans la grande mare, les capsules de graines vieillissent : elles sèchent, se cassent, puis il n’en reste que la tige.",
+      "L’eau autour de la grenouille, des pierres et des feuilles de lotus paraît plus naturelle."
+    ],
+    "de": [
+      "Neben dem Frosch gibt es jetzt einen kleinen Holzsteg. Wenn niemand angelt, liegt das Boot in Ufernähe vertäut.",
+      "Der Frosch pflanzt jede neue Samenkapsel selbst ein und zieht die älteste heraus, wenn kein Platz mehr ist.",
+      "Im großen Teich altern die Samenkapseln: Sie vertrocknen, knicken um, und am Ende bleibt nur der Stängel.",
+      "Das Wasser um den Frosch, die Steine und die Lotosblätter sieht natürlicher aus."
+    ],
+    "pt": [
+      "Agora há um pequeno píer de madeira ao lado do sapo. Quando ninguém está pescando, o barco fica amarrado perto da margem.",
+      "O próprio sapo planta cada nova cápsula de sementes e arranca a mais antiga quando não há mais espaço.",
+      "Na lagoa grande, as cápsulas de sementes envelhecem: secam, quebram e, no fim, só resta o talo.",
+      "A água ao redor do sapo, das pedras e das folhas de lótus está mais natural."
+    ],
+    "it": [
+      "Accanto alla rana ora c’è un piccolo pontile di legno. Quando nessuno pesca, la barca è ormeggiata vicino alla riva.",
+      "La rana pianta da sola ogni nuova capsula di semi e toglie la più vecchia quando non c’è più posto.",
+      "Nello stagno grande le capsule di semi invecchiano: si seccano, si spezzano e alla fine resta solo lo stelo.",
+      "L’acqua intorno alla rana, alle pietre e alle foglie di loto ha un aspetto più naturale."
+    ],
+    "nl": [
+      "Naast de kikker ligt nu een kleine houten steiger. Als er niemand vist, ligt de boot vlak bij de oever aangemeerd.",
+      "De kikker plant elke nieuwe zaaddoos zelf en trekt de oudste eruit als er geen plek meer is.",
+      "In de grote vijver verouderen de zaaddozen: ze verdrogen, knakken en uiteindelijk blijft alleen de steel over.",
+      "Het water rond de kikker, de stenen en de lotusbladeren ziet er natuurlijker uit."
+    ],
+    "pl": [
+      "Obok żaby jest teraz mały drewniany pomost. Gdy nikt nie łowi ryb, łódka stoi przycumowana blisko brzegu.",
+      "Żaba sama sadzi każdą nową torebkę z nasionami, a gdy brakuje miejsca, wyrywa najstarszą.",
+      "W dużym stawie torebki z nasionami starzeją się: wysychają, łamią się, aż zostają same łodygi.",
+      "Woda wokół żaby, kamieni i liści lotosu wygląda bardziej naturalnie."
+    ],
+    "ru": [
+      "Рядом с лягушкой появились небольшие деревянные мостки. Когда никто не рыбачит, лодка привязана недалеко от берега.",
+      "Лягушка сама сажает каждую новую коробочку с семенами, а если места нет, вытаскивает самую старую.",
+      "В большом пруду коробочки с семенами стареют: засыхают, ломаются, и в конце остаются одни стебли.",
+      "Вода вокруг лягушки, камней и листьев лотоса выглядит естественнее."
+    ],
+    "uk": [
+      "Поруч із жабкою з’явився невеликий дерев’яний місток. Коли ніхто не рибалить, човен прив’язаний неподалік від берега.",
+      "Жабка сама садить кожну нову коробочку з насінням, а якщо місця немає, витягує найстарішу.",
+      "У великому ставку коробочки з насінням старіють: засихають, ламаються, і зрештою лишаються самі стебла.",
+      "Вода навколо жабки, каменів і листя лотоса має природніший вигляд."
+    ],
+    "tr": [
+      "Kurbağanın yanında artık küçük bir ahşap iskele var. Kimse balık tutmuyorken tekne kıyıya yakın bir yerde bağlı duruyor.",
+      "Kurbağa her yeni tohum kapsülünü kendisi dikiyor, yer kalmadığında da en eskisini söküyor.",
+      "Büyük gölette tohum kapsülleri yaşlanıyor: kuruyor, kırılıyor, sonunda yalnızca sapları kalıyor.",
+      "Kurbağanın, taşların ve nilüfer yapraklarının çevresindeki su daha doğal görünüyor."
+    ],
+    "ar": [
+      "أصبح بجانب الضفدع رصيف خشبي صغير. وعندما لا يصطاد أحد، يُربط القارب قرب الضفة.",
+      "يغرس الضفدع بنفسه كل رأس بذور جديد، ويقتلع الأقدم عندما لا يبقى مكان.",
+      "في البركة الكبيرة، تذبل رؤوس البذور القديمة: تجفّ، ثم تنكسر، ثم لا يبقى منها إلا السيقان.",
+      "أصبح الماء حول الضفدع والأحجار وأوراق اللوتس يبدو طبيعيًا أكثر."
+    ],
+    "hi": [
+      "अब मेंढक के पास लकड़ी का एक छोटा घाट है। जब कोई मछली नहीं पकड़ रहा होता, नाव किनारे के पास बँधी रहती है।",
+      "मेंढक कमलगट्टे का हर नया छत्ता ख़ुद लगाता है, और जगह न बचे तो सबसे पुराना निकाल देता है।",
+      "बड़े तालाब में छत्ते धीरे-धीरे पुराने होते जाते हैं: सूखते हैं, टूटते हैं, और आख़िर में सिर्फ़ डंठल बचते हैं।",
+      "मेंढक, पत्थरों और कमल के पत्तों के आसपास का पानी अब ज़्यादा स्वाभाविक दिखता है।"
+    ],
+    "id": [
+      "Kini ada dermaga kayu kecil di samping katak. Saat tidak ada yang memancing, perahu ditambatkan di dekat tepi.",
+      "Katak menanam sendiri setiap bonggol biji teratai yang baru, dan mencabut yang paling tua kalau tempatnya sudah penuh.",
+      "Di kolam besar, bonggol biji yang lama makin menua: mengering, patah, lalu tinggal tangkainya.",
+      "Air di sekitar katak, batu, dan daun teratai terlihat lebih alami."
+    ],
+    "th": [
+      "ตอนนี้มีท่าน้ำไม้เล็ก ๆ อยู่ข้างกบแล้ว เวลาไม่มีคนตกปลา เรือจะผูกอยู่ใกล้ฝั่ง",
+      "กบปักฝักบัวใหม่ลงสระด้วยตัวเอง และถอนฝักที่เก่าที่สุดออกเมื่อไม่มีที่ว่าง",
+      "ในสระใหญ่ ฝักบัวเก่าจะค่อย ๆ แก่ลง เริ่มแห้ง แล้วหัก จนเหลือแต่ก้าน",
+      "ผิวน้ำรอบตัวกบ ก้อนหิน และใบบัวดูเป็นธรรมชาติมากขึ้น"
+    ],
+    "zh-Hans": [
+      "青蛙旁边多了一座小木栈台。没人钓鱼时，小船就系在岸边不远处。",
+      "每摘到一个新莲蓬，青蛙都会亲手插进池塘；没有位置时，就拔掉最旧的那个。",
+      "在大池塘里，旧莲蓬会慢慢变老：先枯萎，再折断，最后只剩光秃秃的茎。",
+      "青蛙、石头和荷叶周围的水面看起来更自然了。"
+    ],
+    "zh-Hant": [
+      "青蛙旁邊多了一座小木棧台。沒人釣魚時，小船就繫在岸邊不遠處。",
+      "每摘到一個新蓮蓬，青蛙都會親手插進池塘；沒有位置時，就拔掉最舊的那個。",
+      "在大池塘裡，舊蓮蓬會慢慢變老：先枯萎，再折斷，最後只剩光禿禿的莖。",
+      "青蛙、石頭和荷葉周圍的水面看起來更自然了。"
+    ],
+    "ja": [
+      "カエルのとなりに小さな木の桟橋ができました。だれも釣りをしていないとき、ボートは岸の近くにつないであります。",
+      "新しいハスの実ができると、カエルが自分で池に植えます。場所がないときは、いちばん古いものを抜きます。",
+      "大きな池では、古いハスの実がだんだん枯れていきます。乾いて、折れて、最後は茎だけになります。",
+      "カエルや石、ハスの葉のまわりの水が、より自然に見えるようになりました。"
+    ],
+    "ko": [
+      "개구리 옆에 작은 나무 선착장이 생겼어요. 낚시하는 사람이 없을 때는 배가 물가 가까이에 묶여 있어요.",
+      "새 연밥이 생기면 개구리가 직접 연못에 꽂아요. 자리가 없으면 가장 오래된 것을 뽑아요.",
+      "큰 연못에서는 오래된 연밥이 점점 시들어요. 마르고, 꺾이고, 마지막에는 줄기만 남아요.",
+      "개구리와 돌, 연잎 주변의 물이 더 자연스러워 보여요."
+    ]
   }
 }
