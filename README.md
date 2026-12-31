@@ -41,17 +41,14 @@ away when you skip a break.
 
 ## Install
 
-> [!NOTE]
-> On Windows, get it from the Microsoft Store. The `.exe` and the `.dmg` are on
-> their way; until they are out, you can [build it from source](#build-from-source).
-
 | | Download | First open |
 |---|---|---|
-| **Microsoft Store** (Windows) | [Nibbit Pet in the Store](https://apps.microsoft.com/detail/9MXDZHC9C06Z). It keeps itself up to date. | It just opens. |
-| **Windows** | The `.exe` from [Releases](https://github.com/codelabr/nibbit-pet/releases). Nothing to install: put it in a folder and run it. | If Windows says it *protected your PC*, click **More info**, then **Run anyway**. |
-| **macOS** | The `.dmg` from [Releases](https://github.com/codelabr/nibbit-pet/releases). Drag the app into Applications. | If macOS *could not verify* it, click **Done**, then **System Settings › Privacy & Security › Open Anyway**. |
+| **Microsoft Store** (Windows) | [Nibbit Pet in the Store](https://apps.microsoft.com/detail/9MXDZHC9C06Z) | It just opens. |
+| **Windows** | The `.exe` from the [latest release](https://github.com/codelabr/nibbit-pet/releases/latest). Nothing to install: put it in a folder and run it. | If Windows says it *protected your PC*, click **More info**, then **Run anyway**. |
+| **macOS** | The `.dmg` from the [latest release](https://github.com/codelabr/nibbit-pet/releases/latest), for Apple Silicon and Intel. Drag the app into Applications. | If macOS *could not verify* it, click **Done**, then **System Settings › Privacy & Security › Open Anyway**. |
 
-The warnings appear once, because those files are not code-signed yet.
+The warnings appear once, because those files are not code-signed yet. However you
+install it, the app keeps itself up to date.
 
 ## Use it
 
