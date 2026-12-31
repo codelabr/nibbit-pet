@@ -4,6 +4,7 @@ dist-show/
 src-tauri/target/
 src-tauri/gen/
 *.log
+build-key/
 
 # Update signing key (minisign): only in the repo's Actions secret and offline backups
 *.key

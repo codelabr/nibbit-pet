@@ -84,7 +84,7 @@ jobs:
           $conf = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
           $cargo = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches.Groups[1].Value
           if ($tag -ne $conf -or $tag -ne $cargo) {
-            Write-Error "tag $tag, tauri.conf.json $conf, Cargo.toml $cargo: they must be the same"
+            Write-Error "tag $tag, tauri.conf.json $conf, Cargo.toml ${cargo}: they must be the same"
             exit 1
           }
           "version=$tag" >> $env:GITHUB_OUTPUT
